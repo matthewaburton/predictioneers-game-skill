@@ -1,0 +1,804 @@
+"""Tests for the Scholz/Calbert/Smith BdM reconstruction."""
+
+from __future__ import annotations
+
+import json
+import warnings
+from typing import Any, cast
+
+import pytest
+
+from predictioneers_game import BDMModel
+from predictioneers_game.bdm_engine import ActorData, Offer
+
+
+def _two_actor_model() -> BDMModel:
+    model = BDMModel(status_quo_probability=0.7, q_rationale="Unit-test baseline")
+    model.add_actor("Alpha", position=80, capability=70, salience=90, color="#4a7fb5")
+    model.add_actor("Beta", position=20, capability=60, salience=80, color="#2d6060")
+    return model
+
+
+def _emissions_model(*, q: float = 1.0) -> BDMModel:
+    """BDM 1994 medium-auto emissions benchmark from Scholz Table 1.
+
+    Uses the paper's native position scale (delay in years, 4..10) so distance
+    normalization matches Scholz et al. (2011). The engine's default
+    issue_min=0, issue_max=100 would divide distances by 100 instead of 6 and
+    silently desynchronize the test fixture from the published benchmark.
+    """
+    if q in {0.0, 1.0}:
+        with pytest.warns(UserWarning, match="Endpoint status_quo_probability"):
+            model = BDMModel(
+                status_quo_probability=q,
+                q_rationale="BDM 1994 emissions benchmark reproduction",
+                issue_min=4.0,
+                issue_max=10.0,
+            )
+    else:
+        model = BDMModel(
+            status_quo_probability=q,
+            q_rationale="BDM 1994 emissions benchmark reproduction",
+            issue_min=4.0,
+            issue_max=10.0,
+        )
+    for name, capability, position, salience in [
+        ("Netherlands", 8, 4, 80),
+        ("Belgium", 8, 7, 40),
+        ("Luxembourg", 3, 4, 20),
+        ("Germany", 16, 4, 80),
+        ("France", 16, 10, 60),
+        ("Italy", 16, 10, 60),
+        ("UK", 16, 10, 90),
+        ("Ireland", 5, 7, 10),
+        ("Denmark", 5, 4, 100),
+        ("Greece", 8, 7, 70),
+    ]:
+        model.add_actor(
+            name,
+            position=position,
+            capability=capability,
+            salience=salience,
+        )
+    return model
+
+
+def _active_crisis_model(q: float = 0.5) -> BDMModel:
+    model = BDMModel(status_quo_probability=q, q_rationale="Active crisis fixture")
+    for name, position, capability, salience in [
+        ("Incumbent", 10, 80, 95),
+        ("Challenger", 85, 75, 95),
+        ("CabinetModerate", 45, 60, 80),
+        ("InstitutionalArbiter", 50, 55, 70),
+        ("HardLoyalists", 5, 45, 85),
+        ("SoftLoyalists", 25, 40, 75),
+        ("SoftRebels", 60, 50, 90),
+        ("HardRebels", 95, 45, 85),
+        ("UnionBloc", 70, 55, 80),
+        ("ExternalSpoiler", 100, 35, 65),
+    ]:
+        model.add_actor(
+            name,
+            position=position,
+            capability=capability,
+            salience=salience,
+        )
+    return model
+
+
+def _uniform_degenerate_model(q: float = 0.5) -> BDMModel:
+    model = BDMModel(status_quo_probability=q, q_rationale="Degenerate fixture")
+    for name in ["Alpha", "Beta", "Gamma"]:
+        model.add_actor(name, position=50, capability=40, salience=60)
+    return model
+
+
+def _offer(
+    challenger: str,
+    *,
+    offer_type: str,
+    challenger_eu: float,
+    proposed_pos: float,
+    old_pos: float = 50.0,
+) -> Offer:
+    return cast(
+        Offer,
+        {
+            "challenger": challenger,
+            "target": "Target",
+            "offer_type": offer_type,
+            "challenger_eu": challenger_eu,
+            "target_eu": -1.0,
+            "old_pos": old_pos,
+            "proposed_pos": proposed_pos,
+            "shift": proposed_pos - old_pos,
+        },
+    )
+
+
+def test_empty_model_raises() -> None:
+    model = BDMModel(status_quo_probability=0.7)
+    with pytest.raises(ValueError, match="No actors defined"):
+        model.run()
+
+
+def test_input_validation_rejects_out_of_range_values() -> None:
+    model = BDMModel(status_quo_probability=0.7)
+    with pytest.raises(ValueError, match="Position"):
+        model.add_actor("Bad", position=101, capability=50, salience=50)
+    with pytest.raises(ValueError, match="Capability"):
+        model.add_actor("Bad", position=50, capability=-1, salience=50)
+    with pytest.raises(ValueError, match="Salience"):
+        model.add_actor("Bad", position=50, capability=50, salience=101)
+
+
+def test_status_quo_probability_is_required_validated_and_exported() -> None:
+    with pytest.raises(TypeError, match="status_quo_probability is required"):
+        BDMModel()
+
+    with pytest.raises(ValueError, match="status_quo_probability"):
+        BDMModel(status_quo_probability=-0.1)
+    with pytest.raises(ValueError, match="status_quo_probability"):
+        BDMModel(status_quo_probability=1.1)
+
+    with pytest.warns(UserWarning, match="Endpoint status_quo_probability"):
+        BDMModel(status_quo_probability=0.0)
+    with pytest.warns(UserWarning, match="Endpoint status_quo_probability"):
+        BDMModel(status_quo_probability=1.0)
+
+    model = BDMModel(status_quo_probability=0.6, q_rationale="Moderate inertia")
+    model.add_actor("Alpha", position=80, capability=70, salience=90)
+    model.add_actor("Beta", position=20, capability=60, salience=80)
+    exported = json.loads(model.export_model(model.run_all_scenarios(num_rounds=0)))
+    assert exported["run_config"]["status_quo_probability"] == 0.6
+    assert exported["run_config"]["q_rationale"] == "Moderate inertia"
+    assert "q_rationale" not in exported
+
+
+def test_weighted_mean_is_diagnostic_not_primary_prediction() -> None:
+    model = _two_actor_model()
+    mean = model.weighted_mean(model.actors)
+    assert mean == pytest.approx(54.054, abs=0.001)
+    results = model.run(num_rounds=0)
+    assert results["initial_median_position"] in {20.0, 80.0}
+    assert results["initial_weighted_mean"] != results["initial_median_position"]
+
+
+def test_influence_shares_sum_to_100() -> None:
+    model = _two_actor_model()
+    shares = model.influence_shares()
+    assert abs(sum(shares.values()) - 100.0) < 0.2
+
+
+def test_pairwise_votes_select_emissions_condorcet_winner() -> None:
+    model = _emissions_model()
+    actors = model.actors
+    assert model.pairwise_vote(actors, 7, 4) > 0
+    assert model.pairwise_vote(actors, 7, 10) > 0
+    assert model.median_position(actors) == 7
+
+
+def test_condorcet_equal_margin_tie_chooses_lower_position() -> None:
+    model = BDMModel(status_quo_probability=0.7)
+    model.add_actor("Low", position=0, capability=50, salience=100)
+    model.add_actor("High", position=100, capability=50, salience=100)
+    assert model.pairwise_vote(model.actors, 0, 100) == pytest.approx(0.0)
+    assert model.median_position(model.actors) == 0
+
+
+def test_alliance_probability_is_bounded_and_neutral_when_positions_match() -> None:
+    model = _two_actor_model()
+    probability = model.alliance_probability(model.actors, "Alpha", "Beta")
+    assert 0 <= probability <= 1
+    model.add_actor("Gamma", position=80, capability=10, salience=10)
+    assert model.alliance_probability(model.actors, "Alpha", "Gamma") == 0.5
+
+
+def test_alliance_probability_zero_denominator_is_neutral() -> None:
+    model = BDMModel(status_quo_probability=0.7)
+    model.add_actor("Alpha", position=0, capability=0, salience=100)
+    model.add_actor("Beta", position=100, capability=0, salience=100)
+    assert model.alliance_probability(model.actors, "Alpha", "Beta") == 0.5
+    assert model.run(num_rounds=1)["median_positions"]
+
+
+def test_base_utilities_have_expected_ordering() -> None:
+    model = _two_actor_model()
+    utilities = model._base_utilities(
+        model.actors,
+        perspective="Alpha",
+        target="Beta",
+        median=model.median_position(model.actors),
+        risk=1.0,
+    )
+    assert utilities["success"] > utilities["status_quo"]
+    assert utilities["failure"] < utilities["status_quo"]
+    assert utilities["t_better"] in {0, 1}
+
+
+def test_expected_utility_quadrant_for_emissions_benchmark() -> None:
+    """Belgium-France is a COMPROMISE contest in the Scholz Table 2 reproduction.
+
+    With jmckib's global-triple-sum probability denominator, Belgium's
+    perspective on a challenge with France is "I would lose this, my EU is
+    negative" while France's perspective is positive. This puts the contest
+    in the COMPROMISE octant of Scholz Figure 6 (i has upper hand,
+    EU_i > 0 > EU_j with |EU_i| > |EU_j|) -- which is what causes Belgium
+    to move partway to France in round 1 and produces the paper's published
+    round-1 median of 8.4.
+
+    Scholz's Figure 7 (page 26, "view from Belgium") plots both EUs as
+    positive, suggesting CONFLICT. The published Table 2 trajectory can
+    only be reproduced under the COMPROMISE classification, so we treat
+    the figure as an annotation rather than a hard constraint.
+    """
+    model = _emissions_model()
+    results = model.run(num_rounds=1)
+    round_one = results["rounds"][0]["expected_utilities"]
+    # matrix[France][Belgium] uses France's risk (pairwise). The sign of
+    # this entry depends on France's risk propensity, which Scholz's
+    # algorithm derives endogenously; we only constrain the probability.
+    assert 0.0 < round_one["France"]["Belgium"]["probability"] < 1.0
+    # matrix[Belgium][France] uses Belgium's risk (pairwise). Belgium's
+    # EU of challenging France is negative in the Scholz Table 2
+    # reproduction (compromise classification).
+    assert round_one["Belgium"]["France"]["expected_utility"] < 0
+
+
+def test_risk_propensity_pass_records_scores_and_bounds() -> None:
+    model = _emissions_model()
+    results = model.run(num_rounds=1)
+    risks = results["rounds"][0]["risk_propensities"]
+    assert set(risks) == set(model.actors)
+    assert all(0.5 <= risk <= 2.0 for risk in risks.values())
+    assert not results["rounds"][0]["risk_degenerate"]
+
+
+def test_active_crisis_fixture_moves_in_first_three_rounds() -> None:
+    model = _active_crisis_model(q=0.5)
+    results = model.run(num_rounds=3)
+    assert results["ever_moved"] is True
+    assert any(
+        round_result["max_shift"] > model.convergence_epsilon
+        for round_result in results["rounds"]
+    )
+
+
+def test_uniform_fixture_records_risk_degeneracy() -> None:
+    model = _uniform_degenerate_model(q=0.5)
+    with pytest.warns(UserWarning, match="TOTAL_CONVERGENCE"):
+        results = model.run(num_rounds=1)
+    assert results["rounds"][0]["risk_degenerate"] is True
+
+
+def _actor(pos: float, cap: float = 50.0, sal: float = 50.0) -> ActorData:
+    return cast(
+        ActorData,
+        {
+            "pos": pos,
+            "cap": cap,
+            "sal": sal,
+            "color": "#000000",
+            "rationale": "",
+        },
+    )
+
+
+def test_uniform_fixture_emits_total_convergence_warning() -> None:
+    model = _uniform_degenerate_model(q=0.5)
+    with pytest.warns(UserWarning, match="TOTAL_CONVERGENCE"):
+        results = model.run(num_rounds=4)
+    assert any("TOTAL_CONVERGENCE" in w for w in results["degeneracy_warnings"])
+
+
+def test_active_crisis_run_has_no_degeneracy_warnings() -> None:
+    model = _active_crisis_model(q=0.5)
+    results = model.run(num_rounds=3)
+    assert results["degeneracy_warnings"] == []
+
+
+def test_detect_degeneracy_returns_empty_for_spread_actors() -> None:
+    model = _two_actor_model()
+    actors = {"Alpha": _actor(80.0), "Beta": _actor(20.0)}
+    assert model._detect_degeneracy(actors) == []
+
+
+def test_detect_degeneracy_flags_total_convergence_for_multi_actor() -> None:
+    model = _two_actor_model()
+    actors = {"Alpha": _actor(50.0), "Beta": _actor(50.0), "Gamma": _actor(50.0)}
+    warnings_out = model._detect_degeneracy(actors)
+    assert any("TOTAL_CONVERGENCE" in w for w in warnings_out)
+
+
+def test_detect_degeneracy_skips_total_convergence_for_single_actor() -> None:
+    model = _two_actor_model()
+    actors = {"Alpha": _actor(50.0)}
+    warnings_out = model._detect_degeneracy(actors)
+    assert not any("TOTAL_CONVERGENCE" in w for w in warnings_out)
+
+
+def _oscillation_model() -> BDMModel:
+    """7-actor Q=0.7 configuration that converges by round 5 then re-explodes.
+
+    Reproducer captured from a random search probe; see
+    methodology.md POST_CONVERGENCE_OSCILLATION ledger entry.
+    """
+    model = BDMModel(status_quo_probability=0.7, convergence_epsilon=1e-3)
+    for name, pos, cap, sal in [
+        ("A0", 3.131138, 19.213617, 86.695519),
+        ("A1", 1.570018, 18.914779, 82.599860),
+        ("A2", 46.774283, 24.382271, 70.433287),
+        ("A3", 22.144733, 75.575979, 25.097034),
+        ("A4", 73.583038, 67.397115, 51.508386),
+        ("A5", 71.981642, 83.548820, 25.301067),
+        ("A6", 72.971385, 32.082698, 55.449292),
+    ]:
+        model.add_actor(name, position=pos, capability=cap, salience=sal)
+    return model
+
+
+def test_post_convergence_oscillation_emits_warning() -> None:
+    model = _oscillation_model()
+    with pytest.warns(UserWarning, match="POST_CONVERGENCE_OSCILLATION"):
+        results = model.run(num_rounds=15)
+    assert any(
+        "POST_CONVERGENCE_OSCILLATION" in w for w in results["degeneracy_warnings"]
+    )
+
+
+def test_convergence_round_is_none_when_run_oscillates() -> None:
+    """convergence_round requires a contiguous tail of converged rounds.
+
+    The fixture run converges by round 5 but a later round re-moves, so
+    no contiguous tail exists and convergence_round must be None.
+    """
+    model = _oscillation_model()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        results = model.run(num_rounds=15)
+    assert results["convergence_round"] is None
+    assert results["converged"] is False
+    assert results["ever_moved"] is True
+
+
+def test_offer_classification_boundaries() -> None:
+    model = _two_actor_model()
+    alpha_pos = model.actors["Alpha"]["pos"]
+    beta_pos = model.actors["Beta"]["pos"]
+
+    conflict = model._classify_offer(
+        alpha_pos, beta_pos, "Alpha", "Beta", challenger_eu=5.0, target_eu=3.0
+    )
+    assert conflict["offer_type"] == "conflict"
+    # Deterministic full move: target adopts challenger's position.
+    assert conflict["proposed_pos"] == pytest.approx(alpha_pos)
+
+    compromise = model._classify_offer(
+        alpha_pos, beta_pos, "Alpha", "Beta", challenger_eu=6.0, target_eu=-2.0
+    )
+    assert compromise["offer_type"] == "compromise"
+
+    capitulation = model._classify_offer(
+        alpha_pos, beta_pos, "Alpha", "Beta", challenger_eu=2.0, target_eu=-6.0
+    )
+    assert capitulation["offer_type"] == "capitulation"
+
+    stalemate = model._classify_offer(
+        alpha_pos, beta_pos, "Alpha", "Beta", challenger_eu=-1.0, target_eu=-2.0
+    )
+    assert stalemate["offer_type"] == "stalemate"
+    assert stalemate["proposed_pos"] == beta_pos
+
+
+def test_compromise_and_capitulation_movement_formulas() -> None:
+    model = _two_actor_model()
+    alpha_pos = model.actors["Alpha"]["pos"]
+    beta_pos = model.actors["Beta"]["pos"]
+
+    compromise = model._classify_offer(
+        alpha_pos, beta_pos, "Alpha", "Beta", challenger_eu=6.0, target_eu=-2.0
+    )
+    # Scholz et al. (2011) eq. (35): concession = abs(target_eu) / challenger_eu
+    concession = 2.0 / 6.0
+    expected = beta_pos + (alpha_pos - beta_pos) * concession
+    assert compromise["offer_type"] == "compromise"
+    assert compromise["proposed_pos"] == pytest.approx(expected)
+
+    capitulation = model._classify_offer(
+        alpha_pos, beta_pos, "Alpha", "Beta", challenger_eu=2.0, target_eu=-6.0
+    )
+    assert capitulation["offer_type"] == "capitulation"
+    assert capitulation["proposed_pos"] == alpha_pos
+    assert model.issue_min <= capitulation["proposed_pos"] <= model.issue_max
+
+
+def test_offer_selection_tie_breakers() -> None:
+    model = BDMModel(status_quo_probability=0.7)
+    model.add_actor("Alpha", position=0, capability=10, salience=100)
+    model.add_actor("Beta", position=100, capability=10, salience=100)
+    model.add_actor("Gamma", position=25, capability=10, salience=100)
+    model.add_actor("Target", position=50, capability=10, salience=100)
+
+    # Category priority dominates EU: a conflict offer with EU=1 beats a
+    # compromise offer with EU=100 regardless of magnitude.
+    _, accepted, _ = model._select_moves(
+        model.actors,
+        [
+            _offer(
+                "Alpha", offer_type="compromise", challenger_eu=100, proposed_pos=10
+            ),
+            _offer("Beta", offer_type="conflict", challenger_eu=1, proposed_pos=100),
+        ],
+    )
+    assert accepted[0]["challenger"] == "Beta"
+
+    # Within the CONFLICT category, least target movement wins.
+    _, accepted, _ = model._select_moves(
+        model.actors,
+        [
+            _offer("Alpha", offer_type="conflict", challenger_eu=10, proposed_pos=0),
+            _offer("Beta", offer_type="conflict", challenger_eu=10, proposed_pos=60),
+        ],
+    )
+    # Target at 50: |50-60|=10 < |50-0|=50, so Beta wins.
+    assert accepted[0]["challenger"] == "Beta"
+
+    # Within the COMPROMISE category, Scholz's weighted-center sort decides:
+    # min over offers of (|target_eu|*x_target + |challenger_eu|*x_challenger)
+    # / (|target_eu| + |challenger_eu|). Alpha at pos=0 with EU=4 and
+    # target_eu=-1: center = (1*50 + 4*0)/5 = 10. Beta at pos=100 with EU=5
+    # and target_eu=-1: center = (1*50 + 5*100)/6 = 91.7. Alpha's center is
+    # smaller, so Alpha wins -- even though its EU is lower and the move
+    # (50 -> 45) is smaller for Beta. This is Scholz's "bizarre"
+    # compromise rule per jmckib's comments.
+    _, accepted, _ = model._select_moves(
+        model.actors,
+        [
+            _offer("Alpha", offer_type="compromise", challenger_eu=4, proposed_pos=45),
+            _offer("Beta", offer_type="compromise", challenger_eu=5, proposed_pos=40),
+        ],
+    )
+    assert accepted[0]["challenger"] == "Alpha"
+
+    # COMPROMISE tie-break by actor name when the weighted-center is
+    # numerically equal. Construct two challengers at the same position so
+    # the weighted-center matches identically.
+    model_b = BDMModel(status_quo_probability=0.7)
+    model_b.add_actor("Alpha", position=0, capability=10, salience=100)
+    model_b.add_actor("Beta", position=0, capability=10, salience=100)
+    model_b.add_actor("Target", position=50, capability=10, salience=100)
+    _, accepted, _ = model_b._select_moves(
+        model_b.actors,
+        [
+            _offer("Alpha", offer_type="compromise", challenger_eu=5, proposed_pos=10),
+            _offer("Beta", offer_type="compromise", challenger_eu=5, proposed_pos=10),
+        ],
+    )
+    assert accepted[0]["challenger"] == "Alpha"
+
+
+def test_scholz_2011_emissions_trajectory() -> None:
+    """Paper-oracle test against Scholz, Calbert & Smith (2011) Table 2.
+
+    The published Q=1.0 trajectory for the EEC-9 medium-auto emissions case:
+        median: 8.4, 9.9, 9.9, 9.9, 9.9, 7.4, 8.8, 9.6   (rounds 1-8)
+        mean:   7.4, 7.5, 7.6, 7.3, 7.3, 7.4, 7.5, 7.6
+
+    Engine produces (after porting jmckib's interpretation):
+        median: 8.43, 9.62, 9.96, 9.96, 9.96, 7.52, 8.87, 9.70
+        mean:   7.46, 7.55, 7.59, 7.36, 7.35, 7.42, 7.51, 7.58
+
+    All 8 medians match within abs=0.4 and all 8 means within abs=0.2. This
+    reproduces both the early ascent to ~9.9 and the round-6 collapse to
+    ~7.4, including the recovery in rounds 7-8.
+
+    Belgium's round-1 position lands at 8.43 (paper round-1 median: 8.4).
+    Belgium's round-4 collapse to 4.82 (paper round-6 median collapse) is
+    the dynamic Scholz documents as "in general the results do not
+    stabilise" (paper section 8).
+
+    The reproduction relies on four interpretive choices documented in
+    skill/references/methodology.md Section 5 (Ambiguity Ledger):
+      * Alliance probability uses jmckib's global-triple-sum denominator
+        (not the paper's literal eq. 31 net-sum, which yields P > 1).
+      * CONFLICT movement is deterministic-full (target adopts challenger's
+        position) rather than the lottery expected value.
+      * Offer selection is category-first with Scholz's "bizarre"
+        weighted-center compromise sort key.
+      * Offer classification uses the receiver's (target's) risk for both
+        EUs (deviates from the paper's eq. 25a/25b pairwise risk).
+    """
+    model = _emissions_model()
+    results = model.run(num_rounds=8)
+    medians = results["median_positions"][1:]  # drop initial (round 0)
+    means = results["weighted_means"][1:]
+
+    # Scholz Table 2 published trajectory.
+    paper_medians = [8.4, 9.9, 9.9, 9.9, 9.9, 7.4, 8.8, 9.6]
+    paper_means = [7.4, 7.5, 7.6, 7.3, 7.3, 7.4, 7.5, 7.6]
+
+    for r in range(8):
+        assert medians[r] == pytest.approx(paper_medians[r], abs=0.4), (
+            f"median diverges at round {r + 1}: engine={medians[r]:.3f}, "
+            f"paper={paper_medians[r]}"
+        )
+        assert means[r] == pytest.approx(paper_means[r], abs=0.2), (
+            f"mean diverges at round {r + 1}: engine={means[r]:.3f}, "
+            f"paper={paper_means[r]}"
+        )
+
+    # Belgium's individual round-1 position should land near the paper's
+    # round-1 median of 8.4 (Belgium is the moving piece in round 1).
+    belgium_round1 = results["position_history"]["Belgium"][1]
+    assert belgium_round1 == pytest.approx(8.4, abs=0.1)
+
+    # Round-6 collapse: median drops sharply from the high-9s plateau.
+    # Verify the collapse happens at round 6 and recovery follows.
+    assert medians[5] < 8.0, "Round-6 collapse missing"
+    assert medians[6] > medians[5], "Round-7 recovery missing"
+    assert medians[7] > medians[6], "Round-8 continued recovery missing"
+
+
+def test_status_quo_probability_sensitivity_changes_results() -> None:
+    # Q affects EU magnitudes regardless of whether the median trajectory
+    # itself changes. EEC-9 collapses both Q values to the same final
+    # median, but the weighted-mean trajectories and EU magnitudes diverge.
+    q1 = _emissions_model(q=1.0).run(num_rounds=3)
+    q05 = _emissions_model(q=0.5).run(num_rounds=3)
+    assert q1["weighted_means"] != q05["weighted_means"]
+    eu_q1 = q1["rounds"][0]["expected_utilities"]["France"]["Belgium"]
+    eu_q05 = q05["rounds"][0]["expected_utilities"]["France"]["Belgium"]
+    assert eu_q1["expected_utility"] != pytest.approx(eu_q05["expected_utility"])
+
+
+def test_run_q_sensitivity_is_ordered_and_exported() -> None:
+    model = _active_crisis_model(q=0.5)
+    sensitivity = model.run_q_sensitivity(num_rounds=2, deltas=(0.2, -0.2, 0.0))
+    assert [row["q"] for row in sensitivity] == [0.3, 0.7]
+    assert all("median_positions" in row for row in sensitivity)
+    assert model.status_quo_probability == 0.5
+
+    exported = json.loads(model.export_model(model.run_all_scenarios(num_rounds=2)))
+    assert exported["q_sensitivity"] == sensitivity
+
+
+def test_run_q_sensitivity_clamps_dedupes_and_restores_q() -> None:
+    model = _active_crisis_model(q=0.95)
+    sensitivity = model.run_q_sensitivity(
+        num_rounds=1,
+        deltas=(0.2, 0.05, -0.2),
+    )
+
+    assert [row["q"] for row in sensitivity] == [0.75, 1.0]
+    assert model.status_quo_probability == 0.95
+
+
+def test_print_trajectory_outputs_round_table(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model = _two_actor_model()
+    result = model.run(num_rounds=1)
+    model.print_trajectory(result)
+    output = capsys.readouterr().out
+    assert "Round" in output
+    assert "Alpha" in output
+    assert "Beta" in output
+
+
+def test_polarization_index_is_continuous_final_spread() -> None:
+    model = _two_actor_model()
+    result = model.run(num_rounds=0)
+    assert 0.0 <= result["polarization_index"] <= 1.0
+    assert result["polarization_index"] == pytest.approx(0.594, abs=0.001)
+
+
+def test_run_is_deterministic_and_non_mutating() -> None:
+    model = _two_actor_model()
+    original_alpha_pos = model.actors["Alpha"]["pos"]
+    r1 = model.run(num_rounds=2)
+    r2 = model.run(num_rounds=2)
+    assert r1["final_median_position"] == r2["final_median_position"]
+    assert r1["position_history"] == r2["position_history"]
+    assert model.actors["Alpha"]["pos"] == original_alpha_pos
+
+
+def test_scenario_does_not_mutate_baseline_actors() -> None:
+    model = _two_actor_model()
+    model.create_scenario(
+        "Shift Beta",
+        changes={"Beta": {"position": 40}},
+        description="Beta moderates",
+    )
+    scenario = model.run_scenario(model.scenarios["Shift Beta"], num_rounds=2)
+    assert model.actors["Beta"]["pos"] == 20
+    assert scenario["scenario_changes"]["Beta"]["position"] == 40
+
+
+def test_export_model_schema() -> None:
+    model = _two_actor_model()
+    all_results = model.run_all_scenarios(num_rounds=2)
+    exported = json.loads(model.export_model(all_results))
+    assert set(exported.keys()) == {
+        "methodology",
+        "generated_at",
+        "run_config",
+        "actors",
+        "position_history",
+        "median_positions",
+        "weighted_means",
+        "rounds",
+        "converged",
+        "ever_moved",
+        "convergence_round",
+        "polarization_index",
+        "degeneracy_warnings",
+        "scenarios",
+    }
+    assert exported["methodology"] == "scholz_2011_bdm_reconstruction"
+    assert exported["run_config"]["status_quo_probability"] == 0.7
+    assert exported["run_config"]["q_rationale"] == "Unit-test baseline"
+    assert len(exported["actors"]) == 2
+    assert isinstance(exported["ever_moved"], bool)
+    assert "convergence_round" in exported
+    assert "polarization_index" in exported
+    assert "baseline" in exported["scenarios"]
+    assert "prediction" in exported["scenarios"]["baseline"]
+    assert "ever_moved" in exported["scenarios"]["baseline"]
+    assert "convergence_round" in exported["scenarios"]["baseline"]
+
+
+def test_export_model_generated_at_is_iso8601_utc() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    model = _two_actor_model()
+    exported = json.loads(model.export_model(model.run_all_scenarios(num_rounds=2)))
+
+    generated_at = exported["generated_at"]
+    assert isinstance(generated_at, str)
+    parsed = datetime.fromisoformat(generated_at)
+    assert parsed.tzinfo is not None, "generated_at must include tz offset"
+    assert parsed.utcoffset() == timedelta(0), (
+        f"generated_at must be UTC, got offset {parsed.utcoffset()}"
+    )
+    assert parsed.microsecond == 0, "generated_at must use seconds precision"
+    # Sanity: timestamp should be within seconds of "now".
+    now = datetime.now(UTC).replace(microsecond=0)
+    assert abs((now - parsed).total_seconds()) < 5
+
+
+def test_export_model_includes_non_baseline_scenario_diagnostics() -> None:
+    model = _two_actor_model()
+    model.create_scenario(
+        "Beta Moderates",
+        changes={"Beta": {"position": 40}},
+        description="Beta moves closer to the center",
+    )
+    exported = json.loads(model.export_model(model.run_all_scenarios(num_rounds=2)))
+    scenario = exported["scenarios"]["Beta Moderates"]
+
+    assert scenario["title"] == "Beta Moderates"
+    assert scenario["description"] == "Beta moves closer to the center"
+    assert isinstance(scenario["converged"], bool)
+    assert isinstance(scenario["ever_moved"], bool)
+    assert "convergence_round" in scenario
+    assert 0.0 <= scenario["polarization_index"] <= 1.0
+    assert isinstance(scenario["degeneracy_warnings"], list)
+
+
+def test_create_scenario_accepts_valid_changes() -> None:
+    model = _two_actor_model()
+    scenario = model.create_scenario(
+        "Shift Beta",
+        changes={"Beta": {"position": 40}},
+        description="Beta moderates",
+    )
+    assert scenario["name"] == "Shift Beta"
+    assert model.scenarios["Shift Beta"]["changes"] == {"Beta": {"position": 40}}
+
+
+def test_create_scenario_rejects_unknown_actor() -> None:
+    model = _two_actor_model()
+    with pytest.raises(ValueError, match="unknown actor 'Ghost'"):
+        model.create_scenario("Ghost shifts", changes={"Ghost": {"position": 50}})
+
+
+def test_create_scenario_rejects_unknown_param() -> None:
+    model = _two_actor_model()
+    with pytest.raises(ValueError, match="Unknown scenario parameter 'capabilty'"):
+        model.create_scenario("Typo", changes={"Beta": {"capabilty": 10}})
+
+
+def test_create_scenario_rejects_non_dict_changes() -> None:
+    model = _two_actor_model()
+    bad_changes: Any = {"Beta": 40}
+    with pytest.raises(ValueError, match="must be a dict"):
+        model.create_scenario("Bad shape", changes=bad_changes)
+
+
+def test_create_scenario_rejects_non_numeric_value() -> None:
+    model = _two_actor_model()
+    with pytest.raises(ValueError, match="must be numeric"):
+        model.create_scenario("Stringy", changes={"Beta": {"position": "high"}})
+
+
+def test_create_scenario_rejects_nan_value() -> None:
+    model = _two_actor_model()
+    with pytest.raises(ValueError, match="must be finite"):
+        model.create_scenario("NaN", changes={"Beta": {"position": float("nan")}})
+    with pytest.raises(ValueError, match="must be finite"):
+        model.create_scenario("Inf", changes={"Beta": {"capability": float("inf")}})
+
+
+def test_create_scenario_rejects_out_of_range_capability() -> None:
+    model = _two_actor_model()
+    with pytest.raises(ValueError, match="between 0 and 100"):
+        model.create_scenario("Overpower", changes={"Beta": {"capability": 150}})
+
+
+def test_create_scenario_rejects_out_of_range_position_custom_bounds() -> None:
+    model = BDMModel(
+        status_quo_probability=0.5,
+        q_rationale="custom-bounds test",
+        issue_min=-50.0,
+        issue_max=50.0,
+    )
+    model.add_actor("Alpha", position=0, capability=50, salience=50)
+    model.add_actor("Beta", position=10, capability=50, salience=50)
+    with pytest.raises(ValueError, match="between -50 and 50"):
+        model.create_scenario("Off scale", changes={"Beta": {"position": 200}})
+
+
+def test_create_scenario_rejects_empty_name() -> None:
+    model = _two_actor_model()
+    with pytest.raises(ValueError, match="name must not be empty"):
+        model.create_scenario("   ", changes={"Beta": {"position": 40}})
+
+
+def test_run_scenario_validates_dict_literal() -> None:
+    """run_scenario must validate even when given a hand-built ScenarioDict."""
+    model = _two_actor_model()
+    bad_scenario: dict = {
+        "name": "Bypass",
+        "description": "",
+        "changes": {"Ghost": {"position": 50}},
+    }
+    with pytest.raises(ValueError, match="unknown actor 'Ghost'"):
+        model.run_scenario(cast(Any, bad_scenario), num_rounds=2)
+
+
+def test_bdmmodel_rejects_nan_q() -> None:
+    with pytest.raises(ValueError, match="must be finite"):
+        BDMModel(status_quo_probability=float("nan"), q_rationale="nan test")
+
+
+def test_bdmmodel_rejects_nan_convergence_epsilon() -> None:
+    with pytest.raises(ValueError, match="convergence_epsilon must be finite"):
+        BDMModel(
+            status_quo_probability=0.5,
+            q_rationale="eps test",
+            convergence_epsilon=float("nan"),
+        )
+
+
+def test_bdmmodel_rejects_inf_convergence_epsilon() -> None:
+    with pytest.raises(ValueError, match="convergence_epsilon must be finite"):
+        BDMModel(
+            status_quo_probability=0.5,
+            q_rationale="eps test",
+            convergence_epsilon=float("inf"),
+        )
+
+
+def test_bdmmodel_rejects_nan_issue_bounds() -> None:
+    with pytest.raises(ValueError, match="issue_min must be finite"):
+        BDMModel(
+            status_quo_probability=0.5,
+            q_rationale="bounds test",
+            issue_min=float("nan"),
+        )
+    with pytest.raises(ValueError, match="issue_max must be finite"):
+        BDMModel(
+            status_quo_probability=0.5,
+            q_rationale="bounds test",
+            issue_max=float("nan"),
+        )

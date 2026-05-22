@@ -1,0 +1,108 @@
+# predictioneers-game-skill -- Run 'make' or 'make help' to see available commands
+
+.DEFAULT_GOAL := help
+
+UV := uv
+SKILL_ARCHIVE := dist/predictioneers-game.skill
+
+.PHONY: help \
+        setup \
+        build \
+        sample \
+        test \
+        fmt fmt\:check lint typecheck check \
+        clean \
+        versions
+
+#------------------------------------------------------------------------------
+# Help
+#------------------------------------------------------------------------------
+
+help: ## Show available commands
+	@awk '\
+		/^#-+$$/ { next } \
+		/^# [A-Za-z]/ { section = substr($$0, 3); next } \
+		/^[a-zA-Z_:\\-]+:.*## / { \
+			match($$0, /## /); \
+			desc = substr($$0, RSTART + 3); \
+			prefix = substr($$0, 1, RSTART - 1); \
+			gsub(/\\:/, "\x01", prefix); \
+			sub(/: .*/, "", prefix); \
+			gsub(/\x01/, ":", prefix); \
+			target = prefix; \
+			targets[section] = targets[section] sprintf("  \033[36m%-22s\033[0m %s\n", target, desc); \
+			order[section] = order[section] ? order[section] : ++count; \
+		} \
+		END { \
+			for (i = 1; i <= count; i++) { \
+				for (s in order) { \
+					if (order[s] == i) { \
+						if (i > 1) printf "\n"; \
+						printf "\033[1m%s\033[0m\n", s; \
+						printf "%s", targets[s]; \
+					} \
+				} \
+			} \
+		}' $(MAKEFILE_LIST)
+
+#------------------------------------------------------------------------------
+# Setup
+#------------------------------------------------------------------------------
+
+setup: ## Set up the local development environment with uv
+	$(UV) sync
+
+#------------------------------------------------------------------------------
+# Build
+#------------------------------------------------------------------------------
+
+build: ## Build dist/predictioneers-game.skill
+	$(UV) run python scripts/build_skill.py
+
+#------------------------------------------------------------------------------
+# Sample
+#------------------------------------------------------------------------------
+
+sample: ## Build dist/sample/presentation.html from examples/sample/content.yaml
+	$(UV) run python scripts/build_sample.py
+
+#------------------------------------------------------------------------------
+# Quality
+#------------------------------------------------------------------------------
+
+test: ## Run all tests
+	$(UV) run pytest
+
+fmt: ## Format Python code with ruff
+	$(UV) run ruff format .
+
+fmt\:check: ## Check Python formatting with ruff
+	$(UV) run ruff format --check .
+
+lint: ## Run ruff lint checks
+	$(UV) run ruff check .
+
+typecheck: ## Run basedpyright and ty
+	$(UV) run basedpyright
+	$(UV) run ty check
+
+check: fmt\:check lint typecheck test build sample ## Run all quality checks, build the skill archive, and render the sample
+
+#------------------------------------------------------------------------------
+# Clean
+#------------------------------------------------------------------------------
+
+clean: ## Remove generated local artifacts under dist/
+	rm -rf dist/
+
+#------------------------------------------------------------------------------
+# Utilities
+#------------------------------------------------------------------------------
+
+versions: ## Show uv and Python tool versions
+	$(UV) --version
+	$(UV) run python --version
+	$(UV) run ruff --version
+	$(UV) run basedpyright --version
+	$(UV) run ty --version
+	$(UV) run pytest --version

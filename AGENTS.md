@@ -1,0 +1,107 @@
+# AGENTS.md
+
+This file provides guidance to AI agents when working with code in this repository.
+
+## Common commands
+
+This project uses `uv` and a Makefile. `make help` lists targets.
+
+- `make setup` — `uv sync` to create `.venv` and install dev deps
+- `make test` — run pytest
+- `uv run pytest tests/test_bdm_engine.py::test_name` — single test
+- `make fmt` / `make fmt:check` — ruff format
+- `make lint` — ruff check
+- `make typecheck` — runs **both** `basedpyright` and `ty` (both must pass)
+- `make check` — full gate: fmt:check, lint, typecheck, test, build
+- `make build` — produce `dist/predictioneers-game.skill`
+- `make sample` — produce `dist/sample/{model.json, presentation.html}` from the committed factional-crisis fixture (`scripts/build_sample.py`)
+- `make versions` — print versions of `uv`, `python`, `ruff`, `basedpyright`, `ty`, and `pytest`
+- `make clean` — remove `dist/` (the built `.skill` archive and the generated sample, if any)
+
+`uv sync` also installs the `predictioneers-render` console script (declared in `pyproject.toml`), which is the same CLI entry point as `python scripts/generate_presentation.py`:
+
+```bash
+uv run predictioneers-render model.json content.yaml -o out.html
+```
+
+## Architecture
+
+This repo ships an **Agent Skill** that implements Bruce Bueno de Mesquita's expected utility (BDM) model. The same Python code is consumed in two layouts, and the dual layout is the load-bearing detail to understand:
+
+| Layout | Where | Who reads it |
+|---|---|---|
+| Source tree | `src/predictioneers_game/` | Developers, tests, `uv` |
+| `.skill` archive | flat: `scripts/`, `templates/`, `references/`, `SKILL.md` | Agent, when the skill is invoked |
+
+`scripts/build_skill.py` is the bridge. It assembles the archive from `src/`, the `skill/` source, and version-stamping output. `EXPECTED_MANIFEST` (the frozenset near the top of `build_skill.py`) is the source of truth for archive contents; `validate_archive()` fails the build if the produced zip drifts by even one path. Current manifest:
+
+```
+LICENSE
+SKILL.md
+VERSION
+scripts/bdm_engine.py
+scripts/generate_presentation.py
+scripts/_version.py
+templates/presentation.html.j2
+references/content-schema.md
+references/methodology.md
+references/presentation-guide.md
+```
+
+Adding a runtime file requires updating both the copy logic in `build_staging()` and `EXPECTED_MANIFEST`. `SKILL.md` references archive paths (`scripts/bdm_engine.py`, `references/...`), **not** `src/...` — keep those references in sync with what the build emits.
+
+`scripts/build_sample.py` is the second build script: it constructs a 10-actor factional-crisis `BDMModel`, runs scenarios + Q sensitivity, exports JSON, and invokes the renderer in a subprocess. It mirrors the workflow `SKILL.md` prescribes for end users and is what `make sample` runs; treat it as a worked example of the full pipeline.
+
+`generate_presentation.py:default_template_dir()` auto-detects whether it's running from the source tree (`predictioneers_game/templates/` via `importlib.resources`) or the archive (`../templates/` relative to the script). Don't break this dual-mode resolution.
+
+### Version stamping
+
+`src/predictioneers_game/__init__.py` ships a committed placeholder (`__version__ = "0.0.0+placeholder"`). `make build` reads the base version from `pyproject.toml`, appends the short git SHA (plus `.dirty` if the worktree has uncommitted changes, or `+nogit` if git is unavailable), and:
+
+- temporarily rewrites `__init__.py` so installed-package consumers see the stamped version,
+- writes `VERSION` and `scripts/_version.py` into the archive (both listed in `EXPECTED_MANIFEST`),
+- restores the placeholder in a `finally` block so a clean source tree is never left mutated by a normal build.
+
+`generate_presentation.py:_resolve_skill_version()` mirrors the same dual-mode resolution as `default_template_dir()`: it loads `scripts/_version.py` from a sibling directory in the archive layout, or falls back to `predictioneers_game.__version__` for the installed-package layout. The result is piped into the Jinja context as `skill_version` and rendered into the HTML `<head>` as `<meta name="generator">`. Don't break either side of this resolution.
+
+### Two-file rendering contract
+
+The presentation generator deliberately separates **model-owned output** from **prose**:
+
+1. `model.json` — produced only by `BDMModel.export_model(all_results)`. Actor parameters, position history, scenario outcomes, model provenance, run configuration, and diagnostics. `run_config.q_rationale` is analyst-authored provenance, but it lives here because it explains the selected `status_quo_probability`.
+2. `content.yaml` (or `content.json` — `load_yaml_or_json()` accepts either) — hand-authored prose. Schema spec: `skill/references/content-schema.md`. Required top-level keys and required subfields are enforced by `validate_content()` / `validate_model()` — adding a new content section means updating both the validator and the schema doc.
+
+`model.json` must expose `methodology: "scholz_2011_bdm_reconstruction"`, `run_config.status_quo_probability`, `run_config.q_rationale`, `median_positions`, diagnostic `weighted_means`, `rounds`, `ever_moved`, `convergence_round`, `polarization_index`, `degeneracy_warnings`, and `scenarios`; it may also expose `q_sensitivity` after `run_q_sensitivity()` is called. Treat `median_positions` / each scenario's `prediction` as the BdM forecast; `weighted_means` are retained only as a naive baseline diagnostic. If `run_config`, diagnostics, `q_sensitivity`, or scenario exports change, update `generate_presentation.py`, `presentation.html.j2`, `tests/test_generate_presentation.py`, `tests/test_bdm_engine.py`, and `skill/references/content-schema.md` together.
+
+The Jinja template (`presentation.html.j2`) uses `StrictUndefined` and `autoescape=False`. Missing context keys raise; HTML in content YAML renders as-is.
+
+### Reference documentation
+
+`skill/references/` ships three docs into the archive, each with a distinct job:
+
+- `content-schema.md` — schema spec for the `content.yaml` prose layer. Updating `validate_content()` requires touching this doc too.
+- `methodology.md` — Scholz, Calbert & Smith (2011) reconstruction notes, ambiguity ledger, and empirical failure modes (`TOTAL_CONVERGENCE`, median rigidity, Q-near-1 stalemate, uniform-risk degeneracy). Consult before changing engine math.
+- `presentation-guide.md` — design rationale for the five-act interactive HTML template (interactive elements, responsive layout constraints, palette, data-integration shape).
+
+`skill/SKILL.md` is the agent-facing workflow guide for skill *consumers*; `AGENTS.md` (this file) is the contributor view of the same project.
+
+### BDM engine shape
+
+`BDMModel` in `bdm_engine.py` holds `actors` and `scenarios` dicts. It requires explicit `status_quo_probability` and should usually receive `q_rationale`. The engine implements the Scholz, Calbert & Smith (2011) reconstruction: pairwise votes, median/Condorcet outcome, endogenous risk, expected utility, offer classification, and round movement. `alliance_probability` follows Scholz eq. (31) / appendix step 5 with a global-triple-sum denominator (the paper's literal per-contest sum yields P > 1 on the EEC-9 benchmark; see `skill/references/methodology.md` ambiguity ledger row 'Alliance-probability denominator').
+
+Typical workflow:
+
+1. `add_actor(...)` — once per actor
+2. `create_scenario(...)` — optional, define alternative parameter sets on top of the baseline
+3. `run_q_sensitivity()` — optional, sweep Q across a range to produce the `q_sensitivity` export
+4. `run_all_scenarios()` — returns the per-scenario results dict
+5. `export_model(all_results)` — produces the `model.json` payload
+
+`run()` mutates a deepcopy of the model state, so the same `BDMModel` instance is safe to reuse. `polarization_index()` and `print_trajectory()` are analyst diagnostics. `export_for_presentation()` is a deprecated alias for `export_model()` — prefer the new name.
+
+## Conventions
+
+- Python 3.12, type hints throughout (TypedDicts for engine results).
+- Ruff config in `pyproject.toml` selects E,F,I,UP,B,SIM,C4,PIE,RUF,PTH,RET,ARG (with `ARG001` ignored for protocol-style unused args).
+- Tests live in `tests/` (shared inputs under `tests/fixtures/`), run from `src/` via `pythonpath = ["src"]` in pytest config.
+- `dist/` is gitignored and recreated by the build. The built `.skill` archive is reproducible (fixed `ZIP_TIMESTAMP`, deterministic modes).

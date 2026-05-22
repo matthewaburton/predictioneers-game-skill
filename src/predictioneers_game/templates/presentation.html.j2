@@ -1,0 +1,1739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="generator" content="predictioneers-game v{{ skill_version }}">
+<title>{{ metadata.title }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400;1,700&family=Source+Sans+3:wght@300;400;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg-deep: #08090d;
+    --bg-section: #0d0f15;
+    --bg-card: #13161f;
+    --bg-card-hover: #181c27;
+    --text-primary: #e8e5de;
+    --text-secondary: #9a9690;
+    --text-muted: #4e4d49;
+    --accent-gold: #c9a84c;
+    --accent-gold-dim: #8a6f32;
+    --accent-gold-glow: rgba(201,168,76,0.15);
+    --accent-gold-band: rgba(201,168,76,0.20);
+    --border-subtle: #1c2030;
+    --border-medium: #252a3a;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg-deep);
+    color: var(--text-primary);
+    font-family: 'Source Sans 3', sans-serif;
+    font-size: 17px;
+    line-height: 1.7;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='1'/%3E%3C/svg%3E");
+    opacity: 0.025;
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  .container { max-width: 840px; margin: 0 auto; padding: 0 28px; }
+
+  /* HERO */
+  .hero {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 80px 0 60px;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::before {
+    content: '';
+    position: absolute;
+    top: -20%;
+    right: -10%;
+    width: 60vw;
+    height: 60vw;
+    background: radial-gradient(circle, rgba(201,168,76,0.04) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .hero::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent-gold-dim), transparent);
+  }
+  .hero-eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent-gold);
+    margin-bottom: 24px;
+    opacity: 0;
+    animation: fadeUp 0.8s ease 0.2s forwards;
+  }
+  .hero h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(38px, 6vw, 64px);
+    font-weight: 900;
+    line-height: 1.05;
+    color: var(--text-primary);
+    margin-bottom: 28px;
+    opacity: 0;
+    animation: fadeUp 0.8s ease 0.4s forwards;
+  }
+  .hero h1 em { font-style: italic; color: var(--accent-gold); }
+  .hero-subtitle {
+    font-size: 19px;
+    color: var(--text-secondary);
+    max-width: 620px;
+    line-height: 1.65;
+    margin-bottom: 40px;
+    opacity: 0;
+    animation: fadeUp 0.8s ease 0.6s forwards;
+  }
+  .hero-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--text-muted);
+    letter-spacing: 0.12em;
+    opacity: 0;
+    animation: fadeUp 0.8s ease 0.8s forwards;
+  }
+  .hero-scroll {
+    position: absolute;
+    bottom: 32px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    opacity: 0;
+    animation: fadeUp 0.8s ease 1.2s forwards;
+  }
+  .hero-scroll span {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    color: var(--text-muted);
+    text-transform: uppercase;
+  }
+  .scroll-arrow {
+    width: 1px;
+    height: 40px;
+    background: linear-gradient(to bottom, var(--accent-gold-dim), transparent);
+    animation: scrollPulse 2s ease-in-out infinite;
+  }
+
+  /* SECTIONS */
+  section { padding: 96px 0; border-bottom: 1px solid var(--border-subtle); }
+  section:last-of-type { border-bottom: none; }
+  .section-eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent-gold);
+    margin-bottom: 12px;
+  }
+  h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: 34px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+    line-height: 1.2;
+  }
+  h3 {
+    font-family: 'Playfair Display', serif;
+    font-size: 22px;
+    font-weight: 400;
+    color: var(--text-primary);
+    margin-bottom: 12px;
+  }
+  .section-rule { width: 48px; height: 2px; background: var(--accent-gold); margin-bottom: 36px; }
+  p { color: var(--text-secondary); margin-bottom: 20px; }
+  p:last-child { margin-bottom: 0; }
+  .lead { font-size: 19px; color: var(--text-primary); line-height: 1.65; }
+
+  /* FACT GRID */
+  .fact-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 40px 0; }
+  .fact-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-top: 2px solid var(--accent-gold-dim);
+    padding: 20px;
+    border-radius: 2px;
+  }
+  .fact-num {
+    font-family: 'Playfair Display', serif;
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--accent-gold);
+    display: block;
+    margin-bottom: 4px;
+  }
+  .fact-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    display: block;
+    margin-bottom: 8px;
+  }
+  .fact-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin: 0; }
+
+  /* CALLOUT */
+  .callout {
+    border-left: 3px solid var(--accent-gold);
+    background: var(--bg-card);
+    padding: 24px 28px;
+    margin: 32px 0;
+    border-radius: 0 2px 2px 0;
+  }
+  .callout-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent-gold);
+    margin-bottom: 8px;
+    display: block;
+  }
+  .callout p { color: var(--text-primary); font-size: 17px; margin: 0; font-style: italic; }
+
+  /* FRAMEWORK CARDS */
+  .framework-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 32px 0; }
+  .fw-card { background: var(--bg-card); border: 1px solid var(--border-subtle); padding: 24px; border-radius: 2px; }
+  .fw-card-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent-gold);
+    margin-bottom: 10px;
+    display: block;
+  }
+  .fw-card h3 { font-size: 18px; margin-bottom: 8px; }
+  .fw-card p { font-size: 14px; margin: 0; }
+
+  /* SPECTRUM */
+  .spectrum-wrap { margin: 40px 0; }
+  .spectrum-labels { display: flex; justify-content: space-between; margin-bottom: 8px; }
+  .spectrum-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    max-width: 180px;
+  }
+  .spectrum-label.right { text-align: right; }
+  .spectrum-track {
+    height: 2px;
+    background: var(--border-medium);
+    position: relative;
+    margin-bottom: 32px;
+  }
+  .actor-rows { display: flex; flex-direction: column; gap: 6px; }
+  .actor-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 32px;
+    cursor: pointer;
+    position: relative;
+  }
+  .actor-row:hover .actor-dot { transform: translate(-50%, -50%) scale(1.4); }
+  .actor-row:hover .actor-name { color: var(--text-primary); }
+  .actor-name {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--text-secondary);
+    width: 160px;
+    min-width: 160px;
+    text-align: right;
+    transition: color 0.2s;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .actor-track { flex: 1; height: 1px; background: var(--border-subtle); position: relative; }
+  .actor-dot {
+    position: absolute;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), left 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+    cursor: pointer;
+    z-index: 2;
+  }
+  .actor-dot.large { width: 18px; height: 18px; }
+  .actor-dot.small { width: 10px; height: 10px; }
+  .actor-influence {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--text-muted);
+    width: 44px;
+    text-align: right;
+  }
+
+  /* TOOLTIP */
+  .tooltip {
+    position: fixed;
+    background: var(--bg-card);
+    border: 1px solid var(--border-medium);
+    border-top: 2px solid var(--accent-gold);
+    padding: 16px 20px;
+    border-radius: 2px;
+    max-width: 320px;
+    z-index: 999;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    box-shadow: 0 16px 48px rgba(0,0,0,0.6);
+  }
+  .tooltip.visible { opacity: 1; }
+  .tooltip-name {
+    font-family: 'Playfair Display', serif;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 10px;
+  }
+  .tooltip-params { display: flex; gap: 16px; margin-bottom: 10px; }
+  .tooltip-param { text-align: center; }
+  .tooltip-param-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 18px;
+    font-weight: 500;
+    display: block;
+  }
+  .tooltip-param-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    display: block;
+  }
+  .tooltip-rationale {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    border-top: 1px solid var(--border-subtle);
+    padding-top: 10px;
+    margin: 0;
+  }
+
+  /* WEIGHTED MEAN */
+  .wm-display {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    padding: 20px 24px;
+    margin-top: 24px;
+    border-radius: 2px;
+  }
+  .wm-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    flex: 1;
+  }
+  .wm-value {
+    font-family: 'Playfair Display', serif;
+    font-size: 36px;
+    font-weight: 700;
+    color: var(--accent-gold);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .wm-bar-wrap { flex: 2; }
+  .wm-bar-track { height: 4px; background: var(--border-medium); border-radius: 2px; overflow: hidden; }
+  .wm-bar-fill {
+    height: 100%;
+    background: var(--accent-gold);
+    border-radius: 2px;
+    transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* ROUND CONTROLS */
+  .round-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 24px; align-items: center; }
+  .round-btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    padding: 6px 12px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-medium);
+    color: var(--text-muted);
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+  .round-btn:hover { border-color: var(--accent-gold-dim); color: var(--text-secondary); }
+  .round-btn.active { background: var(--accent-gold-glow); border-color: var(--accent-gold); color: var(--accent-gold); }
+  .round-btn.play-btn { margin-left: auto; color: var(--accent-gold); border-color: var(--accent-gold-dim); }
+  .round-btn.play-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .round-narrative {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    padding: 16px 20px;
+    margin-top: 16px;
+    border-radius: 2px;
+    min-height: 60px;
+  }
+  .round-narrative p { font-size: 14px; color: var(--text-secondary); margin: 0; font-style: italic; }
+
+  /* SCENARIO TABS */
+  .scenario-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 24px; }
+  .scenario-tab {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    padding: 8px 16px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-medium);
+    color: var(--text-muted);
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+  .scenario-tab:hover { border-color: var(--accent-gold-dim); color: var(--text-secondary); }
+  .scenario-tab.active { background: var(--accent-gold-glow); border-color: var(--accent-gold); color: var(--accent-gold); }
+  .scenario-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    padding: 20px 24px;
+    margin-bottom: 24px;
+    border-radius: 2px;
+  }
+  .scenario-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 6px;
+  }
+  .scenario-desc { font-size: 14px; color: var(--text-secondary); margin: 0; }
+  .scenario-outcome { display: flex; align-items: center; gap: 20px; margin-bottom: 24px; }
+  .scenario-mean {
+    font-family: 'Playfair Display', serif;
+    font-size: 52px;
+    font-weight: 900;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: color 0.4s;
+  }
+  .scenario-bar-wrap { flex: 1; }
+  .scenario-bar-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+    display: block;
+  }
+  .scenario-bar-track { height: 6px; background: var(--border-medium); border-radius: 3px; overflow: hidden; position: relative; }
+  .scenario-bar-fill { height: 100%; border-radius: 3px; background: var(--accent-gold); transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1); position: relative; z-index: 2; }
+  .scenario-bar-band {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: var(--accent-gold-band);
+    border-left: 1px dashed var(--accent-gold-dim);
+    border-right: 1px dashed var(--accent-gold-dim);
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  /* ACTOR COMPARISON */
+  .actor-comparison { margin: 24px 0; }
+  .acb-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .acb-name {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--text-muted);
+    width: 160px;
+    min-width: 160px;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .acb-track { flex: 1; height: 6px; background: var(--border-subtle); border-radius: 3px; overflow: hidden; position: relative; }
+  .acb-fill { height: 100%; border-radius: 3px; transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
+  .acb-val { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-muted); width: 30px; text-align: right; }
+
+  /* PREDICTION BOX */
+  .prediction-box {
+    border: 1px solid var(--accent-gold-dim);
+    background: linear-gradient(135deg, var(--bg-card), rgba(201,168,76,0.05));
+    padding: 32px;
+    margin: 32px 0;
+    border-radius: 2px;
+    position: relative;
+  }
+  .prediction-box::before {
+    content: 'PREDICTION';
+    position: absolute;
+    top: -1px;
+    left: 24px;
+    background: var(--bg-section);
+    padding: 0 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    color: var(--accent-gold);
+    transform: translateY(-50%);
+  }
+  .prediction-range { display: flex; align-items: baseline; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+  .prediction-range-num {
+    font-family: 'Playfair Display', serif;
+    font-size: 52px;
+    font-weight: 900;
+    color: var(--accent-gold);
+    white-space: nowrap;
+    flex-shrink: 0;
+    line-height: 1;
+  }
+  .prediction-range-label { font-size: 15px; color: var(--text-secondary); max-width: 380px; line-height: 1.5; margin: 0; }
+  .prediction-items { list-style: none; margin: 16px 0; }
+  .prediction-items li {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 15px;
+    color: var(--text-secondary);
+    padding-left: 20px;
+    position: relative;
+  }
+  .prediction-items li::before {
+    content: '→';
+    position: absolute;
+    left: 0;
+    color: var(--accent-gold-dim);
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .prediction-items li:last-child { border-bottom: none; }
+
+  /* CONFIDENCE */
+  .confidence-wrap { margin: 24px 0; display: flex; align-items: center; gap: 16px; }
+  .confidence-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .confidence-track { flex: 1; height: 4px; background: var(--border-medium); border-radius: 2px; overflow: hidden; }
+  .confidence-fill { height: 100%; background: linear-gradient(90deg, var(--accent-gold-dim), var(--accent-gold)); border-radius: 2px; }
+  .confidence-pct { font-family: 'JetBrains Mono', monospace; font-size: 14px; color: var(--accent-gold); white-space: nowrap; }
+
+  /* BOTTOM LINE */
+  .bottom-line {
+    background: var(--bg-card);
+    border-left: 3px solid var(--accent-gold);
+    padding: 24px 28px;
+    margin: 24px 0;
+    border-radius: 0 2px 2px 0;
+  }
+  .bottom-line-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent-gold);
+    margin-bottom: 10px;
+    display: block;
+  }
+  .bottom-line p { color: var(--text-primary); font-size: 17px; margin: 0; line-height: 1.65; }
+
+  /* CAVEATS */
+  .caveats { margin: 24px 0; padding: 20px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 2px; }
+  .caveats-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+    display: block;
+  }
+  .caveats ul { list-style: none; }
+  .caveats li {
+    font-size: 13px;
+    color: var(--text-muted);
+    padding: 6px 0;
+    padding-left: 18px;
+    position: relative;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .caveats li:last-child { border-bottom: none; }
+  .caveats li::before {
+    content: '·';
+    position: absolute;
+    left: 4px;
+    color: var(--accent-gold-dim);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  /* FOOTER */
+  footer { padding: 48px 0; border-top: 1px solid var(--border-subtle); }
+  .footer-note { font-size: 13px; color: var(--text-muted); margin: 0; }
+
+  /* ANIMATIONS */
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes scrollPulse { 0%, 100% { opacity: 0.3; transform: scaleY(0.8); } 50% { opacity: 1; transform: scaleY(1); } }
+  .fade-in { opacity: 0; transform: translateY(20px); transition: opacity 0.7s ease, transform 0.7s ease; }
+  .fade-in.visible { opacity: 1; transform: translateY(0); }
+
+  /* INLINE CAVEATS */
+  .inline-caveat {
+    border-left: 2px solid var(--accent-gold-dim);
+    padding: 4px 0 4px 16px;
+    margin: 16px 0 24px;
+    font-style: italic;
+    color: var(--text-secondary);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .inline-caveat p {
+    color: inherit;
+    font-size: inherit;
+    margin: 0;
+  }
+
+  /* PREDICTION BAND (mini-axis under the prediction range number) */
+  .prediction-axis {
+    margin-top: 8px;
+    margin-bottom: 12px;
+    height: 18px;
+    position: relative;
+  }
+  .prediction-axis-track {
+    position: absolute;
+    left: 0; right: 0; top: 8px;
+    height: 2px;
+    background: var(--border-medium);
+    border-radius: 1px;
+  }
+  .prediction-axis-band {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    background: var(--accent-gold-band);
+    border-left: 1px dashed var(--accent-gold-dim);
+    border-right: 1px dashed var(--accent-gold-dim);
+  }
+  .prediction-axis-ticks {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+  .prediction-axis-ticks span { margin-top: 14px; }
+
+  /* Q-SENSITIVITY MICROCHART */
+  .q-chart-wrap { margin: 48px 0 8px; }
+  .q-chart-heading {
+    font-family: 'Playfair Display', serif;
+    font-size: 18px;
+    font-weight: 400;
+    color: var(--text-primary);
+    margin-top: 8px;
+    margin-bottom: 12px;
+  }
+  .q-chart {
+    width: 100%;
+    height: auto;
+    max-height: 280px;
+    display: block;
+    margin-bottom: 8px;
+  }
+  .q-chart-caption {
+    font-size: 13px;
+    color: var(--text-muted);
+    font-style: italic;
+    margin: 0;
+  }
+  .q-chart-axis { stroke: var(--border-medium); stroke-width: 1; fill: none; }
+  .q-chart-axis-gridline { stroke: var(--border-subtle); stroke-width: 1; fill: none; stroke-dasharray: 2 3; }
+  .q-chart-tick-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    fill: var(--text-muted);
+  }
+  .q-chart-axis-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    fill: var(--text-muted);
+  }
+  .q-chart-range-band { fill: var(--accent-gold-band); opacity: 0.55; }
+  .q-chart-range-edge { stroke: var(--accent-gold-dim); stroke-width: 1; stroke-dasharray: 2 3; fill: none; }
+  .q-chart-dot {
+    fill: var(--accent-gold-dim);
+    stroke: var(--bg-deep);
+    stroke-width: 1.5;
+    cursor: pointer;
+    transition: fill 0.15s;
+  }
+  .q-chart-dot:hover { fill: var(--accent-gold); }
+  .q-chart-dot-baseline {
+    fill: var(--accent-gold);
+    stroke: var(--bg-deep);
+    stroke-width: 2;
+    cursor: pointer;
+  }
+  .q-chart-baseline-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    fill: var(--accent-gold);
+  }
+  .q-chart-baseline-leader { stroke: var(--accent-gold-dim); stroke-width: 1; fill: none; }
+
+  /* Tooltip mode switching */
+  .tooltip[data-mode="actor"] .tooltip-param-q,
+  .tooltip[data-mode="q"] .tooltip-param-actor { display: none; }
+
+  /* PROVENANCE */
+  .provenance {
+    padding: 48px 0 24px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .provenance h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: 22px;
+    font-weight: 700;
+    margin-bottom: 6px;
+    color: var(--text-primary);
+  }
+  .provenance-sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent-gold);
+    margin-bottom: 24px;
+  }
+  .provenance-blurb {
+    font-size: 15px;
+    line-height: 1.65;
+    color: var(--text-secondary);
+    margin: 0 0 24px;
+  }
+  .citation-block-wrap {
+    position: relative;
+    margin-bottom: 16px;
+  }
+  .citation-block {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-left: 2px solid var(--accent-gold-dim);
+    padding: 16px 20px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--text-primary);
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+  }
+  .copy-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    background: var(--bg-section);
+    border: 1px solid var(--border-medium);
+    color: var(--text-secondary);
+    padding: 4px 10px;
+    border-radius: 2px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .copy-btn:hover { border-color: var(--accent-gold-dim); color: var(--accent-gold); }
+  .copy-btn.copied { color: var(--accent-gold); border-color: var(--accent-gold); }
+  .download-link {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent-gold);
+    text-decoration: none;
+    border-bottom: 1px dashed var(--accent-gold-dim);
+    padding-bottom: 2px;
+    transition: border-bottom-style 0.15s;
+  }
+  .download-link:hover { border-bottom-style: solid; }
+  .download-link::before {
+    content: "\2193";
+    font-size: 12px;
+    line-height: 1;
+  }
+
+  /* TOOLTIP PIN STATE */
+  .tooltip.pinned {
+    pointer-events: auto;
+    border-top-width: 3px;
+  }
+  .tooltip-close {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    width: 22px;
+    height: 22px;
+    line-height: 18px;
+    text-align: center;
+    background: transparent;
+    border: 1px solid var(--border-medium);
+    color: var(--text-muted);
+    border-radius: 2px;
+    cursor: pointer;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    padding: 0;
+    display: none;
+  }
+  .tooltip.pinned .tooltip-close { display: inline-block; }
+  .tooltip-close:hover { color: var(--accent-gold); border-color: var(--accent-gold-dim); }
+  .actor-row { user-select: none; }
+
+  /* PRINT */
+  .print-note {
+    display: none;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: #333;
+    padding: 6px 10px;
+    border: 1px solid #888;
+    margin-bottom: 16px;
+  }
+  @media print {
+    @page { margin: 0.7in; }
+    html, body { background: #fff !important; color: #111 !important; }
+    body { font-size: 11pt; line-height: 1.5; }
+    body, h1, h2, h3 { font-family: Georgia, 'Times New Roman', serif !important; }
+    code, pre, .hero-eyebrow, .hero-meta,
+    .section-eyebrow, .fact-label, .fw-card-label, .callout-label,
+    .bottom-line-label, .caveats-label, .actor-name, .actor-influence,
+    .provenance-sub, .download-link,
+    .citation-block, .acb-name, .acb-val, .copy-btn, .round-btn,
+    .scenario-tab, .scenario-bar-label, .tooltip-param-val,
+    .tooltip-param-label, .print-note {
+      font-family: 'Courier New', monospace !important;
+    }
+    body::before { display: none !important; }
+    .hero-scroll, .round-controls, .scenario-tabs, .tooltip, .copy-btn,
+    noscript { display: none !important; }
+    .fade-in { opacity: 1 !important; transform: none !important; }
+    .hero, section { background: #fff !important; color: #111 !important; padding: 36px 0 !important; min-height: 0 !important; }
+    .hero h1, h2, h3, p, .lead, .bottom-line p, .callout p, .inline-caveat,
+    .citation-block, .provenance-blurb, .provenance h2 {
+      color: #111 !important;
+    }
+    .download-link { color: #8a6f32 !important; border-bottom-color: #8a6f32 !important; }
+    .hero h1 em, .accent-gold,
+    .provenance-sub, .section-eyebrow, .callout-label, .bottom-line-label,
+    .hero-eyebrow {
+      color: #8a6f32 !important;
+    }
+    .fact-card, .fw-card, .scenario-card, .prediction-box, .bottom-line,
+    .caveats, .callout, .wm-display, .round-narrative, .citation-block {
+      background: #fff !important;
+      border: 1px solid #ccc !important;
+      color: #111 !important;
+    }
+    .callout, .bottom-line { border-left: 3px solid #8a6f32 !important; }
+    .inline-caveat { border-left-color: #8a6f32 !important; color: #333 !important; }
+    .prediction-box::before { background: #fff !important; color: #8a6f32 !important; }
+    .spectrum-track, .actor-track, .wm-bar-track, .scenario-bar-track,
+    .prediction-axis-track, .confidence-track {
+      background: #ccc !important;
+    }
+    .wm-bar-fill, .scenario-bar-fill, .confidence-fill { background: #8a6f32 !important; }
+    .scenario-bar-band, .prediction-axis-band {
+      background: rgba(138,111,50,0.18) !important;
+      border-color: #8a6f32 !important;
+    }
+    .fact-num, .wm-value, .scenario-mean, .prediction-range-num {
+      color: #8a6f32 !important;
+    }
+    .q-chart-axis { stroke: #888 !important; }
+    .q-chart-axis-gridline { stroke: #ccc !important; }
+    .q-chart-tick-label, .q-chart-axis-title { fill: #555 !important; }
+    .q-chart-range-band { fill: rgba(138,111,50,0.18) !important; opacity: 1 !important; }
+    .q-chart-range-edge { stroke: #8a6f32 !important; }
+    .q-chart-dot { fill: #8a6f32 !important; stroke: #fff !important; }
+    .q-chart-dot-baseline { fill: #8a6f32 !important; stroke: #fff !important; }
+    .q-chart-baseline-label { fill: #8a6f32 !important; }
+    .q-chart-baseline-leader { stroke: #8a6f32 !important; }
+    section { border-bottom: 1px solid #ccc !important; page-break-inside: avoid; }
+    .hero { border-bottom: 2px solid #8a6f32 !important; }
+    footer { border-top: 1px solid #ccc !important; padding: 24px 0 !important; }
+    .print-note { display: block; }
+  }
+
+  /* RESPONSIVE */
+  @media (max-width: 640px) {
+    .container { padding: 0 18px; }
+    section { padding: 64px 0; }
+    .fact-grid { grid-template-columns: 1fr 1fr; }
+    .framework-grid { grid-template-columns: 1fr; }
+    .actor-name, .acb-name { width: 100px; min-width: 100px; font-size: 9px; }
+    .actor-influence { display: none; }
+    .scenario-tabs { flex-direction: column; }
+    .prediction-range { flex-direction: column; }
+    .wm-display { flex-wrap: wrap; }
+    .scenario-outcome { flex-direction: column; align-items: flex-start; }
+  }
+</style>
+</head>
+<body>
+
+<div class="print-note">Static snapshot. The interactive view selects round/scenario by click; print captures the currently displayed view. Skill version: {{ skill_version }} | Generated: {{ provenance.generated_at }}.</div>
+
+<noscript>
+  <div style="background: #7a2a2a; color: #e8e6e1; padding: 20px; text-align: center; font-family: system-ui, sans-serif; border-bottom: 2px solid #c9a84c;">
+    This presentation requires JavaScript to render its interactive sections (actor rows, dynamics, scenario tabs). Please enable JavaScript and reload the page.
+  </div>
+</noscript>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="container">
+    <div class="hero-eyebrow">{{ metadata.eyebrow }}{% if metadata.date %} · {{ metadata.date }}{% endif %}</div>
+    <h1>{{ metadata.title_html | safe }}</h1>
+    <p class="hero-subtitle">{{ metadata.subtitle }}</p>
+    <div class="hero-meta">{{ metadata.meta_line }}</div>
+  </div>
+  <div class="hero-scroll">
+    <span>Scroll</span>
+    <div class="scroll-arrow"></div>
+  </div>
+</section>
+
+<!-- ACT I: SITUATION -->
+<section id="situation">
+  <div class="container">
+    <div class="section-eyebrow fade-in">Act I</div>
+    <h2 class="fade-in">{{ situation.heading }}</h2>
+    <div class="section-rule fade-in"></div>
+    {% for para in situation.paragraphs %}
+    <p class="{% if loop.first %}lead {% endif %}fade-in">{{ para | safe }}</p>
+    {% endfor %}
+    <div class="fact-grid fade-in">
+      {% for f in situation.fact_cards %}
+      <div class="fact-card">
+        <span class="fact-num">{{ f.number }}</span>
+        <span class="fact-label">{{ f.label }}</span>
+        <p class="fact-desc">{{ f.description }}</p>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<!-- ACT II: FRAMEWORK -->
+<section id="framework">
+  <div class="container">
+    <div class="section-eyebrow fade-in">Act II</div>
+    <h2 class="fade-in">The Framework</h2>
+    <div class="section-rule fade-in"></div>
+    {% for para in framework.paragraphs %}
+    <p class="{% if loop.first %}lead {% endif %}fade-in">{{ para | safe }}</p>
+    {% endfor %}
+    <div class="framework-grid fade-in">
+      <div class="fw-card">
+        <span class="fw-card-label">Parameter 1</span>
+        <h3>Position</h3>
+        <p>Where on the 0–100 spectrum does this actor's preferred outcome fall? Grounded in stated positions, revealed preferences, and strategic interests — not wishful thinking.</p>
+      </div>
+      <div class="fw-card">
+        <span class="fw-card-label">Parameter 2</span>
+        <h3>Capability</h3>
+        <p>How much leverage can this actor actually bring to bear? Includes military, economic, legal, diplomatic, and institutional power — but only what can actually be deployed on this issue.</p>
+      </div>
+      <div class="fw-card">
+        <span class="fw-card-label">Parameter 3</span>
+        <h3>Salience</h3>
+        <p>How much does this actor care about this specific question? A very powerful actor who's distracted or has other priorities is effectively much weaker on this issue.</p>
+      </div>
+    </div>
+    <div class="callout fade-in">
+      <span class="callout-label">Master Question</span>
+      <p>{{ framework.master_question }}</p>
+    </div>
+    <p class="fade-in">{{ framework.spectrum_explanation | safe }}</p>
+    <p class="fade-in" style="font-size:14px; color:var(--text-muted); font-style:italic;">{{ framework.disclaimer }}</p>
+  </div>
+</section>
+
+<!-- ACT III: ACTORS -->
+<section id="actors">
+  <div class="container">
+    <div class="section-eyebrow fade-in">Act III</div>
+    <h2 class="fade-in">The Actors</h2>
+    <div class="section-rule fade-in"></div>
+    <p class="fade-in">{{ actors_section.intro }}</p>
+    <div class="spectrum-wrap fade-in">
+      <div class="spectrum-labels">
+        <span class="spectrum-label">← 0<br>{{ spectrum.low_label | safe }}</span>
+        <span class="spectrum-label right">100 →<br>{{ spectrum.high_label | safe }}</span>
+      </div>
+      <div class="spectrum-track"></div>
+      <div class="actor-rows" id="actorRows"></div>
+      <div class="wm-display">
+        <span class="wm-label">Naive Weighted Mean<br>(before iterative dynamics)</span>
+        <div class="wm-bar-wrap">
+          <div class="wm-bar-track">
+            <div class="wm-bar-fill" id="naiveBar" style="width:{{ initial_mean }}%"></div>
+          </div>
+        </div>
+        <span class="wm-value">{{ "%.1f"|format(initial_mean) }}</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ACT IV: DYNAMICS -->
+<section id="dynamics">
+  <div class="container">
+    <div class="section-eyebrow fade-in">Act IV</div>
+    <h2 class="fade-in">The Dynamics</h2>
+    <div class="section-rule fade-in"></div>
+    <p class="fade-in">{{ dynamics_section.intro }}</p>
+    <div class="framework-grid fade-in">
+      <div class="fw-card">
+        <span class="fw-card-label">Status Quo Probability</span>
+        <h3>Q = {{ "%.2f"|format(run_config.status_quo_probability) }}</h3>
+        <p>Probability the current state holds if actors do not challenge each other. Analyst-selected; full rationale below.</p>
+      </div>
+      <div class="fw-card">
+        <span class="fw-card-label">Convergence Diagnostic</span>
+        <h3>{% if ever_moved %}Moved{% else %}No Movement{% endif %}</h3>
+        <p>{% if convergence_round is not none %}First converged in round {{ convergence_round }}.{% else %}Did not converge within the simulated rounds.{% endif %}</p>
+      </div>
+      <div class="fw-card">
+        <span class="fw-card-label">Polarization Index</span>
+        <h3>{{ "%.3f"|format(polarization_index) }}</h3>
+        <p>Effective-power-weighted spread of final positions as a share of the maximum possible spread.</p>
+      </div>
+    </div>
+    {% if run_config.q_rationale %}
+    <div class="callout fade-in">
+      <span class="callout-label">Why Q = {{ "%.2f"|format(run_config.status_quo_probability) }}</span>
+      <p>{{ run_config.q_rationale | safe }}</p>
+    </div>
+    {% endif %}
+    <div class="fade-in">
+      <div class="round-controls" id="roundControls"></div>
+      <div class="actor-rows" id="dynamicsRows"></div>
+      <div class="wm-display">
+        <span class="wm-label">Median/Condorcet Outcome<br>after this round</span>
+        <div class="wm-bar-wrap">
+          <div class="wm-bar-track">
+            <div class="wm-bar-fill" id="dynamicsBar" style="width:{{ initial_median }}%"></div>
+          </div>
+        </div>
+        <span class="wm-value" id="dynamicsWM">{{ "%.1f"|format(initial_median) }}</span>
+      </div>
+      <div class="round-narrative" id="roundNarrative"><p>{{ dynamics_section.round_narratives[0] }}</p></div>
+    </div>
+    <div class="callout fade-in" style="margin-top:40px;">
+      <span class="callout-label">Key Finding</span>
+      <p>{{ dynamics_section.key_finding | safe }}</p>
+    </div>
+    {% if dynamics_section.key_finding_caveat %}
+    <div class="inline-caveat fade-in">
+      <p>{{ dynamics_section.key_finding_caveat | safe }}</p>
+    </div>
+    {% endif %}
+    {% for para in dynamics_section.closing_paragraphs %}
+    <p class="fade-in"{% if loop.last %} style="font-size:14px; color:var(--text-muted); font-style:italic;"{% endif %}>{{ para | safe }}</p>
+    {% endfor %}
+  </div>
+</section>
+
+<!-- ACT V: SCENARIOS & PREDICTION -->
+<section id="scenarios">
+  <div class="container">
+    <div class="section-eyebrow fade-in">Act V</div>
+    <h2 class="fade-in">Scenarios &amp; Prediction</h2>
+    <div class="section-rule fade-in"></div>
+    <p class="fade-in">{{ scenarios_section.intro }}</p>
+    <div class="fade-in">
+      <div class="scenario-tabs" id="scenarioTabs"></div>
+      <div class="scenario-card" id="scenarioCard">
+        <span class="scenario-title" id="scenarioTitle"></span>
+        <p class="scenario-desc" id="scenarioDesc"></p>
+      </div>
+      <div class="inline-caveat fade-in" id="scenarioCaveat" style="display:none;">
+        <p id="scenarioCaveatText"></p>
+      </div>
+      <div class="scenario-outcome">
+        <div class="scenario-mean" id="scenarioMean"></div>
+        <div class="scenario-bar-wrap">
+          <span class="scenario-bar-label">Predicted outcome position (0 = {{ spectrum.low_short }}, 100 = {{ spectrum.high_short }})</span>
+          <div class="scenario-bar-track">
+            <div class="scenario-bar-band" style="left:{{ '%.2f'|format(prediction.range_low) }}%; width:{{ '%.2f'|format(prediction.range_high - prediction.range_low) }}%;"></div>
+            <div class="scenario-bar-fill" id="scenarioBar"></div>
+          </div>
+        </div>
+      </div>
+      <div class="actor-comparison" id="actorComparison"></div>
+    </div>
+    {% if q_sensitivity %}
+    <div class="q-chart-wrap fade-in">
+      <div class="section-eyebrow">Q Sensitivity</div>
+      <h3 class="q-chart-heading">How robust is the forecast to the analyst's Q choice?</h3>
+      <svg class="q-chart" id="qChart" viewBox="0 0 1000 260" role="img"
+           aria-label="Q-sensitivity microchart: final median position by status-quo probability"></svg>
+      <p class="q-chart-caption">Each dot is the model's final median at that Q. The larger marker is the baseline Q used for the main forecast. The shaded band is the analyst's predicted range.</p>
+    </div>
+    {% endif %}
+    <div class="prediction-box fade-in">
+      <div class="prediction-range">
+        <span class="prediction-range-num">{{ prediction.range }}</span>
+        <p class="prediction-range-label">{{ prediction.range_label | safe }}</p>
+      </div>
+      <div class="prediction-axis" aria-label="Predicted outcome band on the 0-100 spectrum">
+        <div class="prediction-axis-track"></div>
+        <div class="prediction-axis-band"
+             style="left:{{ '%.2f'|format(prediction.range_low) }}%; width:{{ '%.2f'|format(prediction.range_high - prediction.range_low) }}%;"></div>
+        <div class="prediction-axis-ticks">
+          <span>0</span><span>50</span><span>100</span>
+        </div>
+      </div>
+      <ul class="prediction-items">
+        {% for item in prediction['items'] %}<li>{{ item | safe }}</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="confidence-wrap fade-in">
+      <span class="confidence-label">Model Confidence</span>
+      <div class="confidence-track">
+        <div class="confidence-fill" style="width:{{ prediction.confidence_pct }}%"></div>
+      </div>
+      <span class="confidence-pct">{{ prediction.confidence_pct }}%</span>
+    </div>
+    <p class="fade-in" style="font-size:13px; color:var(--text-muted); font-style:italic; margin-top:8px;">{{ prediction.confidence_note }}</p>
+    <div class="bottom-line fade-in">
+      <span class="bottom-line-label">Bottom Line</span>
+      <p>{{ prediction.bottom_line | safe }}</p>
+    </div>
+    <div class="caveats fade-in">
+      <span class="caveats-label">Model Limitations &amp; Caveats</span>
+      <ul>
+        {% for c in prediction.caveats %}<li>{{ c | safe }}</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- PROVENANCE -->
+<section class="provenance" id="provenance">
+  <div class="container">
+    <div class="provenance-sub">Provenance &amp; Citation</div>
+    <h2>How this was produced</h2>
+    <p class="provenance-blurb">Every figure and number on this page comes from a single model run. The citation below names it; the link reproduces it.</p>
+    <div class="citation-block-wrap">
+      <pre class="citation-block" id="citationBlock">{{ provenance.citation_text }}</pre>
+      <button type="button" class="copy-btn" id="copyCitationBtn" aria-label="Copy citation to clipboard">Copy</button>
+    </div>
+    <a class="download-link" download="model.json" href="data:application/json;base64,{{ provenance.model_b64 }}">Download model.json</a>
+  </div>
+</section>
+
+{% if metadata.footer_note %}
+<!-- FOOTER -->
+<footer>
+  <div class="container">
+    <p class="footer-note">{{ metadata.footer_note | safe }}</p>
+  </div>
+</footer>
+{% endif %}
+
+<!-- TOOLTIP -->
+<div class="tooltip" id="tooltip" data-mode="actor">
+  <button type="button" class="tooltip-close" id="tooltipClose" aria-label="Close pinned tooltip">×</button>
+  <div class="tooltip-name" id="ttName"></div>
+  <div class="tooltip-params">
+    <div class="tooltip-param tooltip-param-actor">
+      <span class="tooltip-param-val" id="ttPos" style="color:var(--accent-gold)"></span>
+      <span class="tooltip-param-label">Position</span>
+    </div>
+    <div class="tooltip-param tooltip-param-actor">
+      <span class="tooltip-param-val" id="ttCap" style="color:#7ec8e3"></span>
+      <span class="tooltip-param-label">Capability</span>
+    </div>
+    <div class="tooltip-param tooltip-param-actor">
+      <span class="tooltip-param-val" id="ttSal" style="color:#a8d8a8"></span>
+      <span class="tooltip-param-label">Salience</span>
+    </div>
+    <div class="tooltip-param tooltip-param-q">
+      <span class="tooltip-param-val" id="ttQ" style="color:var(--accent-gold)"></span>
+      <span class="tooltip-param-label">Status-Quo Q</span>
+    </div>
+    <div class="tooltip-param tooltip-param-q">
+      <span class="tooltip-param-val" id="ttMedian" style="color:#7ec8e3"></span>
+      <span class="tooltip-param-label">Final Median</span>
+    </div>
+    <div class="tooltip-param tooltip-param-q">
+      <span class="tooltip-param-val" id="ttWm" style="color:#a8d8a8"></span>
+      <span class="tooltip-param-label">Weighted Mean</span>
+    </div>
+  </div>
+  <p class="tooltip-rationale" id="ttRationale"></p>
+</div>
+
+<script>
+const actors = {{ actors_json | safe }};
+const positionHistory = {{ position_history_json | safe }};
+const medianPositions = {{ median_positions_json | safe }};
+const weightedMeans = {{ weighted_means_json | safe }};
+const scenarioData = {{ scenarios_json | safe }};
+const qSensitivity = {{ q_sensitivity_json | safe }};
+const qSensitivityBaseline = {{ q_sensitivity_baseline_json | safe }};
+const qChartRange = { low: {{ "%.4f"|format(prediction.range_low) }}, high: {{ "%.4f"|format(prediction.range_high) }} };
+const roundNarratives = {{ round_narratives_json | safe }};
+
+function calcInfluenceShares(actorList) {
+  const total = actorList.reduce((s, a) => s + a.cap * a.sal, 0);
+  return actorList.map(a => ({...a, share: (a.cap * a.sal / total * 100).toFixed(1)}));
+}
+const actorsWithShares = calcInfluenceShares(actors);
+const maxShare = Math.max(...actorsWithShares.map(a => parseFloat(a.share)));
+
+function dotSize(share) {
+  const s = parseFloat(share);
+  if (s >= maxShare * 0.8) return 'large';
+  if (s <= maxShare * 0.3) return 'small';
+  return '';
+}
+
+const tooltip = document.getElementById('tooltip');
+const tooltipClose = document.getElementById('tooltipClose');
+let tooltipTimeout;
+let pinnedKey = null;
+
+function fillActorTooltip(actor) {
+  tooltip.dataset.mode = 'actor';
+  document.getElementById('ttName').textContent = actor.name;
+  document.getElementById('ttPos').textContent = actor.pos.toFixed(0);
+  document.getElementById('ttCap').textContent = actor.cap;
+  document.getElementById('ttSal').textContent = actor.sal;
+  document.getElementById('ttRationale').textContent = actor.rationale;
+}
+function fillQTooltip(row, isBaseline) {
+  tooltip.dataset.mode = 'q';
+  const qStr = row.q.toFixed(2);
+  document.getElementById('ttName').textContent = isBaseline
+    ? 'Baseline run (Q = ' + qStr + ')'
+    : 'Alternate run (Q = ' + qStr + ')';
+  document.getElementById('ttQ').textContent = qStr;
+  document.getElementById('ttMedian').textContent = row.median.toFixed(1);
+  const wm = row.weightedMean;
+  document.getElementById('ttWm').textContent =
+    (wm === undefined || wm === null) ? '--' : wm.toFixed(1);
+  const parts = [];
+  if (row.everMoved === true) parts.push('Movement occurred during bargaining.');
+  else if (row.everMoved === false) parts.push('No movement occurred.');
+  if (row.convergenceRound !== undefined && row.convergenceRound !== null) {
+    parts.push('Converged in round ' + row.convergenceRound + '.');
+  } else if (row.everMoved !== undefined && !isBaseline) {
+    parts.push('Did not converge within the simulated rounds.');
+  }
+  document.getElementById('ttRationale').textContent = parts.join(' ');
+}
+function showTooltip(e, actor) {
+  if (pinnedKey) return;
+  clearTimeout(tooltipTimeout);
+  fillActorTooltip(actor);
+  tooltip.classList.add('visible');
+  positionTooltipAtCursor(e);
+}
+function showQTooltip(e, row, isBaseline) {
+  if (pinnedKey) return;
+  clearTimeout(tooltipTimeout);
+  fillQTooltip(row, isBaseline);
+  tooltip.classList.add('visible');
+  positionTooltipAtCursor(e);
+}
+function positionTooltipAtCursor(e) {
+  positionTooltipAt(e.clientX, e.clientY);
+}
+function positionTooltipAt(x, y) {
+  const tw = 320, th = 220;
+  let left = x + 16, top = y - 20;
+  if (left + tw > window.innerWidth - 16) left = x - tw - 16;
+  if (left < 8) left = 8;
+  if (top + th > window.innerHeight - 16) top = window.innerHeight - th - 16;
+  if (top < 8) top = 8;
+  tooltip.style.left = left + 'px';
+  tooltip.style.top = top + 'px';
+}
+function hideTooltip() {
+  if (pinnedKey) return;
+  tooltipTimeout = setTimeout(() => tooltip.classList.remove('visible'), 200);
+}
+function pinTooltip(actor, anchor) {
+  clearTimeout(tooltipTimeout);
+  pinnedKey = 'actor:' + actor.name;
+  fillActorTooltip(actor);
+  tooltip.classList.add('visible', 'pinned');
+  const rect = anchor.getBoundingClientRect();
+  positionTooltipAt(rect.right, rect.top);
+}
+function pinQTooltip(row, isBaseline, anchor) {
+  clearTimeout(tooltipTimeout);
+  pinnedKey = 'q:' + row.q.toFixed(2);
+  fillQTooltip(row, isBaseline);
+  tooltip.classList.add('visible', 'pinned');
+  const rect = anchor.getBoundingClientRect();
+  positionTooltipAt(rect.right, rect.top);
+}
+function unpinTooltip() {
+  pinnedKey = null;
+  tooltip.classList.remove('pinned');
+  tooltip.classList.remove('visible');
+}
+tooltipClose.addEventListener('click', e => { e.stopPropagation(); unpinTooltip(); });
+document.addEventListener('click', e => {
+  if (!pinnedKey) return;
+  if (e.target.closest('.actor-row, .q-chart-dot, .q-chart-dot-baseline, .tooltip')) return;
+  unpinTooltip();
+});
+document.addEventListener('mousemove', e => {
+  if (!pinnedKey && tooltip.classList.contains('visible')) {
+    positionTooltipAtCursor(e);
+  }
+});
+
+function buildActorRows(containerId, actorData) {
+  const container = document.getElementById(containerId);
+  container.innerHTML = '';
+  const sorted = [...actorData].sort((a, b) => a.pos - b.pos);
+  sorted.forEach(actor => {
+    const row = document.createElement('div');
+    row.className = 'actor-row';
+    row.innerHTML = `
+      <span class="actor-name">${actor.name}</span>
+      <div class="actor-track">
+        <div class="actor-dot ${dotSize(actor.share || '5')}"
+             style="left:${actor.pos}%; background:${actor.color}; box-shadow: 0 0 8px ${actor.color}55;"
+             data-name="${actor.name}"></div>
+      </div>
+      <span class="actor-influence">${actor.share ? actor.share + '%' : ''}</span>
+    `;
+    row.addEventListener('mouseenter', e => showTooltip(e, actor));
+    row.addEventListener('mouseleave', hideTooltip);
+    row.addEventListener('click', e => {
+      e.stopPropagation();
+      if (pinnedActorName === actor.name) {
+        unpinTooltip();
+      } else {
+        pinTooltip(actor, row);
+      }
+    });
+    container.appendChild(row);
+  });
+}
+buildActorRows('actorRows', actorsWithShares);
+
+let currentRound = 0;
+let playing = false;
+
+function buildDynamicsRows(round) {
+  const container = document.getElementById('dynamicsRows');
+  container.innerHTML = '';
+  const sorted = [...actors].sort((a, b) => {
+    const posA = positionHistory[a.name] ? positionHistory[a.name][round] : a.pos;
+    const posB = positionHistory[b.name] ? positionHistory[b.name][round] : b.pos;
+    return posA - posB;
+  });
+  sorted.forEach(actor => {
+    const pos = positionHistory[actor.name] ? positionHistory[actor.name][round] : actor.pos;
+    const row = document.createElement('div');
+    row.className = 'actor-row';
+    row.innerHTML = `
+      <span class="actor-name">${actor.name}</span>
+      <div class="actor-track">
+        <div class="actor-dot" style="left:${pos}%; background:${actor.color}; box-shadow:0 0 8px ${actor.color}55; transition: left 0.7s cubic-bezier(0.4,0,0.2,1);" data-name="${actor.name}"></div>
+      </div>
+      <span class="actor-influence" style="font-size:10px; color:var(--text-muted);">${pos.toFixed(1)}</span>
+    `;
+    row.addEventListener('mouseenter', e => showTooltip(e, actor));
+    row.addEventListener('mouseleave', hideTooltip);
+    row.addEventListener('click', e => {
+      e.stopPropagation();
+      if (pinnedActorName === actor.name) {
+        unpinTooltip();
+      } else {
+        pinTooltip(actor, row);
+      }
+    });
+    container.appendChild(row);
+  });
+}
+
+function updateDynamics(round) {
+  currentRound = round;
+  buildDynamicsRows(round);
+  const wm = medianPositions[round];
+  document.getElementById('dynamicsWM').textContent = wm.toFixed(1);
+  document.getElementById('dynamicsBar').style.width = wm + '%';
+  document.getElementById('roundNarrative').innerHTML = `<p>${roundNarratives[round]}</p>`;
+  document.querySelectorAll('.round-btn:not(.play-btn)').forEach((btn, i) => {
+    btn.classList.toggle('active', i === round);
+  });
+}
+
+function buildRoundControls() {
+  const container = document.getElementById('roundControls');
+  const numRounds = medianPositions.length;
+  const labels = ['Initial'];
+  for (let i = 1; i < numRounds; i++) labels.push('R' + i);
+  labels.forEach((label, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'round-btn' + (i === 0 ? ' active' : '');
+    btn.textContent = label;
+    btn.addEventListener('click', () => { if (!playing) updateDynamics(i); });
+    container.appendChild(btn);
+  });
+  const playBtn = document.createElement('button');
+  playBtn.className = 'round-btn play-btn';
+  playBtn.textContent = '▶ Play';
+  playBtn.addEventListener('click', () => {
+    if (playing) return;
+    playing = true;
+    playBtn.disabled = true;
+    playBtn.textContent = 'Playing...';
+    let r = 0;
+    updateDynamics(r);
+    const interval = setInterval(() => {
+      r++;
+      if (r >= numRounds) {
+        clearInterval(interval);
+        playing = false;
+        playBtn.disabled = false;
+        playBtn.textContent = '▶ Play';
+        return;
+      }
+      updateDynamics(r);
+    }, 750);
+  });
+  container.appendChild(playBtn);
+}
+buildRoundControls();
+buildDynamicsRows(0);
+
+function updateScenario(key) {
+  const s = scenarioData[key];
+  document.getElementById('scenarioTitle').textContent = s.title;
+  document.getElementById('scenarioDesc').textContent = s.desc;
+  const caveatBox = document.getElementById('scenarioCaveat');
+  const caveatText = document.getElementById('scenarioCaveatText');
+  if (s.caveat) {
+    caveatText.textContent = s.caveat;
+    caveatBox.style.display = '';
+  } else {
+    caveatText.textContent = '';
+    caveatBox.style.display = 'none';
+  }
+  document.getElementById('scenarioMean').textContent = s.prediction.toFixed(1);
+  document.getElementById('scenarioMean').style.color = 'var(--accent-gold)';
+  const bar = document.getElementById('scenarioBar');
+  bar.style.width = s.prediction + '%';
+  const container = document.getElementById('actorComparison');
+  container.innerHTML = '';
+  const sorted = [...actors].sort((a, b) => (s.actors[a.name] || 0) - (s.actors[b.name] || 0));
+  sorted.forEach(actor => {
+    const finalPos = s.actors[actor.name] || actor.pos;
+    const row = document.createElement('div');
+    row.className = 'acb-row';
+    row.innerHTML = `
+      <span class="acb-name">${actor.name}</span>
+      <div class="acb-track"><div class="acb-fill" style="width:${finalPos}%; background:${actor.color};"></div></div>
+      <span class="acb-val">${finalPos.toFixed(1)}</span>
+    `;
+    container.appendChild(row);
+  });
+  document.querySelectorAll('.scenario-tab').forEach(tab => {
+    tab.classList.toggle('active', tab.dataset.key === key);
+  });
+}
+
+function buildScenarioTabs() {
+  const container = document.getElementById('scenarioTabs');
+  Object.keys(scenarioData).forEach(key => {
+    const btn = document.createElement('button');
+    btn.className = 'scenario-tab';
+    btn.textContent = scenarioData[key].tab_label || scenarioData[key].title;
+    btn.dataset.key = key;
+    btn.addEventListener('click', () => updateScenario(key));
+    container.appendChild(btn);
+  });
+}
+buildScenarioTabs();
+updateScenario(Object.keys(scenarioData)[0]);
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs) {
+  const el = document.createElementNS(SVG_NS, tag);
+  if (attrs) {
+    for (const k in attrs) el.setAttribute(k, attrs[k]);
+  }
+  return el;
+}
+function renderQChart() {
+  const chart = document.getElementById('qChart');
+  if (!chart || !qSensitivity || qSensitivity.length === 0) return;
+  const VB_W = 1000, VB_H = 260;
+  const MARGIN = { top: 28, right: 32, bottom: 44, left: 56 };
+  const plotW = VB_W - MARGIN.left - MARGIN.right;
+  const plotH = VB_H - MARGIN.top - MARGIN.bottom;
+  const qToX = q => MARGIN.left + q * plotW;
+  const yToY = y => MARGIN.top + (1 - y / 100) * plotH;
+
+  // Range band (drawn first so dots and axes sit on top)
+  if (qChartRange && Number.isFinite(qChartRange.low) && Number.isFinite(qChartRange.high)) {
+    const bandTop = yToY(qChartRange.high);
+    const bandBottom = yToY(qChartRange.low);
+    chart.appendChild(svgEl('rect', {
+      class: 'q-chart-range-band',
+      x: MARGIN.left, y: bandTop,
+      width: plotW, height: bandBottom - bandTop,
+    }));
+    chart.appendChild(svgEl('line', {
+      class: 'q-chart-range-edge',
+      x1: MARGIN.left, y1: bandTop, x2: MARGIN.left + plotW, y2: bandTop,
+    }));
+    chart.appendChild(svgEl('line', {
+      class: 'q-chart-range-edge',
+      x1: MARGIN.left, y1: bandBottom, x2: MARGIN.left + plotW, y2: bandBottom,
+    }));
+  }
+
+  // Y gridlines at 0, 50, 100
+  [0, 50, 100].forEach(v => {
+    chart.appendChild(svgEl('line', {
+      class: 'q-chart-axis-gridline',
+      x1: MARGIN.left, y1: yToY(v), x2: MARGIN.left + plotW, y2: yToY(v),
+    }));
+  });
+
+  // Axes
+  chart.appendChild(svgEl('line', {
+    class: 'q-chart-axis',
+    x1: MARGIN.left, y1: MARGIN.top + plotH, x2: MARGIN.left + plotW, y2: MARGIN.top + plotH,
+  }));
+  chart.appendChild(svgEl('line', {
+    class: 'q-chart-axis',
+    x1: MARGIN.left, y1: MARGIN.top, x2: MARGIN.left, y2: MARGIN.top + plotH,
+  }));
+
+  // X tick labels
+  [0, 0.25, 0.5, 0.75, 1].forEach(q => {
+    const x = qToX(q);
+    chart.appendChild(svgEl('line', {
+      class: 'q-chart-axis',
+      x1: x, y1: MARGIN.top + plotH, x2: x, y2: MARGIN.top + plotH + 4,
+    }));
+    const label = svgEl('text', {
+      class: 'q-chart-tick-label',
+      x: x, y: MARGIN.top + plotH + 16, 'text-anchor': 'middle',
+    });
+    label.textContent = q.toFixed(2);
+    chart.appendChild(label);
+  });
+
+  // Y tick labels
+  [0, 50, 100].forEach(v => {
+    const y = yToY(v);
+    const label = svgEl('text', {
+      class: 'q-chart-tick-label',
+      x: MARGIN.left - 8, y: y + 3, 'text-anchor': 'end',
+    });
+    label.textContent = v.toString();
+    chart.appendChild(label);
+  });
+
+  // Axis titles
+  const xTitle = svgEl('text', {
+    class: 'q-chart-axis-title',
+    x: MARGIN.left + plotW / 2, y: VB_H - 8, 'text-anchor': 'middle',
+  });
+  xTitle.textContent = 'Status-Quo Probability (Q)';
+  chart.appendChild(xTitle);
+  const yTitle = svgEl('text', {
+    class: 'q-chart-axis-title',
+    x: 14, y: MARGIN.top + plotH / 2,
+    transform: 'rotate(-90 14 ' + (MARGIN.top + plotH / 2) + ')',
+    'text-anchor': 'middle',
+  });
+  yTitle.textContent = 'Final Median';
+  chart.appendChild(yTitle);
+
+  // Sweep dots
+  qSensitivity.forEach(row => {
+    const dot = svgEl('circle', {
+      class: 'q-chart-dot',
+      cx: qToX(row.q), cy: yToY(row.final_median_position), r: 6,
+    });
+    dot.dataset.q = row.q;
+    dot.dataset.median = row.final_median_position;
+    dot.dataset.weightedMean = row.final_weighted_mean;
+    dot.dataset.everMoved = row.ever_moved;
+    if (row.convergence_round !== null && row.convergence_round !== undefined) {
+      dot.dataset.convergenceRound = row.convergence_round;
+    }
+    chart.appendChild(dot);
+  });
+
+  // Baseline marker + label
+  if (qSensitivityBaseline && Number.isFinite(qSensitivityBaseline.q)) {
+    const bx = qToX(qSensitivityBaseline.q);
+    const by = yToY(qSensitivityBaseline.median);
+    chart.appendChild(svgEl('line', {
+      class: 'q-chart-baseline-leader',
+      x1: bx, y1: by - 9, x2: bx, y2: MARGIN.top + 4,
+    }));
+    const baselineLabel = svgEl('text', {
+      class: 'q-chart-baseline-label',
+      x: bx, y: MARGIN.top - 8, 'text-anchor': 'middle',
+    });
+    baselineLabel.textContent = 'Baseline Q = ' + qSensitivityBaseline.q.toFixed(2);
+    chart.appendChild(baselineLabel);
+    const baselineDot = svgEl('circle', {
+      class: 'q-chart-dot-baseline',
+      cx: bx, cy: by, r: 9,
+    });
+    baselineDot.dataset.q = qSensitivityBaseline.q;
+    baselineDot.dataset.median = qSensitivityBaseline.median;
+    baselineDot.dataset.isBaseline = 'true';
+    chart.appendChild(baselineDot);
+  }
+
+  // Wire interactions
+  chart.querySelectorAll('.q-chart-dot, .q-chart-dot-baseline').forEach(dot => {
+    const isBaseline = dot.classList.contains('q-chart-dot-baseline');
+    const row = {
+      q: parseFloat(dot.dataset.q),
+      median: parseFloat(dot.dataset.median),
+      weightedMean: dot.dataset.weightedMean !== undefined
+        ? parseFloat(dot.dataset.weightedMean) : undefined,
+      everMoved: dot.dataset.everMoved === 'true' ? true
+        : dot.dataset.everMoved === 'false' ? false : undefined,
+      convergenceRound: dot.dataset.convergenceRound !== undefined
+        ? parseInt(dot.dataset.convergenceRound, 10) : null,
+    };
+    dot.addEventListener('mouseenter', e => showQTooltip(e, row, isBaseline));
+    dot.addEventListener('mouseleave', hideTooltip);
+    dot.addEventListener('click', e => {
+      e.stopPropagation();
+      const key = 'q:' + row.q.toFixed(2);
+      if (pinnedKey === key) unpinTooltip();
+      else pinQTooltip(row, isBaseline, dot);
+    });
+  });
+}
+renderQChart();
+
+const observer = new IntersectionObserver(entries => {
+  entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
+}, { threshold: 0.1 });
+document.querySelectorAll('.fade-in').forEach(el => observer.observe(el));
+
+function revealAllForPrint() {
+  document.querySelectorAll('.fade-in').forEach(el => el.classList.add('visible'));
+}
+window.addEventListener('beforeprint', revealAllForPrint);
+if (window.matchMedia) {
+  const mql = window.matchMedia('print');
+  if (mql.addEventListener) {
+    mql.addEventListener('change', e => { if (e.matches) revealAllForPrint(); });
+  }
+}
+
+const copyBtn = document.getElementById('copyCitationBtn');
+const citationBlock = document.getElementById('citationBlock');
+function flashCopied() {
+  copyBtn.textContent = 'Copied';
+  copyBtn.classList.add('copied');
+  setTimeout(() => { copyBtn.textContent = 'Copy'; copyBtn.classList.remove('copied'); }, 1500);
+}
+function fallbackCopyToClipboard(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.top = '-1000px';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  ta.setSelectionRange(0, ta.value.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+  document.body.removeChild(ta);
+  return ok;
+}
+copyBtn.addEventListener('click', () => {
+  const text = citationBlock.textContent;
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(flashCopied, () => {
+      if (fallbackCopyToClipboard(text)) flashCopied();
+    });
+  } else if (fallbackCopyToClipboard(text)) {
+    flashCopied();
+  }
+});
+</script>
+</body>
+</html>

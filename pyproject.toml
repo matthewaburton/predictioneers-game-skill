@@ -1,0 +1,58 @@
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[project]
+name = "predictioneers-game"
+version = "0.6.0"
+description = "BDM expected utility model and interactive presentation generator for strategic analysis"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Matthew A. Burton" }]
+keywords = ["game-theory", "bdm", "prediction", "expected-utility"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12"
+]
+dependencies = [
+    "jinja2>=3.1",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+predictioneers-render = "predictioneers_game.generate_presentation:main"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.29",
+    "pytest>=8.0",
+    "ruff>=0.9",
+    "ty>=0.0.1",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+src = ["src", "tests", "scripts"]
+extend-exclude = ["temp-test-output"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "PIE", "RUF", "PTH", "RET", "ARG"]
+ignore = ["ARG001"]  # allow unused args in protocol-style methods
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/build_skill.py" = ["T201"]
+
+[tool.basedpyright]
+typeCheckingMode = "standard"
+pythonVersion = "3.12"
+include = ["src", "tests", "scripts"]
+exclude = ["dist", "build", ".venv"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

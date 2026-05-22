@@ -1,0 +1,254 @@
+# predictioneers-game-skill
+
+<p align="center">
+  <img alt="The Predictioneer's Game Skill" src="docs/img/hero/hero-1824x768.png">
+</p>
+
+## Introduction
+
+### "How does this end?"
+
+The `predictioneers-game` skill is an [Agent Skill](https://agentskills.io/)
+(and Python toolkit) for taking that question seriously when it's asked about
+a real-world multi-actor strategic situation such as a war, trade negotiation,
+corporate power struggle, or legislative battle.
+
+Most public talk about complex strategic situations (wars, negotiations,
+regulatory fights, succession battles) is based on vibes: it's anchored on the
+loudest voice or the most recent headline, projected through whoever the analyst
+sympathizes with. This skill offers a way of thinking about the same things, but
+with structure and diligence. Every actor is named. Every capability and
+salience estimate is visible on the page. Every prediction is run through
+sensitivity analysis that you can audit. You don't have to trust the output; you
+can argue with it, parameter by parameter.
+
+Bruce Bueno de Mesquita has applied variants of this model for U.S.
+national-security agencies and corporate clients since the 1980s, although the
+engine his consultancy actually runs has never been open-sourced. This repo
+ships the open-literature reconstruction: the same shape of math, with its
+interpretation choices documented and its failure modes named.
+
+The `predictioneers-game` skill walks you through the analysis end-to-end and
+hands back a self-contained, interactive piece of data journalism, readable by
+a lay audience, and auditable by a peer. Read the engine, audit the assumptions,
+then point it at a situation you care about. The skill takes care of the rest.
+
+See the [screenshots page](docs/screenshots.md) for examples of the rendered
+HTML output.
+
+### Intended Audience
+
+**Strategy analysts and consultants** working on multi-stakeholder situations
+(*e.g.*, M&A, regulatory negotiations, partnership disputes, organizational
+power struggles).
+
+**Journalists and policy writers** who want a publishable analytical piece
+backed by an auditable model, not just argument by anecdote.
+
+**Researchers, students, and instructors** looking for a working
+open-literature implementation of BDM that can be read, taught, or extended.
+
+**Agent and skill builders** interested in a worked example of a non-trivial
+Claude Skill that performs end-to-end structured analysis.
+
+### Background
+
+The original predictive model is described in Bueno de Mesquita's 2009 book
+[*The Predictioneer's Game: Using the Logic of Brazen Self-Interest to See and Shape the Future*](https://www.goodreads.com/book/show/6637965-the-predictioneer-s-game).
+The predictive engine within the `predictioneers-game` skill implements the
+mature open-literature reconstruction described by Scholz, Calbert & Smith in
+their 2011 paper [*Unravelling Bueno De Mesquita's Group Decision Model*](https://www.scitepress.org/papers/2011/31215/31215.pdf).
+The skill's [methodology documentation](skill/references/methodology.md)
+provides details on interpretation choices for Q (status-quo probability),
+zero-denominator probabilities, tie handling, and offer selection, as well as
+the engine's known degeneracy modes (e.g., `TOTAL_CONVERGENCE`, median rigidity,
+Q-near-1 stalemate, uniform-risk collapse) so analysts know when a numerical
+result is not a valid prediction.
+
+### Agent Skill Packaging
+
+Packaging the model as an Agent Skill rather than only a library is deliberate.
+`SKILL.md` walks the agent and user through an eight-step collaborative
+analysis: defining a policy spectrum, choosing the status-quo probability value
+Q, identifying 8-10 leveraged actors, estimating position/capability/salience,
+running eight rounds of pairwise confrontation, exercising sensitivity
+scenarios, and producing an interactive five-act HTML presentation. The
+discipline of the workflow matters as much as the math.
+
+The repository ships in two layouts: a Python source tree under
+`src/predictioneers_game/` for development and testing, and a flat `.skill`
+archive (built via `scripts/build_skill.py`) that an agent imports to gain the
+workflow. The archive is reproducible (pinned ZIP timestamps and modes) and
+version-stamped from Git at build time. A committed worked example under
+`examples/sample/` exercises the full pipeline; `make sample` regenerates a
+10-actor factional-crisis demonstration with alternative scenarios and a Q
+sweep.
+
+Rendering separates model-owned output (`model.json`, from
+`BDMModel.export_model`) from analyst prose (`content.yaml`, validated
+against `references/content-schema.md`). The Jinja2 template renders
+both into a single self-contained HTML page with an interactive round
+stepper, scenario tabs, actor tooltips, a print stylesheet, and a
+provenance footer carrying skill version, run timestamp, Q value,
+citation block, and an inline `model.json` download.
+
+**Skill name:** `predictioneers-game`  
+**Python package:** `predictioneers-game` (`predictioneers_game`)  
+**Python:** 3.12 exactly (Claude's sandbox is pinned to 3.12)
+
+## Repository Layout
+
+This repo has two layouts:
+
+| Layout                      | Purpose                                                         |
+|-----------------------------|-----------------------------------------------------------------|
+| **Source tree** (this repo) | Development, tests, packaging                                   |
+| **`.skill` archive**        | Import into Claude.ai or Claude Code (see Installing the Skill) |
+
+```
+predictioneers-game-skill/
+├── src/predictioneers_game/   # Python package
+├── skill/                     # Skill source (SKILL.md + references)
+├── scripts/build_skill.py     # Builds dist/predictioneers-game.skill
+├── scripts/build_sample.py    # Builds dist/sample/presentation.html
+├── examples/sample/           # Committed inputs for `make sample`
+├── tests/
+├── dist/                      # Built archive + generated sample (gitignored)
+├── Makefile                   # Dev targets (see `make help`)
+├── pyproject.toml             # Package metadata + `predictioneers-render` entrypoint
+├── AGENTS.md                  # Contributor / agent guidance (CLAUDE.md is a symlink)
+└── LICENSE
+```
+
+After import, the skill exposes paths like `scripts/bdm_engine.py` and
+`references/content-schema.md`, **not** `src/...`.
+
+## Quick Start (Development)
+
+```bash
+# Install uv: https://docs.astral.sh/uv/
+make setup
+make test
+make build
+```
+
+The build outputs `dist/predictioneers-game.skill`. See [Installing the
+Skill](#installing-the-skill) below for how to load it into Claude.ai or
+Claude Code.
+
+Run `make` or `make help` to see all available development targets.
+
+## Installing the Skill
+
+After `make build`, you have a portable archive at
+`dist/predictioneers-game.skill`. Load it into whichever surface you use.
+
+### Claude.ai (web app or desktop chat app)
+
+The web app at [claude.ai](https://claude.ai) and the Claude desktop chat app
+(macOS/Windows) share the same Skills UI.
+
+1. **Enable code execution.** On Free/Pro/Max: **Settings → Capabilities →
+   Code execution and file creation**. On Team/Enterprise: an admin must
+   enable Skills in Organization settings.
+2. Open **Settings → Customize → Skills**.
+3. Click **+**, then **Upload a skill**, and select
+   `dist/predictioneers-game.skill` (or whichever path you used if you
+   downloaded from a [GitHub release](https://github.com/matthewaburton/predictioneers-game-skill/releases)).
+4. Toggle the skill on. It's now available in any new chat.
+
+Trigger it by asking a question that fits the skill's description. For example,
+*"How does the U.S.–China trade dispute end? Use the Predictioneer's Game
+skill."*
+
+Uploaded skills are private to your account and don't sync across the API or
+Claude Code; install separately on each surface you use.
+
+### Claude Code (CLI or IDE extensions)
+
+Claude Code reads skills from a folder, not from a `.skill` archive, so unzip
+first:
+
+```bash
+# User-scoped (available across all your projects)
+unzip dist/predictioneers-game.skill -d ~/.claude/skills/predictioneers-game/
+
+# Or project-scoped (available only in the current working directory)
+unzip dist/predictioneers-game.skill -d .claude/skills/predictioneers-game/
+```
+
+Restart Claude Code (or reload the IDE extension) so the skill is picked up at
+startup. Then trigger it the same way as on Claude.ai: by asking a question that
+fits the skill's description.
+
+## Example
+
+To see what the skill produces, generate the bundled sample: a 10-actor
+factional-crisis model with two alternative scenarios and a Q-sensitivity sweep:
+
+```bash
+make sample
+# open dist/sample/presentation.html
+```
+
+The rendered HTML ends with a provenance footer that surfaces the skill
+version, run timestamp, status-quo Q, a copy-pasteable citation block, and a
+single-file `Download model.json` link (base64 data URI). The page also has a
+print stylesheet, so `Cmd-P` / `Ctrl-P` archives a clean snapshot.
+
+Inputs (the hand-authored `content.yaml` and the model-construction script) are
+checked in under `examples/sample/` and `scripts/`; the rendered
+`presentation.html` and `model.json` are not, since `make sample` regenerates
+them deterministically (modulo the new `generated_at` timestamp).
+
+## Using the Python Package
+
+```bash
+uv run python -c "
+from predictioneers_game import BDMModel
+m = BDMModel(
+    status_quo_probability=0.7,
+    q_rationale='Moderate status-quo bias while actors still have room to bargain',
+)
+m.add_actor('A', position=70, capability=80, salience=90)
+m.add_actor('B', position=30, capability=60, salience=70)
+r = m.run(num_rounds=8)
+print(r['final_median_position'])  # primary BdM prediction
+print(r['final_weighted_mean'])    # diagnostic baseline
+print(r['ever_moved'], r['convergence_round'], r['polarization_index'])
+"
+
+# Render HTML from model JSON + content YAML
+uv run predictioneers-render model.json content.yaml -o presentation.html
+```
+
+## Skill Workflow (Archive Paths)
+
+Inside the imported skill:
+
+1. Run analysis with `scripts/bdm_engine.py` — call `add_actor(...)`,
+  optionally `create_scenario(...)`, then `run_all_scenarios()` and pass the
+  result dict to `BDMModel.export_model(all_results)` to produce `model.json`.
+  The primary forecast is `median_positions` / each scenario's `prediction`;
+  `weighted_means` are retained as diagnostics.
+2. Write prose in `content.yaml` per `references/content-schema.md`
+3. Render: `python3 scripts/generate_presentation.py model.json content.yaml -o presentation.html`
+
+See `skill/SKILL.md` for the full agent workflow.
+
+## Quality Checks
+
+```bash
+make check
+```
+
+Granular targets are available for focused checks: `make fmt:check`,
+`make lint`, `make typecheck`, `make test`, and `make build`.
+
+Run `make help` for the full list of targets (includes `make clean` to remove
+generated artifacts under `dist/`, which covers both the built `.skill` archive
+and any generated sample output).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

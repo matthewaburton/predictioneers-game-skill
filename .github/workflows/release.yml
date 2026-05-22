@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Validate tag matches pyproject version
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          tag_version="${tag#v}"
+          pyproject_version="$(uv run python -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])')"
+          if [ "$tag_version" != "$pyproject_version" ]; then
+            echo "::error::Tag ${tag} (version ${tag_version}) does not match pyproject.toml version ${pyproject_version}"
+            exit 1
+          fi
+
+      - name: Run full check gate
+        run: make check
+
+      - name: Stage versioned artifact
+        run: cp dist/predictioneers-game.skill "dist/predictioneers-game-${GITHUB_REF_NAME}.skill"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/predictioneers-game-${{ github.ref_name }}.skill
+          generate_release_notes: true

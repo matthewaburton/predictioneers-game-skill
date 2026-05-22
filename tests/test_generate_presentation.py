@@ -1,0 +1,643 @@
+"""Tests for presentation generator."""
+
+from __future__ import annotations
+
+import json
+import zipfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from predictioneers_game import BDMModel
+from predictioneers_game.generate_presentation import (
+    EXIT_DEGENERATE,
+    EXIT_INPUT_VALIDATION,
+    EXIT_MISSING_CONTENT,
+    EXIT_MISSING_MODEL,
+    EXIT_MISSING_TEMPLATE,
+    EXIT_OK,
+    EXIT_OUTPUT_ERROR,
+    _resolve_skill_version,
+    check_degeneracy,
+    default_template_dir,
+    main,
+    render,
+    validate_content,
+    validate_model,
+)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _minimal_model_json(tmp_path: Path, *, include_q_sensitivity: bool = False) -> Path:
+    model = BDMModel(
+        status_quo_probability=0.6,
+        q_rationale="Moderate status-quo bias for presentation smoke test",
+    )
+    model.add_actor("Alpha", position=80, capability=60, salience=80, color="#4a7fb5")
+    model.add_actor("Beta", position=20, capability=50, salience=70, color="#2d6060")
+    model.add_actor("Gamma", position=50, capability=55, salience=60, color="#a87232")
+    if include_q_sensitivity:
+        model.run_q_sensitivity(num_rounds=1)
+    results = model.run(num_rounds=1)
+    all_results = {"baseline": results}
+    path = tmp_path / "model.json"
+    path.write_text(model.export_model(all_results), encoding="utf-8")
+    return path
+
+
+def _run_main(monkeypatch: pytest.MonkeyPatch, args: list[object]) -> int:
+    monkeypatch.setattr(
+        "sys.argv",
+        ["predictioneers-render", *(str(arg) for arg in args)],
+    )
+    return main()
+
+
+def test_validate_model_rejects_incomplete() -> None:
+    with pytest.raises(ValueError, match="missing required keys"):
+        validate_model({"actors": []})
+
+
+def test_validate_model_rejects_old_weighted_mean_only_shape() -> None:
+    with pytest.raises(ValueError, match="missing required keys"):
+        validate_model(
+            {
+                "actors": [{"name": "A"}],
+                "position_history": {"A": [1]},
+                "weighted_means": [1],
+                "scenarios": {},
+            }
+        )
+
+
+def test_validate_model_requires_q_rationale(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    del model["run_config"]["q_rationale"]
+
+    with pytest.raises(ValueError, match="q_rationale"):
+        validate_model(model)
+
+
+def test_validate_model_rejects_non_default_issue_bounds(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    model["run_config"]["issue_min"] = 4.0
+    model["run_config"]["issue_max"] = 10.0
+
+    with pytest.raises(ValueError, match=r"issue_min=0\.0 and issue_max=100\.0"):
+        validate_model(model)
+
+
+def test_validate_content_rejects_incomplete() -> None:
+    with pytest.raises(ValueError, match="missing required top-level keys"):
+        validate_content({"metadata": {}})
+
+
+def _load_minimal_content() -> dict[str, Any]:
+    import yaml
+
+    return yaml.safe_load(
+        (FIXTURES / "minimal_content.yaml").read_text(encoding="utf-8")
+    )
+
+
+def test_validate_content_requires_prediction_range_low_and_high() -> None:
+    content = _load_minimal_content()
+    del content["prediction"]["range_low"]
+    with pytest.raises(ValueError, match=r"prediction missing keys.*range_low"):
+        validate_content(content)
+
+
+def test_validate_content_rejects_non_numeric_range() -> None:
+    content = _load_minimal_content()
+    content["prediction"]["range_low"] = "fifty"
+    with pytest.raises(ValueError, match="range_low must be numeric"):
+        validate_content(content)
+
+
+def test_validate_content_rejects_out_of_bounds_range() -> None:
+    content = _load_minimal_content()
+    content["prediction"]["range_high"] = 150
+    with pytest.raises(
+        ValueError, match=r"range_high=150.*outside the .0, 100. spectrum"
+    ):
+        validate_content(content)
+
+
+def test_validate_content_rejects_inverted_range() -> None:
+    content = _load_minimal_content()
+    content["prediction"]["range_low"] = 60.0
+    content["prediction"]["range_high"] = 40.0
+    with pytest.raises(
+        ValueError, match=r"range_low.*must be <= prediction.range_high"
+    ):
+        validate_content(content)
+
+
+def test_validate_content_accepts_optional_key_finding_caveat() -> None:
+    content = _load_minimal_content()
+    content["dynamics_section"]["key_finding_caveat"] = (
+        "Conditional on a credible center."
+    )
+    validate_content(content)
+
+
+def test_validate_content_rejects_non_string_key_finding_caveat() -> None:
+    content = _load_minimal_content()
+    content["dynamics_section"]["key_finding_caveat"] = 42
+    with pytest.raises(ValueError, match="key_finding_caveat must be a string"):
+        validate_content(content)
+
+
+def test_validate_content_accepts_optional_scenario_caveats() -> None:
+    content = _load_minimal_content()
+    content["scenarios_section"]["scenario_caveats"] = {
+        "baseline": "Holds only while the arbiter is credible.",
+    }
+    validate_content(content)
+
+
+def test_validate_content_rejects_non_dict_scenario_caveats() -> None:
+    content = _load_minimal_content()
+    content["scenarios_section"]["scenario_caveats"] = ["not a dict"]
+    with pytest.raises(ValueError, match="scenario_caveats must be a dict"):
+        validate_content(content)
+
+
+def test_validate_content_rejects_non_string_scenario_caveat_values() -> None:
+    content = _load_minimal_content()
+    content["scenarios_section"]["scenario_caveats"] = {"baseline": 123}
+    with pytest.raises(ValueError, match="scenario_caveats must map string"):
+        validate_content(content)
+
+
+def test_default_template_dir_exists() -> None:
+    tdir = default_template_dir()
+    assert (tdir / "presentation.html.j2").is_file()
+
+
+def test_resolve_skill_version_returns_installed_metadata_version() -> None:
+    """In dev (uv sync) the package metadata is registered, so the resolver
+    must return that version rather than the placeholder in __init__.py."""
+    import re
+
+    version = _resolve_skill_version()
+    assert version != "0.0.0+placeholder"
+    assert version != "unknown"
+    assert re.match(r"^\d+\.\d+\.\d+", version), (
+        f"Unexpected version format: {version!r}"
+    )
+
+
+def test_render_smoke(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    content_path = FIXTURES / "minimal_content.yaml"
+    html = render(model_path, content_path)
+    assert "<!DOCTYPE html>" in html
+    assert "<noscript>" in html
+    assert "Minimal BDM Analysis" in html
+    assert "const actors =" in html
+    assert "const medianPositions =" in html
+    assert "Median/Condorcet Outcome" in html
+    assert "Status Quo Probability" in html
+    assert "Polarization Index" in html
+    assert "Act I" in html or "The Situation" in html
+
+
+def test_render_includes_generator_meta(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    content_path = FIXTURES / "minimal_content.yaml"
+    html = render(model_path, content_path)
+    assert '<meta name="generator" content="predictioneers-game v' in html
+
+
+def test_render_includes_q_sensitivity_panel(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path, include_q_sensitivity=True)
+    content_path = FIXTURES / "minimal_content.yaml"
+    html = render(model_path, content_path)
+
+    assert "Q Sensitivity" in html
+    assert 'id="qChart"' in html
+    assert "q-chart-range-band" in html
+    assert "q-chart-dot-baseline" in html
+    assert "const qSensitivity =" in html
+    assert "const qSensitivityBaseline =" in html
+    assert '"q": 0.4' in html
+    assert '"q": 0.8' in html
+
+
+def test_render_q_chart_omitted_when_no_sensitivity(tmp_path: Path) -> None:
+    """No q_sensitivity rows in model.json -> the `{% if q_sensitivity %}`
+    guard suppresses the chart element. CSS for the chart still lives in
+    the style block; only the chart body is conditional."""
+    model_path = _minimal_model_json(tmp_path, include_q_sensitivity=False)
+    content_path = FIXTURES / "minimal_content.yaml"
+    html = render(model_path, content_path)
+
+    assert 'id="qChart"' not in html
+    assert "How robust is the forecast" not in html
+
+
+def test_render_q_chart_tooltip_mode_attribute(tmp_path: Path) -> None:
+    """The shared tooltip div defaults to actor mode; the Q-mode slots
+    exist so JS can toggle data-mode on hover/click without injecting HTML."""
+    model_path = _minimal_model_json(tmp_path, include_q_sensitivity=True)
+    content_path = FIXTURES / "minimal_content.yaml"
+    html = render(model_path, content_path)
+
+    assert 'data-mode="actor"' in html
+    assert "tooltip-param-actor" in html
+    assert "tooltip-param-q" in html
+    assert 'id="ttQ"' in html
+    assert 'id="ttMedian"' in html
+    assert 'id="ttWm"' in html
+
+
+def test_render_emits_trust_layer_components(tmp_path: Path) -> None:
+    """The trust-layer refactor adds: provenance footer with citation
+    block, base64 model.json download, prediction band, inline caveat
+    slots, tap-pin tooltip JS, and a print stylesheet. Smoke-check that
+    every one of them ended up in the rendered HTML."""
+    model_path = _minimal_model_json(tmp_path)
+    content_path = FIXTURES / "minimal_content.yaml"
+    html = render(model_path, content_path)
+
+    assert 'id="provenance"' in html
+    assert "Provenance &amp; Citation" in html
+    assert "predictioneers-game v" in html
+    assert "Scholz, Calbert & Smith (2011) BDM reconstruction" in html
+    assert 'class="citation-block"' in html
+    assert "data:application/json;base64," in html
+    assert 'id="copyCitationBtn"' in html
+    assert "prediction-axis-band" in html
+    assert "scenario-bar-band" in html
+    assert 'id="scenarioCaveat"' in html
+    assert "pinTooltip" in html
+    assert 'id="tooltipClose"' in html
+    assert "@media print" in html
+    assert 'class="print-note"' in html
+
+
+def test_render_drops_safe_danger_colors(tmp_path: Path) -> None:
+    """getMeanColor and its --safe / --danger palette encoded a value
+    judgment the model never made. Make sure they didn't sneak back in."""
+    model_path = _minimal_model_json(tmp_path)
+    content_path = FIXTURES / "minimal_content.yaml"
+    html = render(model_path, content_path)
+
+    assert "getMeanColor" not in html
+    assert "var(--safe)" not in html
+    assert "var(--danger)" not in html
+
+
+def test_render_prediction_band_dimensions(tmp_path: Path) -> None:
+    """The prediction-band overlay derives its width/left from
+    prediction.range_low / range_high in the content YAML."""
+    model_path = _minimal_model_json(tmp_path)
+    content_path = FIXTURES / "minimal_content.yaml"
+    # Minimal fixture has range_low=45, range_high=55 (width 10)
+    html = render(model_path, content_path)
+
+    assert "left:45.00%; width:10.00%" in html
+
+
+def test_render_inline_caveats_present_when_authored(tmp_path: Path) -> None:
+    import yaml
+
+    model_path = _minimal_model_json(tmp_path)
+    content = _load_minimal_content()
+    content["dynamics_section"]["key_finding_caveat"] = (
+        "If X breaks, the finding does not hold."
+    )
+    content["scenarios_section"]["scenario_caveats"] = {
+        "baseline": "Baseline assumes Y."
+    }
+    content_path = tmp_path / "content.yaml"
+    content_path.write_text(yaml.dump(content), encoding="utf-8")
+
+    html = render(model_path, content_path)
+
+    assert "If X breaks, the finding does not hold." in html
+    assert '"caveat": "Baseline assumes Y."' in html
+
+
+def test_render_provenance_includes_generated_at_when_present(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    assert "generated_at" in model  # engine wrote it
+
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
+    assert model["generated_at"] in html
+
+
+def test_render_provenance_falls_back_when_generated_at_missing(
+    tmp_path: Path,
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    del model["generated_at"]
+    model_path.write_text(json.dumps(model), encoding="utf-8")
+
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
+    assert "not recorded" in html
+
+
+def test_render_round_narrative_count_mismatch(tmp_path: Path) -> None:
+    import yaml
+
+    model_path = _minimal_model_json(tmp_path)
+    content = yaml.safe_load(
+        (FIXTURES / "minimal_content.yaml").read_text(encoding="utf-8")
+    )
+    content["dynamics_section"]["round_narratives"] = ["only one"]
+    broken_path = tmp_path / "broken.yaml"
+    broken_path.write_text(yaml.dump(content), encoding="utf-8")
+    with pytest.raises(ValueError, match="round_narratives"):
+        render(model_path, broken_path)
+
+
+def test_main_returns_success_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    output_path = tmp_path / "presentation.html"
+
+    exit_code = _run_main(
+        monkeypatch,
+        [model_path, FIXTURES / "minimal_content.yaml", "-o", output_path],
+    )
+
+    assert exit_code == EXIT_OK
+    assert output_path.is_file()
+
+
+def test_main_returns_missing_model_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content_path = tmp_path / "content.yaml"
+    content_path.write_text("{}", encoding="utf-8")
+
+    exit_code = _run_main(monkeypatch, [tmp_path / "missing.json", content_path])
+
+    assert exit_code == EXIT_MISSING_MODEL
+
+
+def test_main_returns_missing_content_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_path = tmp_path / "model.json"
+    model_path.write_text("{}", encoding="utf-8")
+
+    exit_code = _run_main(monkeypatch, [model_path, tmp_path / "missing.yaml"])
+
+    assert exit_code == EXIT_MISSING_CONTENT
+
+
+def test_main_returns_missing_template_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_path = tmp_path / "model.json"
+    content_path = tmp_path / "content.yaml"
+    model_path.write_text("{}", encoding="utf-8")
+    content_path.write_text("{}", encoding="utf-8")
+
+    exit_code = _run_main(
+        monkeypatch,
+        [model_path, content_path, "--template-dir", tmp_path / "missing-templates"],
+    )
+
+    assert exit_code == EXIT_MISSING_TEMPLATE
+
+
+def test_main_returns_validation_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_path = tmp_path / "model.json"
+    model_path.write_text("{}", encoding="utf-8")
+
+    exit_code = _run_main(monkeypatch, [model_path, FIXTURES / "minimal_content.yaml"])
+
+    assert exit_code == EXIT_INPUT_VALIDATION
+
+
+def test_main_returns_output_error_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+
+    exit_code = _run_main(
+        monkeypatch,
+        [model_path, FIXTURES / "minimal_content.yaml", "-o", tmp_path],
+    )
+
+    assert exit_code == EXIT_OUTPUT_ERROR
+
+
+def test_check_degeneracy_returns_empty_when_clean() -> None:
+    data = {
+        "degeneracy_warnings": [],
+        "position_history": {"A": [60.0, 70.0], "B": [40.0, 30.0]},
+        "polarization_index": 0.4,
+        "scenarios": {
+            "baseline": {
+                "actors": {"A": 70.0, "B": 30.0},
+                "degeneracy_warnings": [],
+                "polarization_index": 0.4,
+            },
+        },
+    }
+    assert check_degeneracy(data) == []
+
+
+def test_check_degeneracy_labels_baseline_and_scenarios() -> None:
+    data = {
+        "degeneracy_warnings": ["TOTAL_CONVERGENCE: all at 50.0."],
+        "position_history": {"A": [50.0], "B": [50.0]},
+        "polarization_index": 0.0,
+        "scenarios": {
+            "baseline": {
+                "actors": {"A": 50.0, "B": 50.0},
+                "degeneracy_warnings": [],
+                "polarization_index": 0.0,
+            },
+            "alt": {
+                "actors": {"A": 60.0, "B": 50.0},
+                "degeneracy_warnings": [],
+                "polarization_index": 0.03,
+            },
+        },
+    }
+    out = check_degeneracy(data)
+    assert any("[baseline] TOTAL_CONVERGENCE" in w for w in out)
+    assert any("[alt] LOW_POLARIZATION" in w for w in out)
+    assert all(w.startswith("[") for w in out)
+
+
+def test_main_refuses_to_render_degenerate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    model["degeneracy_warnings"] = ["TOTAL_CONVERGENCE: all actors at 50.0."]
+    model_path.write_text(json.dumps(model), encoding="utf-8")
+
+    output_path = tmp_path / "presentation.html"
+    exit_code = _run_main(
+        monkeypatch,
+        [model_path, FIXTURES / "minimal_content.yaml", "-o", output_path],
+    )
+
+    assert exit_code == EXIT_DEGENERATE
+    assert not output_path.exists()
+    err = capsys.readouterr().err
+    assert "WARNING: Degenerate model output detected" in err
+    assert "TOTAL_CONVERGENCE" in err
+    assert "[baseline]" in err
+    assert "Refusing to render" in err
+
+
+def test_main_allow_degenerate_flag_permits_render(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    model["degeneracy_warnings"] = ["TOTAL_CONVERGENCE: all actors at 50.0."]
+    model_path.write_text(json.dumps(model), encoding="utf-8")
+
+    output_path = tmp_path / "presentation.html"
+    exit_code = _run_main(
+        monkeypatch,
+        [
+            model_path,
+            FIXTURES / "minimal_content.yaml",
+            "-o",
+            output_path,
+            "--allow-degenerate",
+        ],
+    )
+
+    assert exit_code == EXIT_OK
+    assert output_path.is_file()
+    err = capsys.readouterr().err
+    assert "WARNING: Degenerate model output detected" in err
+    assert "--allow-degenerate was passed" in err
+
+
+def test_main_detects_per_scenario_degeneracy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    model["scenarios"]["alt_scenario"] = {
+        "title": "Alt",
+        "description": "Synthetic test scenario",
+        "prediction": 50.0,
+        "median": 50.0,
+        "mean": 50.0,
+        "actors": {"Alpha": 50.0, "Beta": 50.0},
+        "converged": True,
+        "ever_moved": True,
+        "convergence_round": 1,
+        "polarization_index": 0.0,
+        "degeneracy_warnings": ["TOTAL_CONVERGENCE: all 2 actors share position."],
+    }
+    model_path.write_text(json.dumps(model), encoding="utf-8")
+
+    exit_code = _run_main(
+        monkeypatch,
+        [
+            model_path,
+            FIXTURES / "minimal_content.yaml",
+            "-o",
+            tmp_path / "presentation.html",
+        ],
+    )
+
+    assert exit_code == EXIT_DEGENERATE
+    err = capsys.readouterr().err
+    assert "[alt_scenario] TOTAL_CONVERGENCE" in err
+
+
+def test_main_backstop_total_convergence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    model.pop("degeneracy_warnings", None)
+    for scen in model["scenarios"].values():
+        scen.pop("degeneracy_warnings", None)
+    for actor_name, history in list(model["position_history"].items()):
+        model["position_history"][actor_name] = [50.0] * len(history)
+    for scen in model["scenarios"].values():
+        scen["actors"] = dict.fromkeys(scen["actors"], 50.0)
+    model_path.write_text(json.dumps(model), encoding="utf-8")
+
+    exit_code = _run_main(
+        monkeypatch,
+        [
+            model_path,
+            FIXTURES / "minimal_content.yaml",
+            "-o",
+            tmp_path / "presentation.html",
+        ],
+    )
+
+    assert exit_code == EXIT_DEGENERATE
+    err = capsys.readouterr().err
+    assert "TOTAL_CONVERGENCE" in err
+    assert "(derived)" in err
+
+
+def test_main_backstop_low_polarization(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    model.pop("degeneracy_warnings", None)
+    for scen in model["scenarios"].values():
+        scen.pop("degeneracy_warnings", None)
+        scen["polarization_index"] = 0.02
+    model["polarization_index"] = 0.02
+    model_path.write_text(json.dumps(model), encoding="utf-8")
+
+    exit_code = _run_main(
+        monkeypatch,
+        [
+            model_path,
+            FIXTURES / "minimal_content.yaml",
+            "-o",
+            tmp_path / "presentation.html",
+        ],
+    )
+
+    assert exit_code == EXIT_DEGENERATE
+    err = capsys.readouterr().err
+    assert "LOW_POLARIZATION" in err
+
+
+def test_built_skill_manifest() -> None:
+    """Requires dist/predictioneers-game.skill from build_skill.py."""
+    archive = (
+        Path(__file__).resolve().parent.parent / "dist" / "predictioneers-game.skill"
+    )
+    if not archive.exists():
+        pytest.skip("Run scripts/build_skill.py first")
+    with zipfile.ZipFile(archive, "r") as zf:
+        names = set(zf.namelist())
+    assert "SKILL.md" in names
+    assert "scripts/bdm_engine.py" in names
+    assert "scripts/generate_presentation.py" in names
+    assert "templates/presentation.html.j2" in names

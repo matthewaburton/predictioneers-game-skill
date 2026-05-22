@@ -1,0 +1,249 @@
+# Presentation Guide — Interactive BDM Analysis Output
+
+## Table of Contents
+1. Design Philosophy
+2. Structure (Five Acts)
+3. Interactive Elements
+4. Styling and Theme
+5. Data Integration
+6. Customization Notes
+7. Trust Layer
+
+## 1. Design Philosophy
+
+The presentation is a **data journalism piece** — not a dashboard, not an academic paper, not a slide deck. It guides the reader through a complex analysis with a clear narrative thread, using interactivity to make abstract concepts concrete rather than to impress.
+
+**Core principles:**
+- Narrative first, data second. Every visualization exists to support a point in the story.
+- Interactivity should aid discovery, not distract from it. The right amount of interactivity helps the viewer interpret information; too much becomes a toy.
+- Trust the reader. Don't dumb down the analysis, but do provide context for technical concepts.
+- Intellectual honesty is part of the design. Caveats, sourcing, and uncertainty indicators are first-class design elements, not afterthoughts.
+
+**Reference points for tone:** The Pudding, Reuters Graphics, NYT Upshot, FiveThirtyEight. Authoritative without being academic. Visual without being flashy.
+
+## 2. Structure (Five Acts)
+
+### Act I — The Situation
+Context-setting. What happened, where things stand, why it matters. Keep it tight — the reader is here for the analysis, not a comprehensive history.
+
+**Elements:**
+- Brief narrative paragraphs (3-4 max)
+- Key facts grid (6-8 cards with big numbers and sourcing)
+- No interactivity needed — this is the setup
+
+**Important:** Source your numbers. If a figure comes from an NGO estimate vs. an official count, say so. If figures are disputed, note the dispute.
+
+### Act II — The Framework
+Explain the BDM model in accessible terms. This earns the reader's trust that the analysis is structured, not speculative.
+
+**Elements:**
+- 2-3 paragraphs explaining the approach
+- Three-card grid explaining Position, Capability, Salience
+- The master question in a callout box
+- A paragraph noting that parameters are estimates, not measurements
+
+### Act III — The Actors
+The first major interactive element. All actors on the spectrum.
+
+**Elements:**
+- Spectrum track with labeled endpoints (0 and 100)
+- Actor rows: name, position dot on track, dot sized by effective influence
+- Tap/hover tooltip showing all three parameters plus rationale text
+- Naive weighted mean display below the spectrum
+
+**Design notes:**
+- Sort actors by position (lowest to highest) for visual clarity
+- Use distinct, muted colors for each actor — avoid pure primaries
+- Dot size should range from ~8px (lowest influence) to ~20px (highest)
+- The tooltip must contain the rationale — this is where analytical credibility lives
+- Dots are positioned with `position: absolute; top: 50%; transform: translate(-50%, -50%)`. **Critical:** hover states that add `scale()` must preserve the centering translate or the dot will visually drop below the line. Always combine them: `transform: translate(-50%, -50%) scale(1.4)` — never `transform: scale(1.4)` alone.
+
+### Act IV — The Dynamics
+The "aha moment." Animated convergence across rounds.
+
+**Elements:**
+- Round control buttons (Initial, R1-R8, Play)
+- The same spectrum visualization from Act III, but positions update per round
+- Median/Condorcet outcome display that updates with each round (weighted mean shown alongside as a diagnostic baseline)
+- Callout box with the key finding
+- Explanatory text about why positions moved the way they did
+- A note about model precision (the number is directional, not exact)
+
+**Design notes:**
+- Play animation should step through rounds at ~700ms intervals
+- Position transitions should use cubic-bezier easing for smooth movement
+- The Play button should disable during playback and re-enable after
+
+### Act V — The Scenarios and Prediction
+Sensitivity analysis as "what if" questions, followed by the synthesis.
+
+**Elements:**
+- Scenario tab bar (Baseline + 3-5 scenarios)
+- Description card that updates per scenario (title + premise)
+- Predicted outcome display (number + fill bar)
+- Actor comparison bars showing final positions per scenario
+- Q-sensitivity microchart (when `q_sensitivity` is populated)
+- Prediction box with range, plain-language outcomes, and caveats
+- Confidence meter
+- Bottom line callout
+
+**Design notes:**
+- Scenario tabs should use flexbox with vertical centering
+- The prediction range number should use `white-space: nowrap` and `flex-shrink: 0`
+- Confidence meter: simple horizontal bar with percentage label
+
+**Q-sensitivity microchart.** When the engine's `run_q_sensitivity()` produced rows, the page renders a hand-rolled inline SVG scatter plotting final median position (y, 0-100) against status-quo probability (x, 0-1). Sweep points render as small `--accent-gold-dim` dots; the baseline Q (the one used for the main forecast) renders as a larger `--accent-gold` dot with a "BASELINE Q = X.XX" leader label above. The analyst's predicted range (`prediction.range_low` / `prediction.range_high`) overlays as a faint horizontal band -- same visual idiom as `.prediction-axis-band` and `.scenario-bar-band` elsewhere on the page -- so a reader sees at a glance whether alternate Q values would have landed inside or outside the predicted range. Dots reuse the page's single `.tooltip` div: hover shows Q / median / weighted mean; click pins. Tooltip mode is toggled via a `data-mode` attribute on the tooltip div, with CSS hiding the actor-specific slots in Q mode and vice versa. Convergence info (round number, ever-moved) appears in the tooltip's rationale slot, not as separate chart annotations -- the chart stays visually clean.
+
+## 3. Interactive Elements
+
+Four interactive elements; more would distract.
+
+1. **Actor tooltips** (Act III) — hover reveals detail; **click pins** the tooltip so it stays open while the reader inspects rationale text. Click outside or use the X to dismiss. The pin survives round-stepper clicks (the tooltip persists while positions update underneath).
+2. **Round stepper** (Act IV) — manual stepping + auto-play.
+3. **Scenario tabs** (Act V) — toggle between scenarios. Tab switch also swaps the inline scenario caveat block (if the analyst authored one for that scenario).
+4. **Citation copy** (Provenance footer) — copies the citation block; uses the async clipboard API with a `document.execCommand('copy')` fallback for `file://` origins where the clipboard API is rejected.
+
+JavaScript is required to render the interactive sections (actor rows, dynamics stepper, scenario tabs). When JS is unavailable, the template shows a `<noscript>` notice instead of leaving the panels blank. The provenance footer and citation block render server-side and remain readable without JS — only the Copy button is JS-dependent.
+
+## 4. Styling and Theme
+
+**Dark theme** is the default. It feels serious, it makes data visualizations pop, and it matches the tone of geopolitical/strategic analysis.
+
+**Fonts:**
+- Display/headlines: Playfair Display (serif) — authoritative, editorial
+- Body text: Source Sans 3 (sans-serif) — clean, readable at length
+- Monospace (labels, data): JetBrains Mono — crisp, technical
+
+**Color palette:**
+```css
+--bg-deep: #08090d;         /* Page background */
+--bg-section: #0d0f15;      /* Section background */
+--bg-card: #13161f;          /* Card/panel background */
+--text-primary: #e8e5de;    /* Headlines, key text */
+--text-secondary: #9a9690;  /* Body text */
+--text-muted: #4e4d49;      /* Labels, captions */
+--accent-gold: #c9a84c;     /* Key data, callout borders, active states */
+--accent-gold-dim: #8a6f32; /* Dimmer accent for borders, links */
+--accent-gold-glow: rgba(201,168,76,0.15);  /* Hover/active fills */
+--accent-gold-band: rgba(201,168,76,0.20);  /* Prediction-band overlay */
+--border-subtle: #1c2030;   /* Dividers */
+--border-medium: #252a3a;   /* Card borders, track bases */
+```
+
+The palette is deliberately monochromatic — gold on near-black with neutral mid-tones. There is no `--safe` (green) or `--danger` (red); the page must not editorialize about outcome direction through CSS. The model doesn't say which end of the spectrum is "safer."
+
+Actor colors should be distinct but muted — they appear on a dark background and shouldn't compete with the gold accent. Avoid pure red, blue, or green. Desaturated, earthy tones work best.
+
+**Typography scale:**
+- Hero title: clamp(36px, 6vw, 58px)
+- Section headers (h2): 32px
+- Subheaders (h3): 22px
+- Lead paragraphs: 19px
+- Body: 17px
+- Monospace labels: 10-12px
+
+**Layout:**
+- Max content width: 820px, centered
+- Section padding: 80px vertical
+- Scroll-triggered fade-in animations (IntersectionObserver, threshold 0.1)
+- Subtle noise texture overlay on body (SVG filter, opacity 0.03)
+
+## 5. Data Integration
+
+The presentation is a single HTML file. All data is embedded as JavaScript objects — no external API calls, no dependencies beyond Google Fonts CDN.
+
+**Required data objects:**
+
+```javascript
+// Actor definitions
+const actors = [
+  { name: "...", pos: 75, cap: 87, sal: 80,
+    color: "#4a7fb5", rationale: "..." },
+  // ...
+];
+
+// Position histories from iterative model (rounds 0-8)
+const positionHistory = {
+  "Actor Name": [75.0, 73.2, 68.7, ...],  // 9 values (initial + 8 rounds)
+  // ...
+};
+
+// Median/Condorcet outcomes per round (the BdM forecast)
+const medianPositions = [44.8, 42.5, 40.0, ...];  // 9 values
+
+// Weighted means per round (diagnostic baseline only)
+const weightedMeans = [44.8, 42.5, 40.0, ...];  // 9 values
+
+// Scenario data
+const scenarioData = {
+  baseline: {
+    title: "Baseline Model",
+    desc: "...",
+    prediction: 52.0,  // Median/Condorcet outcome — the forecast
+    median: 52.0,
+    mean: 29.6,        // Weighted mean — diagnostic only
+    actors: { "Actor Name": 52.6, ... }  // Final positions
+  },
+  scenario_key: { ... },
+  // ...
+};
+```
+
+## 6. Customization Notes
+
+**Adapting for different topics:**
+
+The template is designed to be topic-agnostic. When generating for a new analysis:
+
+- Update the hero title and subtitle
+- Update the eyebrow text and date
+- Rewrite Act I (Situation) entirely for the new topic
+- The master question in Act II changes
+- Actor data, colors, and rationales change
+- Scenario names, descriptions, and data change
+- Prediction text changes entirely
+- Attribution line updates
+
+**What stays constant:**
+- The five-act structure
+- The visual design system (colors, fonts, layout)
+- The interactive mechanics (tooltips, round stepper, scenario tabs)
+- The callout box and fact-card components
+- The weighted mean display component
+- The footer structure
+
+**Responsive considerations:**
+- Actor name labels compress on mobile (100px vs 160px)
+- Influence percentage column hides on mobile
+- Scenario tabs stack vertically on mobile
+- Prediction range uses flex-wrap on mobile
+- Provenance grid collapses to a single column on mobile
+- Test on 380px viewport width minimum
+
+## 7. Trust Layer
+
+Trust-layer features compensate for the absence of an institutional byline. They are first-class design elements, not afterthoughts. Each has a specific job:
+
+**Voice tags** (`.voice-tag-analyst`, `.voice-tag-model`) — small monospace chips attached to every callout, framework card, and key value display. ANALYST tags signal editorial commentary by the human author (Q rationale, key finding interpretation, scenario descriptions, bottom line, inline caveats). MODEL tags signal direct engine output (status quo Q, convergence diagnostic, polarization index, Q-sensitivity cells, prediction range numerics). The reader can tell at a glance which sentences are derived and which are interpreted.
+
+**Inline caveats** (`.inline-caveat`) — short italic blocks with a gold left rule and an ANALYST chip, rendered next to the claim they qualify. Two slots:
+
+- `dynamics_section.key_finding_caveat` — below the Key Finding callout in Act IV. Describes what would have to change for the finding to break (legitimacy collapse, capability shock, etc.).
+- `scenarios_section.scenario_caveats` (per scenario) — below each scenario card in Act V. Swaps with the active tab.
+
+The terminal `prediction.caveats` list remains as the consolidated reference index, not the primary surface.
+
+**Prediction band** — a translucent gold band drawn behind the prediction marker on (a) the scenario outcome bar in Act V and (b) a mini-axis under the prediction range number in the prediction box. Driven by `prediction.range_low` and `prediction.range_high` (both required, numeric, in `[0, 100]`). For a point estimate, set them equal — the band collapses to a thin marker. Honest uncertainty is communicated visually, not just as a confidence percentage.
+
+**Provenance footer** (`<section id="provenance">`) — six-row grid + citation `<pre>` + raw model download. Sits between the closing `</footer>` and the script block. Carries:
+
+1. Skill version (resolved from package metadata or stamped at build)
+2. Methodology label (Scholz, Calbert & Smith (2011) BDM reconstruction)
+3. Run timestamp (`model.generated_at`; falls back to "not recorded" for older JSONs)
+4. Status-quo Q
+5. Scope (N actors / N rounds / N scenarios)
+6. `Download model.json` link, encoded as a `data:application/json;base64,…` URI so the rendered HTML stays self-contained and the analysis is reproducible from the single file.
+
+The citation block is preformatted plain text suitable for pasting into a document or message; the Copy button uses the clipboard API with a `file://`-safe fallback.
+
+**Print stylesheet** — `@media print` switches to white background and a system serif (Georgia) so the analysis archives cleanly to PDF. A `<div class="print-note">` at the top of the body shows skill version + timestamp inline. The `beforeprint` event walks every `.fade-in` element and adds `.visible` so content below the fold (which the IntersectionObserver would otherwise leave hidden) prints correctly. The print view captures whatever round/scenario is currently displayed on screen — the reader selects the view, then prints. The Copy button, round buttons, scenario tabs, tooltip, and noise overlay are all hidden in print.

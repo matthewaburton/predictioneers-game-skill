@@ -1,0 +1,1416 @@
+"""Scholz/Calbert/Smith reconstruction of BdM's expected utility model.
+
+This module implements the mature open-literature reconstruction in Scholz,
+Calbert & Smith, "Unravelling Bueno De Mesquita's group decision model"
+(2011). The engine is calibrated against jmckib's reference implementation
+(https://github.com/jmckib/bdm-scholz-expected-utility-model), which
+reproduces Scholz Table 2's EEC-9 emissions trajectory to within
+abs=0.4 across all 8 rounds. The paper text and the published Table 2
+results diverge in a few places; where they conflict, the engine matches
+the Table 2 results and documents the deviation in
+``skill/references/methodology.md``.
+
+"Scholz appendix step N" below refers to step N of the algorithm
+enumerated in the appendix of Scholz, Calbert & Smith (2011), not to a
+section of the paper labeled "Appendix N". The 11 steps are also listed
+in plain English in ``skill/references/methodology.md`` Section 3.
+
+* Scholz appendix steps 1-2 -> ``__init__`` and ``add_actor`` seed the
+  issue scale and actor parameters; ``_risk_neutral_map`` initializes the
+  first EU pass at ``r_i = 1``.
+* Scholz appendix step 3 -> ``pairwise_vote()`` and ``median_position()``
+  calculate comparative votes and the Condorcet/median-voter outcome
+  ``mu``.
+* Scholz appendix step 4 -> ``_base_utilities()`` calculates ``U_s``,
+  ``U_f``, ``U_b``, ``U_w``, and ``U_sq`` on the fixed issue scale.
+* Scholz appendix step 5 -> ``alliance_probability()`` calculates
+  ``P_i_i`` using a global-triple-sum denominator (matches jmckib's
+  reverse-engineering of Scholz's original code). The paper's literal
+  eq. (31) yields P > 1 for the EEC-9 benchmark and so cannot be the
+  formula Scholz actually ran.
+* Scholz appendix steps 6-9 -> ``_expected_utility_matrix()`` runs the
+  neutral EU pass, ``_risk_propensities()`` transforms security scores
+  into endogenous ``r_i``, and the final EU pass uses actor-specific risk
+  for the risk-propensity and no-challenge utility calculations.
+* Scholz appendix step 10 -> ``_offers_for_round()`` and
+  ``_select_moves()`` classify conflict/compromise/capitulation/stalemate
+  offers and apply simultaneous accepted moves with deterministic tie
+  handling.
+* Scholz appendix step 11 -> ``_run_round()`` advances the round,
+  recording the median, weighted mean, position history, risk
+  propensities, security scores, EU matrix, offers, accepted moves, and
+  convergence status.
+
+Each step above is anchored in the class body by ``# Section N -- ...``
+banner comments; grep for ``# Section`` to navigate.
+
+Named ambiguity decisions:
+
+* ``Q`` is configurable and must be chosen explicitly.
+* All distances use the fixed issue denominator ``issue_max - issue_min``
+  rather than observed actor spread.
+* ``T`` is derived by testing whether an uncoerced target move to ``mu``
+  improves actor ``i``'s distance utility.
+* Equal Condorcet margins choose the lower position.
+* CONFLICT movement is deterministic-full: the target moves to the
+  challenger's position. The paper's "uncertain outcome" lottery language
+  collapses to its more-probable branch (all external implementations and
+  the Scholz Table 2 reproduction use this reading).
+* Offer **classification** uses the target's (receiver's) risk for both
+  challenger_eu and target_eu. The paper's eq. (25a/25b) describe pairwise
+  risk; the published Table 2 trajectory can only be reproduced under the
+  single-receiver-risk reading. Risk propensity itself and the
+  no-challenge utility branch keep pairwise risk.
+* Offer **selection** is category-first (CONFLICT > COMPROMISE >
+  CAPITULATION > STALEMATE). Within CONFLICT/CAPITULATION, ties break to
+  least movement. Within COMPROMISE, ties break by Scholz's
+  weighted-center sort
+  ``(|target_eu|*x_target + |challenger_eu|*x_challenger) /
+   (|target_eu| + |challenger_eu|)``,
+  which jmckib calls "bizarre" but which is what reproduces the round-6
+  collapse in Scholz Table 2.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import warnings
+from copy import deepcopy
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Literal, TypedDict
+
+OfferType = Literal["conflict", "compromise", "capitulation", "stalemate"]
+
+
+class ActorData(TypedDict):
+    """One actor's BdM parameters as stored on ``BDMModel.actors``."""
+
+    pos: float
+    cap: float
+    sal: float
+    color: str
+    rationale: str
+
+
+class ScenarioDict(TypedDict):
+    """A sensitivity scenario with sparse per-actor parameter overrides."""
+
+    name: str
+    description: str
+    changes: dict[str, dict[str, Any]]
+
+
+class RunConfig(TypedDict):
+    """Numerical configuration used for a model run."""
+
+    issue_min: float
+    issue_max: float
+    status_quo_probability: float
+    q_rationale: str
+    convergence_epsilon: float
+
+
+class UtilityBundle(TypedDict):
+    """BdM base utilities for one ordered actor pair."""
+
+    success: float
+    failure: float
+    better: float
+    worse: float
+    status_quo: float
+    t_better: int
+
+
+class ExpectedUtilityEntry(TypedDict):
+    """Diagnostics for ``i`` challenging ``j``."""
+
+    challenger: str
+    target: str
+    probability: float
+    expected_utility: float
+    utilities: UtilityBundle
+
+
+class Offer(TypedDict):
+    """A classified proposal made by ``challenger`` to ``target``."""
+
+    challenger: str
+    target: str
+    offer_type: OfferType
+    challenger_eu: float
+    target_eu: float
+    old_pos: float
+    proposed_pos: float
+    shift: float
+
+
+class RoundDiagnostics(TypedDict):
+    """One round's complete diagnostic output."""
+
+    round: int
+    median_position: float
+    weighted_mean: float
+    risk_propensities: dict[str, float]
+    security_scores: dict[str, float]
+    risk_degenerate: bool
+    expected_utilities: dict[str, dict[str, ExpectedUtilityEntry]]
+    offers: list[Offer]
+    accepted_offers: list[Offer]
+    max_shift: float
+    converged: bool
+    events: list[dict[str, Any]]
+
+
+class RunResults(TypedDict):
+    """The return shape of ``BDMModel.run()``."""
+
+    initial_weighted_mean: float
+    final_weighted_mean: float
+    initial_median_position: float
+    final_median_position: float
+    weighted_means: list[float]
+    median_positions: list[float]
+    position_history: dict[str, list[float]]
+    rounds: list[RoundDiagnostics]
+    final_actors: dict[str, ActorData]
+    influence_shares: dict[str, float]
+    run_config: RunConfig
+    methodology: str
+    converged: bool
+    ever_moved: bool
+    convergence_round: int | None
+    polarization_index: float
+    degeneracy_warnings: list[str]
+
+
+class ScenarioRunResults(RunResults):
+    """A ``RunResults`` plus the scenario metadata that produced it."""
+
+    scenario_name: str
+    scenario_description: str
+    scenario_changes: dict[str, dict[str, Any]]
+
+
+class QSensitivityResult(TypedDict):
+    """Compact comparison row for a neighboring Q run."""
+
+    q: float
+    final_median_position: float
+    final_weighted_mean: float
+    median_positions: list[float]
+    ever_moved: bool
+    converged: bool
+    convergence_round: int | None
+
+
+@dataclass(frozen=True)
+class _CondorcetResult:
+    position: float
+    wins: int
+    margin: float
+    tied: bool
+
+
+class _MissingStatusQuoProbability:
+    """Sentinel allowing a custom missing-Q TypeError."""
+
+
+_MISSING_Q = _MissingStatusQuoProbability()
+
+
+class BDMModel:
+    """Bueno de Mesquita expected utility model, Scholz reconstruction."""
+
+    methodology = "scholz_2011_bdm_reconstruction"
+
+    def __init__(
+        self,
+        *,
+        status_quo_probability: float | _MissingStatusQuoProbability = _MISSING_Q,
+        q_rationale: str = "",
+        issue_min: float = 0.0,
+        issue_max: float = 100.0,
+        convergence_epsilon: float = 0.01,
+    ) -> None:
+        """Construct an empty model with no actors and no scenarios."""
+        if not math.isfinite(issue_min):
+            raise ValueError("issue_min must be finite.")
+        if not math.isfinite(issue_max):
+            raise ValueError("issue_max must be finite.")
+        if issue_max <= issue_min:
+            raise ValueError("issue_max must be greater than issue_min.")
+        if isinstance(status_quo_probability, _MissingStatusQuoProbability):
+            raise TypeError(
+                "status_quo_probability is required.\n"
+                "Choose Q as an explicit analytical judgment: lower values "
+                "(roughly 0.3-0.5) model active crisis or collapsing equilibrium, "
+                "mid values (0.6-0.8) model moderate status-quo bias, and high "
+                "values (0.9-1.0) model entrenched inertia.\n"
+                "Pass q_rationale with a short explanation of the choice."
+            )
+        status_quo = float(status_quo_probability)
+        if not math.isfinite(status_quo):
+            raise ValueError("status_quo_probability must be finite.")
+        if not 0.0 <= status_quo <= 1.0:
+            raise ValueError("status_quo_probability must be between 0 and 1.")
+        if status_quo in {0.0, 1.0}:
+            warnings.warn(
+                "Endpoint status_quo_probability values (0.0 or 1.0) are usually "
+                "parameter errors and can create degenerate dynamics.",
+                UserWarning,
+                stacklevel=2,
+            )
+        if not math.isfinite(convergence_epsilon):
+            raise ValueError("convergence_epsilon must be finite.")
+        if convergence_epsilon < 0:
+            raise ValueError("convergence_epsilon must be non-negative.")
+
+        self.actors: dict[str, ActorData] = {}
+        self.scenarios: dict[str, ScenarioDict] = {}
+        self.status_quo_probability = status_quo
+        self.q_rationale = q_rationale
+        self.issue_min = float(issue_min)
+        self.issue_max = float(issue_max)
+        self.convergence_epsilon = float(convergence_epsilon)
+        self._q_sensitivity_results: list[QSensitivityResult] | None = None
+
+    @property
+    def issue_range(self) -> float:
+        """Return the fixed denominator for all distance utilities."""
+        return self.issue_max - self.issue_min
+
+    def run_config(self) -> RunConfig:
+        """Return serializable run configuration."""
+        return {
+            "issue_min": self.issue_min,
+            "issue_max": self.issue_max,
+            "status_quo_probability": self.status_quo_probability,
+            "q_rationale": self.q_rationale,
+            "convergence_epsilon": self.convergence_epsilon,
+        }
+
+    def add_actor(
+        self,
+        name: str,
+        position: float,
+        capability: float,
+        salience: float,
+        color: str = "#888888",
+        rationale: str = "",
+    ) -> None:
+        """Add an actor to the model after validating the 0-100 inputs."""
+        if not name.strip():
+            raise ValueError("Actor name must not be empty.")
+        pos = float(position)
+        cap = float(capability)
+        sal = float(salience)
+        if not self.issue_min <= pos <= self.issue_max:
+            raise ValueError(
+                f"Position for {name!r} must be between "
+                f"{self.issue_min:g} and {self.issue_max:g}."
+            )
+        if not 0.0 <= cap <= 100.0:
+            raise ValueError(f"Capability for {name!r} must be between 0 and 100.")
+        if not 0.0 <= sal <= 100.0:
+            raise ValueError(f"Salience for {name!r} must be between 0 and 100.")
+
+        self.actors[name] = {
+            "pos": pos,
+            "cap": cap,
+            "sal": sal,
+            "color": color,
+            "rationale": rationale,
+        }
+
+    # =================================================================
+    # Section 0 -- Power and influence (project utilities)
+    # =================================================================
+
+    def effective_power(self, actor_data: ActorData) -> float:
+        """Calculate effective power as capability times normalized salience.
+
+        Equation: power_i = c_i * (s_i / 100)
+
+        Used by every paper-step calculation; weights every actor's
+        contribution wherever capability times salience appears.
+        """
+        return actor_data["cap"] * (actor_data["sal"] / 100.0)
+
+    def weighted_mean(self, actors: dict[str, ActorData]) -> float:
+        """Calculate the diagnostic weighted mean outcome across actors.
+
+        Diagnostic only -- NOT the BdM prediction. The BdM forecast is the
+        median/Condorcet outcome from `median_position`. Retained as a naive
+        baseline for comparison and reporting.
+        """
+        total_weight = 0.0
+        total_wp = 0.0
+        for data in actors.values():
+            weight = self.effective_power(data)
+            total_weight += weight
+            total_wp += data["pos"] * weight
+        if total_weight == 0:
+            return (self.issue_min + self.issue_max) / 2.0
+        return total_wp / total_weight
+
+    def influence_shares(
+        self, actors: dict[str, ActorData] | None = None
+    ) -> dict[str, float]:
+        """Calculate each actor's share of total effective influence."""
+        actor_map = actors or self.actors
+        total = sum(self.effective_power(data) for data in actor_map.values())
+        if total == 0:
+            return {}
+        return {
+            name: round(self.effective_power(data) / total * 100, 1)
+            for name, data in actor_map.items()
+        }
+
+    # =================================================================
+    # Section 1-2 -- Actor init and neutral risk seed (Scholz appendix steps 1-2)
+    # =================================================================
+
+    def _risk_neutral_map(self, actors: dict[str, ActorData]) -> dict[str, float]:
+        """Return r_i = 1.0 for every actor.
+
+        Scholz et al. (2011), appendix step 2.
+
+        Seeds the neutral-risk first EU pass. Endogenous risk propensities
+        (appendix steps 8-9, see `_risk_propensities`) are derived from the
+        security scores produced by this neutral pass.
+        """
+        return dict.fromkeys(actors, 1.0)
+
+    # =================================================================
+    # Section 3 -- Pairwise vote and Condorcet/median (Scholz appendix step 3)
+    # =================================================================
+
+    def pairwise_vote(
+        self, actors: dict[str, ActorData], proposal: float, alternative: float
+    ) -> float:
+        """Return votes for ``proposal`` over ``alternative``.
+
+        Scholz et al. (2011), appendix step 3.
+        Equation:
+            v_jk = sum_i power_i * (|x_i - x_k| - |x_i - x_j|) / issue_range
+
+        Positive return values mean ``proposal`` defeats ``alternative``.
+        """
+        total = 0.0
+        for data in actors.values():
+            proposal_distance = abs(data["pos"] - proposal)
+            alternative_distance = abs(data["pos"] - alternative)
+            total += (
+                self.effective_power(data)
+                * (alternative_distance - proposal_distance)
+                / self.issue_range
+            )
+        return total
+
+    def _condorcet_result(self, actors: dict[str, ActorData]) -> _CondorcetResult:
+        """Rank candidate positions by Condorcet/median-voter criteria.
+
+        Scholz et al. (2011), appendix step 3 (worker for `median_position`).
+
+        Returns the winning `_CondorcetResult` ranked by
+        `(wins, margin, -position)`: most pairwise wins first, then largest
+        aggregate margin, then lower issue position as a deterministic
+        tie-break.
+        """
+        candidates = sorted({data["pos"] for data in actors.values()})
+        if len(candidates) == 1:
+            return _CondorcetResult(candidates[0], wins=0, margin=0.0, tied=False)
+
+        scored: list[_CondorcetResult] = []
+        for candidate in candidates:
+            wins = 0
+            margin = 0.0
+            tied = False
+            for alternative in candidates:
+                if candidate == alternative:
+                    continue
+                vote = self.pairwise_vote(actors, candidate, alternative)
+                margin += vote
+                if math.isclose(vote, 0.0, abs_tol=1e-12):
+                    tied = True
+                    wins += 1
+                elif vote > 0:
+                    wins += 1
+            scored.append(_CondorcetResult(candidate, wins, margin, tied))
+
+        return max(scored, key=lambda item: (item.wins, item.margin, -item.position))
+
+    def median_position(self, actors: dict[str, ActorData]) -> float:
+        """Return the Condorcet/median-voter position for the current round.
+
+        Scholz et al. (2011), appendix step 3.
+
+        Ties are deterministic: equal wins and margins choose the lower
+        issue position so repeated runs cannot drift on insertion order.
+        See ambiguity ledger row 'Condorcet/median ties'.
+        """
+        return self._condorcet_result(actors).position
+
+    # =================================================================
+    # Section 4 -- Base utilities (Scholz appendix step 4)
+    # =================================================================
+
+    def _distance_base(self, value: float) -> float:
+        """Clamp utility bases to the real-valued range before exponentiation.
+
+        Scholz et al. (2011), appendix step 4 (helper).
+
+        Utilities are computed as `base ** r_i` for actor-specific `r_i`.
+        Floating-point drift near 0 or 1 can push the base outside [0, 1]
+        and produce a complex number when `r_i` is non-integer; this clamp
+        keeps the base real-valued.
+        """
+        return max(0.0, min(1.0, value))
+
+    def _base_utilities(
+        self,
+        actors: dict[str, ActorData],
+        perspective: str,
+        target: str,
+        median: float,
+        risk: float,
+    ) -> UtilityBundle:
+        """Calculate U_s, U_f, U_b, U_w, U_sq and the T indicator.
+
+        Scholz et al. (2011), appendix step 4.
+        Equations (with d = |x_i - x_j| / issue_range and
+        d_b = (|x_i - mu| + |x_i - x_j|) / issue_range):
+
+            U_s  = 2 - 4 * clamp(0.5 - 0.5  * d  ) ** r_i
+            U_f  = 2 - 4 * clamp(0.5 + 0.5  * d  ) ** r_i
+            U_b  = 2 - 4 * clamp(0.5 - 0.25 * d_b) ** r_i
+            U_w  = 2 - 4 * clamp(0.5 + 0.25 * d_b) ** r_i
+            U_sq = 2 - 4 * (0.5 ** r_i)
+            T    = 1 if |x_i - mu| <= |x_i - x_j| else 0
+
+        U_s/U_f are `i`'s utilities for success/failure of a challenge
+        against `j`. U_b/U_w are utilities for being on the better/worse
+        side of a no-challenge median update. U_sq is the status-quo
+        utility. T selects U_b vs U_w in the no-challenge branch based on
+        whether the median move would benefit `i`.
+        """
+        i_pos = actors[perspective]["pos"]
+        j_pos = actors[target]["pos"]
+        distance = abs(i_pos - j_pos) / self.issue_range
+        better_distance = (abs(i_pos - median) + abs(i_pos - j_pos)) / self.issue_range
+        t_better = 1 if abs(i_pos - median) <= abs(i_pos - j_pos) else 0
+
+        success = 2.0 - 4.0 * self._distance_base(0.5 - 0.5 * distance) ** risk
+        failure = 2.0 - 4.0 * self._distance_base(0.5 + 0.5 * distance) ** risk
+        better = 2.0 - 4.0 * self._distance_base(0.5 - 0.25 * better_distance) ** risk
+        worse = 2.0 - 4.0 * self._distance_base(0.5 + 0.25 * better_distance) ** risk
+        status_quo = 2.0 - 4.0 * (0.5**risk)
+        return {
+            "success": success,
+            "failure": failure,
+            "better": better,
+            "worse": worse,
+            "status_quo": status_quo,
+            "t_better": t_better,
+        }
+
+    # =================================================================
+    # Section 5 -- Alliance probability (Scholz appendix step 5)
+    # =================================================================
+
+    def alliance_probability(
+        self, actors: dict[str, ActorData], challenger: str, target: str
+    ) -> float:
+        """Calculate ``P_i_i`` for challenger ``i`` against target ``j``.
+
+        Scholz et al. (2011), appendix step 5 (modifies eq. (31)).
+        Equation (global-triple-sum reading):
+
+            numerator   = sum_k max(0, vote_k(challenger_pos, target_pos))
+            denominator = sum over (k, a1, a2) of |vote_k(a1_pos, a2_pos)|
+            P_i_i       = clamp(numerator / denominator, 0, 1)
+
+        Notes: Adopts Scholz's published-code reading per jmckib's reverse
+        engineering. The paper's literal eq. (31) denominator yields P > 1
+        for the EEC-9 benchmark (uninterpretable), so it cannot be the
+        formula Scholz actually ran. Same-position pairs and zero-
+        denominator contests are recorded as the neutral 0.5. See ambiguity
+        ledger row 'Alliance-probability denominator'.
+        """
+        challenger_pos = actors[challenger]["pos"]
+        target_pos = actors[target]["pos"]
+        if math.isclose(challenger_pos, target_pos, abs_tol=1e-12):
+            return 0.5
+
+        def vote(actor_data: ActorData, xi: float, xj: float) -> float:
+            return (
+                self.effective_power(actor_data)
+                * (abs(actor_data["pos"] - xj) - abs(actor_data["pos"] - xi))
+                / self.issue_range
+            )
+
+        numerator = sum(
+            max(0.0, vote(data, challenger_pos, target_pos)) for data in actors.values()
+        )
+        denominator = 0.0
+        for actor in actors.values():
+            for a1 in actors.values():
+                for a2 in actors.values():
+                    denominator += abs(vote(actor, a1["pos"], a2["pos"]))
+
+        if math.isclose(denominator, 0.0, abs_tol=1e-12):
+            return 0.5
+        return max(0.0, min(1.0, numerator / denominator))
+
+    # =================================================================
+    # Section 6-7 -- Expected utility (Scholz appendix steps 6-7)
+    # =================================================================
+
+    def _expected_utility(
+        self,
+        actors: dict[str, ActorData],
+        challenger: str,
+        target: str,
+        median: float,
+        risk: float,
+    ) -> ExpectedUtilityEntry:
+        """Calculate EU_ij for challenger ``i`` against target ``j``.
+
+        Scholz et al. (2011), appendix steps 6-7.
+        Equations (P = alliance_probability, s_j = target salience / 100,
+        Q = status_quo_probability):
+
+            EU_challenge    = s_j * (P * U_s + (1 - P) * U_f)
+                            + (1 - s_j) * U_s
+            EU_no_challenge = Q * U_sq
+                            + (1 - Q) * (T * U_b + (1 - T) * U_w)
+            EU_ij           = EU_challenge - EU_no_challenge
+
+        `risk` is the actor whose risk-propensity exponent is used for the
+        underlying base-utility calculation. The neutral pass uses 1.0 for
+        every actor; the final pass uses the endogenous r_i derived by
+        `_risk_propensities`.
+        """
+        probability = self.alliance_probability(actors, challenger, target)
+        utilities = self._base_utilities(
+            actors, perspective=challenger, target=target, median=median, risk=risk
+        )
+        target_salience = actors[target]["sal"] / 100.0
+        challenge = (
+            target_salience
+            * (
+                probability * utilities["success"]
+                + (1.0 - probability) * utilities["failure"]
+            )
+            + (1.0 - target_salience) * utilities["success"]
+        )
+        no_challenge = self.status_quo_probability * utilities["status_quo"] + (
+            1.0 - self.status_quo_probability
+        ) * (
+            utilities["t_better"] * utilities["better"]
+            + (1 - utilities["t_better"]) * utilities["worse"]
+        )
+        return {
+            "challenger": challenger,
+            "target": target,
+            "probability": probability,
+            "expected_utility": challenge - no_challenge,
+            "utilities": utilities,
+        }
+
+    def _expected_utility_matrix(
+        self,
+        actors: dict[str, ActorData],
+        median: float,
+        risks: dict[str, float],
+    ) -> dict[str, dict[str, ExpectedUtilityEntry]]:
+        """Build the EU matrix for every ordered (challenger, target) pair.
+
+        Scholz et al. (2011), appendix steps 6-7 (matrix form).
+
+        Iterates `_expected_utility` over all ordered pairs, omitting the
+        diagonal. Used twice per round: once with neutral risks
+        (`_risk_neutral_map`) to seed security scores, and once with the
+        endogenous risks derived by `_risk_propensities`.
+        """
+        matrix: dict[str, dict[str, ExpectedUtilityEntry]] = {}
+        for challenger in actors:
+            matrix[challenger] = {}
+            for target in actors:
+                if challenger == target:
+                    continue
+                matrix[challenger][target] = self._expected_utility(
+                    actors,
+                    challenger=challenger,
+                    target=target,
+                    median=median,
+                    risk=risks[challenger],
+                )
+        return matrix
+
+    # =================================================================
+    # Section 8-9 -- Endogenous risk propensities (Scholz appendix steps 8-9)
+    # =================================================================
+
+    def _risk_propensities(
+        self, eu_matrix: dict[str, dict[str, ExpectedUtilityEntry]]
+    ) -> tuple[dict[str, float], dict[str, float], bool]:
+        """Derive endogenous risk propensities from neutral-pass security scores.
+
+        Scholz et al. (2011), appendix steps 8-9.
+        Equations (for each actor i, sec_i = sum_k EU_ki over the neutral
+        pass):
+
+            R_i = (2 * sec_i - max(sec) - min(sec)) / (max(sec) - min(sec))
+            r_i = (1 - R_i / 3) / (1 + R_i / 3)
+
+        Returns ``(risks, security_scores, risk_degenerate)``. When every
+        actor's security score is within epsilon of every other actor's
+        (the degenerate case), all risks fall back to 1.0 and
+        ``risk_degenerate=True`` so round diagnostics record the condition.
+        """
+        security_scores: dict[str, float] = {}
+        for target in eu_matrix:
+            security_scores[target] = sum(
+                eu_matrix[challenger][target]["expected_utility"]
+                for challenger in eu_matrix
+                if challenger != target
+            )
+
+        if not security_scores:
+            return {}, {}, False
+        max_score = max(security_scores.values())
+        min_score = min(security_scores.values())
+        if math.isclose(max_score, min_score, abs_tol=1e-12):
+            return (
+                dict.fromkeys(security_scores, 1.0),
+                security_scores,
+                True,
+            )
+
+        risks: dict[str, float] = {}
+        for actor, score in security_scores.items():
+            security = (2.0 * score - max_score - min_score) / (max_score - min_score)
+            risks[actor] = (1.0 - security / 3.0) / (1.0 + security / 3.0)
+        return risks, security_scores, False
+
+    # =================================================================
+    # Section 10 -- Offer classification and movement (Scholz appendix step 10)
+    # =================================================================
+
+    def _classify_offer(
+        self,
+        challenger_pos: float,
+        target_pos: float,
+        challenger: str,
+        target: str,
+        challenger_eu: float,
+        target_eu: float,
+    ) -> Offer:
+        """Classify a challenger-target pair and compute the target move.
+
+        Scholz et al. (2011), appendix step 10 (classifier core).
+
+        Categorizes the pair as conflict, compromise, capitulation, or
+        stalemate based on the signs and relative magnitudes of the two
+        EUs, and returns the corresponding target position update. Pure
+        function; splits the classification logic out of `_offer_for_pair`
+        so unit tests can drive it with synthetic EU values without a full
+        risk/median/EU-matrix context.
+
+        Notes: CONFLICT movement is deterministic-full -- the target adopts
+        the challenger's position. The paper's Section 6.1 lottery language
+        collapses to its more-probable branch in every external
+        reconstruction. COMPROMISE concession follows Scholz eq. (35): the
+        target moves by |target_eu| / challenger_eu of the gap to the
+        challenger. See ambiguity ledger row 'Conflict movement'.
+        """
+        offer_type: OfferType = "stalemate"
+        proposed_pos = target_pos
+
+        if challenger_eu > 0 and target_eu > 0:
+            if challenger_eu > target_eu:
+                offer_type = "conflict"
+                # Deterministic full move: target adopts challenger's
+                # position. Scholz Section 6.1 describes the outcome as a
+                # lottery, but the deterministic-full reading is what every
+                # known reproduction of Scholz Table 2 uses.
+                proposed_pos = challenger_pos
+        elif challenger_eu > 0 and target_eu < 0:
+            if challenger_eu > abs(target_eu):
+                offer_type = "compromise"
+                # Scholz et al. (2011) eq. (35): target concedes by
+                # |target_eu| / challenger_eu of the gap to the challenger.
+                concession = abs(target_eu) / challenger_eu
+                proposed_pos = target_pos + (challenger_pos - target_pos) * concession
+            else:
+                offer_type = "capitulation"
+                proposed_pos = challenger_pos
+        proposed_pos = max(self.issue_min, min(self.issue_max, proposed_pos))
+
+        return {
+            "challenger": challenger,
+            "target": target,
+            "offer_type": offer_type,
+            "challenger_eu": challenger_eu,
+            "target_eu": target_eu,
+            "old_pos": target_pos,
+            "proposed_pos": proposed_pos,
+            "shift": proposed_pos - target_pos,
+        }
+
+    def _offer_for_pair(
+        self,
+        actors: dict[str, ActorData],
+        eu_matrix: dict[str, dict[str, ExpectedUtilityEntry]],
+        risks: dict[str, float],
+        median: float,
+        challenger: str,
+        target: str,
+    ) -> Offer:
+        """Build an Offer from challenger to target using receiver-risk EU.
+
+        Scholz et al. (2011), appendix step 10 (per-pair wrapper).
+
+        Recomputes the challenger's EU using the target's risk and reads
+        the target's own EU from `eu_matrix` (which was built using each
+        row's own-risk EU). Both EUs are then passed to `_classify_offer`.
+
+        Notes: This receiver-risk classification is jmckib's reverse
+        engineering of Scholz's published code. The paper's eq. (25a/25b)
+        describe pairwise risk, but the published Table 2 trajectory can
+        only be reproduced under this single-receiver-risk reading. Risk
+        propensity derivation itself and the no-challenge utility branch
+        keep pairwise risk. See ambiguity ledger row 'EU classification
+        risk'.
+        """
+        target_risk = risks[target]
+        challenger_entry = self._expected_utility(
+            actors,
+            challenger=challenger,
+            target=target,
+            median=median,
+            risk=target_risk,
+        )
+        return self._classify_offer(
+            actors[challenger]["pos"],
+            actors[target]["pos"],
+            challenger,
+            target,
+            challenger_entry["expected_utility"],
+            eu_matrix[target][challenger]["expected_utility"],
+        )
+
+    def _offers_for_round(
+        self,
+        actors: dict[str, ActorData],
+        eu_matrix: dict[str, dict[str, ExpectedUtilityEntry]],
+        risks: dict[str, float],
+        median: float,
+    ) -> list[Offer]:
+        """Build the round's full Offer list, skipping stalemates.
+
+        Scholz et al. (2011), appendix step 10 (per-round dispatcher).
+
+        Iterates all ordered (challenger, target) pairs, calling
+        `_offer_for_pair` for each. Drops the self-pair and any stalemate
+        classifications, leaving only the conflict/compromise/capitulation
+        offers that `_select_moves` arbitrates.
+        """
+        offers: list[Offer] = []
+        for challenger in actors:
+            for target in actors:
+                if challenger == target:
+                    continue
+                offer = self._offer_for_pair(
+                    actors, eu_matrix, risks, median, challenger, target
+                )
+                if offer["offer_type"] != "stalemate":
+                    offers.append(offer)
+        return offers
+
+    def _select_moves(
+        self, actors: dict[str, ActorData], offers: list[Offer]
+    ) -> tuple[dict[str, ActorData], list[Offer], float]:
+        """Apply category-first selection and simultaneous movement.
+
+        Scholz et al. (2011), appendix step 10 (selection + movement).
+
+        For each target, picks the single binding incoming offer using
+        category priority (CONFLICT > COMPROMISE > CAPITULATION) and
+        deterministic tie-breakers within category. All accepted moves are
+        applied simultaneously by mutating a deepcopy of `actors`, so
+        within-round move ordering cannot affect outcomes.
+
+        Notes: COMPROMISE tie-break uses Scholz's weighted-center sort key
+        (see the `compromise_key` inline comment). jmckib calls the key
+        "bizarre" but it is what reproduces Scholz Table 2's round-6
+        collapse on the EEC-9 benchmark. See ambiguity ledger row 'Offer
+        selection'.
+        """
+        new_actors = deepcopy(actors)
+        accepted: list[Offer] = []
+
+        for target in actors:
+            target_pos = actors[target]["pos"]
+            incoming = [offer for offer in offers if offer["target"] == target]
+            if not incoming:
+                continue
+
+            by_type: dict[OfferType, list[Offer]] = {
+                "conflict": [],
+                "compromise": [],
+                "capitulation": [],
+            }
+            for offer in incoming:
+                offer_type = offer["offer_type"]
+                if offer_type in by_type:
+                    by_type[offer_type].append(offer)
+
+            selected: Offer | None = None
+            if by_type["conflict"]:
+                selected = min(
+                    by_type["conflict"],
+                    key=lambda o: (
+                        abs(o["proposed_pos"] - target_pos),
+                        -o["challenger_eu"],
+                        o["challenger"],
+                    ),
+                )
+            elif by_type["compromise"]:
+                # Scholz's weighted-center sort key: select the compromise
+                # whose blend of (target's current position, challenger's
+                # position) -- weighted by their respective EU magnitudes --
+                # is smallest. jmckib reverse-engineered this from Scholz's
+                # original code and notes it produces a "bizarre" round-4
+                # Belgium-Netherlands compromise on the EEC-9 case, but it
+                # is what reproduces the paper's published Table 2.
+                def compromise_key(
+                    offer: Offer, tp: float = target_pos
+                ) -> tuple[float, str]:
+                    chal_pos = actors[offer["challenger"]]["pos"]
+                    eu_t = abs(offer["target_eu"])
+                    eu_c = abs(offer["challenger_eu"])
+                    denom = eu_t + eu_c
+                    if denom < 1e-12:
+                        return (tp, offer["challenger"])
+                    center = (eu_t * tp + eu_c * chal_pos) / denom
+                    return (center, offer["challenger"])
+
+                selected = min(by_type["compromise"], key=compromise_key)
+            elif by_type["capitulation"]:
+                selected = min(
+                    by_type["capitulation"],
+                    key=lambda o: (
+                        abs(o["proposed_pos"] - target_pos),
+                        -o["challenger_eu"],
+                        o["challenger"],
+                    ),
+                )
+
+            if selected is not None:
+                new_actors[target]["pos"] = selected["proposed_pos"]
+                accepted.append(selected)
+
+        max_shift = max((abs(offer["shift"]) for offer in accepted), default=0.0)
+        return new_actors, accepted, max_shift
+
+    # =================================================================
+    # Section 11 -- Round advancement (Scholz appendix step 11)
+    # =================================================================
+
+    def _run_round(
+        self,
+        actors: dict[str, ActorData],
+        round_num: int,
+    ) -> tuple[dict[str, ActorData], RoundDiagnostics]:
+        """Compose one round of the BdM model.
+
+        Pipeline: median (appendix step 3) -> neutral-risk EU matrix
+        (appendix steps 6-7) -> derive endogenous risk (appendix steps 8-9)
+        -> final-risk EU matrix (appendix steps 6-7) -> classify offers and
+        select moves (appendix step 10) -> compute round diagnostics.
+        Returns the new actor positions and a `RoundDiagnostics` record.
+
+        This method is the file's reading map: each step calls into one
+        section of the engine in appendix order.
+        """
+        median = self.median_position(actors)
+        neutral_eu = self._expected_utility_matrix(
+            actors, median, self._risk_neutral_map(actors)
+        )
+        risks, security_scores, risk_degenerate = self._risk_propensities(neutral_eu)
+        final_eu = self._expected_utility_matrix(actors, median, risks)
+        offers = self._offers_for_round(actors, final_eu, risks, median)
+        new_actors, accepted, max_shift = self._select_moves(actors, offers)
+        events = [
+            {
+                "round": round_num,
+                "challenger": offer["challenger"],
+                "target": offer["target"],
+                "action": offer["offer_type"],
+                "old_pos": round(offer["old_pos"], 3),
+                "new_pos": round(offer["proposed_pos"], 3),
+                "shift": round(offer["shift"], 3),
+                "challenger_eu": round(offer["challenger_eu"], 6),
+                "target_eu": round(offer["target_eu"], 6),
+            }
+            for offer in accepted
+        ]
+        diagnostics: RoundDiagnostics = {
+            "round": round_num,
+            "median_position": round(median, 3),
+            "weighted_mean": round(self.weighted_mean(new_actors), 3),
+            "risk_propensities": {
+                name: round(value, 6) for name, value in risks.items()
+            },
+            "security_scores": {
+                name: round(value, 6) for name, value in security_scores.items()
+            },
+            "risk_degenerate": risk_degenerate,
+            "expected_utilities": final_eu,
+            "offers": offers,
+            "accepted_offers": accepted,
+            "max_shift": round(max_shift, 6),
+            "converged": max_shift <= self.convergence_epsilon,
+            "events": events,
+        }
+        return new_actors, diagnostics
+
+    # =================================================================
+    # Top-level API
+    # =================================================================
+
+    def run(
+        self,
+        num_rounds: int = 8,
+        actors_override: dict[str, ActorData] | None = None,
+    ) -> RunResults:
+        """Run the full BdM model and return per-round results."""
+        if num_rounds < 0:
+            raise ValueError("num_rounds must be non-negative.")
+        actors = deepcopy(actors_override or self.actors)
+        self._validate_actor_map(actors)
+
+        names = list(actors)
+        position_history = {name: [round(actors[name]["pos"], 3)] for name in names}
+        weighted_means = [round(self.weighted_mean(actors), 3)]
+        median_positions = [round(self.median_position(actors), 3)]
+        rounds: list[RoundDiagnostics] = []
+
+        for round_num in range(1, num_rounds + 1):
+            actors, diagnostics = self._run_round(actors, round_num)
+            for name in names:
+                position_history[name].append(round(actors[name]["pos"], 3))
+            weighted_means.append(round(self.weighted_mean(actors), 3))
+            median_positions.append(round(self.median_position(actors), 3))
+            rounds.append(diagnostics)
+
+        ever_moved = any(
+            round_result["max_shift"] > self.convergence_epsilon
+            for round_result in rounds
+        )
+        # convergence_round is the first round after which every subsequent
+        # round also stayed converged. The earlier "first round whose
+        # max_shift fell below epsilon" reading misreports transient dips
+        # as stable convergence -- see POST_CONVERGENCE_OSCILLATION below.
+        convergence_round = next(
+            (
+                round_result["round"]
+                for i, round_result in enumerate(rounds)
+                if all(r["converged"] for r in rounds[i:])
+            ),
+            None,
+        )
+        degeneracy_warnings = self._detect_degeneracy(actors, rounds)
+        for warning_text in degeneracy_warnings:
+            warnings.warn(warning_text, UserWarning, stacklevel=2)
+        return {
+            "initial_weighted_mean": weighted_means[0],
+            "final_weighted_mean": weighted_means[-1],
+            "initial_median_position": median_positions[0],
+            "final_median_position": median_positions[-1],
+            "weighted_means": weighted_means,
+            "median_positions": median_positions,
+            "position_history": position_history,
+            "rounds": rounds,
+            "final_actors": actors,
+            "influence_shares": self.influence_shares(actors),
+            "run_config": self.run_config(),
+            "methodology": self.methodology,
+            "converged": rounds[-1]["converged"] if rounds else True,
+            "ever_moved": ever_moved,
+            "convergence_round": convergence_round,
+            "polarization_index": self.polarization_index(actors),
+            "degeneracy_warnings": degeneracy_warnings,
+        }
+
+    def run_q_sensitivity(
+        self,
+        num_rounds: int = 8,
+        deltas: tuple[float, ...] = (-0.2, 0.2),
+    ) -> list[QSensitivityResult]:
+        """Run neighboring Q values against the current actor/scenario setup."""
+        baseline_q = self.status_quo_probability
+        candidates = sorted(
+            {
+                round(max(0.0, min(1.0, baseline_q + delta)), 10)
+                for delta in deltas
+                if not math.isclose(
+                    max(0.0, min(1.0, baseline_q + delta)),
+                    baseline_q,
+                    abs_tol=1e-12,
+                )
+            }
+        )
+        sensitivity: list[QSensitivityResult] = []
+        try:
+            for q_value in candidates:
+                self.status_quo_probability = q_value
+                result = self.run(num_rounds=num_rounds)
+                sensitivity.append(
+                    {
+                        "q": q_value,
+                        "final_median_position": result["final_median_position"],
+                        "final_weighted_mean": result["final_weighted_mean"],
+                        "median_positions": result["median_positions"],
+                        "ever_moved": result["ever_moved"],
+                        "converged": result["converged"],
+                        "convergence_round": result["convergence_round"],
+                    }
+                )
+        finally:
+            self.status_quo_probability = baseline_q
+        self._q_sensitivity_results = sensitivity
+        return sensitivity
+
+    def _validate_scenario_changes(self, changes: dict[str, dict[str, Any]]) -> None:
+        """Reject unknown actors, unknown params, non-finite or out-of-range values.
+
+        Called from both ``create_scenario`` (fail-fast at spec time) and
+        ``run_scenario`` (defense-in-depth for callers who construct a
+        ``ScenarioDict`` literal). The allowed parameter set mirrors the
+        if/elif chain in ``run_scenario``: ``position``, ``capability``,
+        ``salience``. Ranges mirror ``add_actor``.
+        """
+        allowed_params = ("position", "capability", "salience")
+        for actor_name, params in changes.items():
+            if actor_name not in self.actors:
+                raise ValueError(
+                    f"Scenario change references unknown actor "
+                    f"{actor_name!r}. Known actors: {sorted(self.actors)}."
+                )
+            if not isinstance(params, dict):
+                raise ValueError(
+                    f"Scenario changes for {actor_name!r} must be a dict, "
+                    f"got {type(params).__name__}."
+                )
+            for param, value in params.items():
+                if param not in allowed_params:
+                    raise ValueError(
+                        f"Unknown scenario parameter {param!r} for "
+                        f"{actor_name!r}. Allowed: 'position', 'capability', "
+                        f"'salience'."
+                    )
+                try:
+                    numeric = float(value)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f"Scenario value for {actor_name!r}.{param} must be "
+                        f"numeric, got {value!r}."
+                    ) from exc
+                if not math.isfinite(numeric):
+                    raise ValueError(
+                        f"Scenario value for {actor_name!r}.{param} must be finite."
+                    )
+                if param == "position":
+                    if not self.issue_min <= numeric <= self.issue_max:
+                        raise ValueError(
+                            f"Scenario position for {actor_name!r} must be "
+                            f"between {self.issue_min:g} and "
+                            f"{self.issue_max:g}."
+                        )
+                elif not 0.0 <= numeric <= 100.0:
+                    raise ValueError(
+                        f"Scenario {param} for {actor_name!r} must be "
+                        f"between 0 and 100."
+                    )
+
+    def create_scenario(
+        self,
+        name: str,
+        changes: dict[str, dict[str, Any]],
+        description: str = "",
+    ) -> ScenarioDict:
+        """Create a sensitivity scenario."""
+        if not name.strip():
+            raise ValueError("Scenario name must not be empty.")
+        self._validate_scenario_changes(changes)
+        scenario: ScenarioDict = {
+            "name": name,
+            "description": description,
+            "changes": changes,
+        }
+        self.scenarios[name] = scenario
+        return scenario
+
+    def run_scenario(
+        self, scenario: ScenarioDict, num_rounds: int = 8
+    ) -> ScenarioRunResults:
+        """Run a sensitivity scenario against a deepcopy of baseline actors."""
+        self._validate_scenario_changes(scenario["changes"])
+        actors = deepcopy(self.actors)
+        for actor_name, changes in scenario["changes"].items():
+            for param, value in changes.items():
+                if param == "position":
+                    actors[actor_name]["pos"] = float(value)
+                elif param == "capability":
+                    actors[actor_name]["cap"] = float(value)
+                elif param == "salience":
+                    actors[actor_name]["sal"] = float(value)
+
+        base = self.run(num_rounds=num_rounds, actors_override=actors)
+        return {
+            **base,
+            "scenario_name": scenario["name"],
+            "scenario_description": scenario["description"],
+            "scenario_changes": scenario["changes"],
+        }
+
+    def run_all_scenarios(
+        self, num_rounds: int = 8
+    ) -> dict[str, RunResults | ScenarioRunResults]:
+        """Run baseline and all defined scenarios."""
+        all_results: dict[str, RunResults | ScenarioRunResults] = {
+            "baseline": self.run(num_rounds=num_rounds)
+        }
+        for name, scenario in self.scenarios.items():
+            all_results[name] = self.run_scenario(scenario, num_rounds=num_rounds)
+        return all_results
+
+    # =================================================================
+    # Diagnostics and validation (project utilities)
+    # =================================================================
+
+    def _validate_actor_map(self, actors: dict[str, ActorData]) -> None:
+        if not actors:
+            raise ValueError("No actors defined. Use add_actor() first.")
+        for name, data in actors.items():
+            if not self.issue_min <= data["pos"] <= self.issue_max:
+                raise ValueError(f"Position for {name!r} is outside the issue range.")
+            if not 0.0 <= data["cap"] <= 100.0:
+                raise ValueError(f"Capability for {name!r} must be between 0 and 100.")
+            if not 0.0 <= data["sal"] <= 100.0:
+                raise ValueError(f"Salience for {name!r} must be between 0 and 100.")
+
+    def polarization_index(self, actors: dict[str, ActorData]) -> float:
+        """Return final-position spread as weighted share of maximum possible spread."""
+        total_weight = sum(self.effective_power(data) for data in actors.values())
+        max_std = self.issue_range / 2.0
+        if math.isclose(total_weight, 0.0, abs_tol=1e-12) or math.isclose(
+            max_std, 0.0, abs_tol=1e-12
+        ):
+            return 0.0
+        mean = self.weighted_mean(actors)
+        variance = (
+            sum(
+                self.effective_power(data) * (data["pos"] - mean) ** 2
+                for data in actors.values()
+            )
+            / total_weight
+        )
+        weighted_std = math.sqrt(variance)
+        return round(min(1.0, weighted_std / max_std), 3)
+
+    def _detect_degeneracy(
+        self,
+        actors: dict[str, ActorData],
+        rounds: list[RoundDiagnostics] | None = None,
+    ) -> list[str]:
+        """Return human-readable warnings if the run is degenerate.
+
+        Empty list means the run is not flagged. Used by run() to populate
+        the degeneracy_warnings field on RunResults and to emit UserWarnings.
+        """
+        warnings_out: list[str] = []
+        names = list(actors.keys())
+
+        final_positions = [round(actors[n]["pos"], 1) for n in names]
+        unique_final = len(set(final_positions))
+        if unique_final == 1 and len(names) > 1:
+            warnings_out.append(
+                f"TOTAL_CONVERGENCE: all {len(names)} actors share final "
+                f"position {final_positions[0]}. This is mathematical "
+                "collapse, not strategic equilibrium. Consolidate actors."
+            )
+
+        if rounds:
+            # POST_CONVERGENCE_OSCILLATION: any converged round followed by
+            # a non-converged round. This typically arises in the Q-near-1
+            # stalemate regime documented in references/methodology.md: a
+            # bloc dominates early contests so positions appear to settle,
+            # then a downstream offer flips and positions re-explode.
+            first_converged_idx = next(
+                (i for i, r in enumerate(rounds) if r["converged"]),
+                None,
+            )
+            if first_converged_idx is not None and any(
+                not r["converged"] for r in rounds[first_converged_idx + 1 :]
+            ):
+                first_converged_round = rounds[first_converged_idx]["round"]
+                later_shifts = [
+                    r["max_shift"] for r in rounds[first_converged_idx + 1 :]
+                ]
+                max_later_shift = max(later_shifts)
+                warnings_out.append(
+                    f"POST_CONVERGENCE_OSCILLATION: positions appeared to "
+                    f"converge at round {first_converged_round} "
+                    f"(max_shift <= {self.convergence_epsilon:g}) but a "
+                    f"later round re-moved by up to {max_later_shift:.3f}. "
+                    "Apparent convergence was a transient. Common in the "
+                    "Q-near-1 stalemate regime; not a valid strategic "
+                    "prediction. Consolidate actors or adjust Q."
+                )
+
+        return warnings_out
+
+    def print_trajectory(self, result: RunResults) -> None:
+        """Print actor position history as a fixed-width round table."""
+        names = list(self.actors)
+        round_count = max(
+            (len(history) for history in result["position_history"].values()), default=0
+        )
+        name_width = max((len(name) for name in names), default=5)
+        col_width = max(name_width, 8)
+        header = f"{'Round':>5} " + " ".join(f"{name:>{col_width}}" for name in names)
+        print(header)
+        print("-" * len(header))
+        for idx in range(round_count):
+            values = [
+                f"{result['position_history'][name][idx]:>{col_width}.1f}"
+                for name in names
+            ]
+            print(f"{idx:>5} " + " ".join(values))
+
+    # =================================================================
+    # Export
+    # =================================================================
+
+    def export_model(
+        self,
+        all_results: dict[str, RunResults | ScenarioRunResults],
+        indent: int | None = 2,
+    ) -> str:
+        """Export model results as JSON for the presentation generator."""
+        baseline = all_results["baseline"]
+        actors_list = [
+            {
+                "name": name,
+                "pos": data["pos"],
+                "cap": data["cap"],
+                "sal": data["sal"],
+                "color": data["color"],
+                "rationale": data["rationale"],
+            }
+            for name, data in self.actors.items()
+        ]
+
+        scenarios_export: dict[str, dict[str, Any]] = {}
+        for key, result in all_results.items():
+            key_actors = {
+                aname: round(result["final_actors"][aname]["pos"], 3)
+                for aname in self.actors
+            }
+            scenarios_export[key] = {
+                "title": result.get("scenario_name", "Baseline"),
+                "description": result.get("scenario_description", ""),
+                "prediction": result["final_median_position"],
+                "median": result["final_median_position"],
+                "mean": result["final_weighted_mean"],
+                "actors": key_actors,
+                "converged": result["converged"],
+                "ever_moved": result["ever_moved"],
+                "convergence_round": result["convergence_round"],
+                "polarization_index": result["polarization_index"],
+                "degeneracy_warnings": result.get("degeneracy_warnings", []),
+            }
+
+        export: dict[str, Any] = {
+            "methodology": self.methodology,
+            "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "run_config": baseline["run_config"],
+            "actors": actors_list,
+            "position_history": baseline["position_history"],
+            "median_positions": baseline["median_positions"],
+            "weighted_means": baseline["weighted_means"],
+            "rounds": baseline["rounds"],
+            "converged": baseline["converged"],
+            "ever_moved": baseline["ever_moved"],
+            "convergence_round": baseline["convergence_round"],
+            "polarization_index": baseline["polarization_index"],
+            "degeneracy_warnings": baseline.get("degeneracy_warnings", []),
+            "scenarios": scenarios_export,
+        }
+        if self._q_sensitivity_results is not None:
+            export["q_sensitivity"] = self._q_sensitivity_results
+        return json.dumps(export, indent=indent)
+
+    def export_for_presentation(
+        self,
+        all_results: dict[str, RunResults | ScenarioRunResults],
+        metadata: Any = None,
+    ) -> str:
+        """Deprecated alias for ``export_model()``."""
+        if metadata is not None:
+            warnings.warn(
+                "The 'metadata' argument to export_for_presentation is ignored. "
+                "All presentation prose now belongs in the content YAML file "
+                "consumed by generate_presentation.py. Use export_model() instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        return self.export_model(all_results)
+
+
+def print_results(results: RunResults, title: str = "BDM Model Results") -> None:
+    """Pretty-print model results to console."""
+    print(f"\n{'=' * 60}")
+    print(f"  {title}")
+    print(f"{'=' * 60}")
+    print(
+        f"\n  Median/Condorcet: {results['initial_median_position']} "
+        f"-> {results['final_median_position']}"
+    )
+    print(
+        f"  Weighted Mean (diagnostic): {results['initial_weighted_mean']} "
+        f"-> {results['final_weighted_mean']}"
+    )
+
+    print("\n  Influence Shares:")
+    for name, share in sorted(
+        results["influence_shares"].items(),
+        key=lambda item: -item[1],
+    ):
+        print(f"    {name:<25} {share:>5.1f}%")
+
+    print("\n  Final Positions:")
+    sorted_actors = sorted(
+        results["final_actors"].items(),
+        key=lambda item: item[1]["pos"],
+    )
+    for name, _data in sorted_actors:
+        history = results["position_history"][name]
+        initial = history[0]
+        final = history[-1]
+        change = final - initial
+        bar = "#" * int(final / 2)
+        print(
+            f"    {name:<25} {initial:>6.2f} -> {final:>6.2f} ({change:>+6.2f}) |{bar}"
+        )
+
+    print("\n  Round-by-Round Median Positions:")
+    for idx, median in enumerate(results["median_positions"]):
+        label = "Initial" if idx == 0 else f"Round {idx}"
+        print(f"    {label:<10} {median:>6.2f}")

@@ -1,0 +1,80 @@
+metadata:
+  title: "Minimal BDM Analysis"
+  title_html: "Minimal <em>BDM</em> Analysis"
+  subtitle: "A smoke-test presentation for the generator."
+  eyebrow: "Game Theory Analysis"
+  meta_line: "2 Actors · 1 Round · 1 Scenario"
+  attribution: "Test fixture"
+
+spectrum:
+  low_label: "Status quo"
+  high_label: "Full escalation"
+  low_short: "status quo"
+  high_short: "escalation"
+
+situation:
+  heading: "The Situation"
+  paragraphs:
+    - "Lead paragraph describing the strategic context."
+    - "Supporting detail for the analysis."
+  fact_cards:
+    - number: "2"
+      label: "Primary actors"
+      description: "Two stakeholders with opposing preferences."
+    - number: "1"
+      label: "Policy dimension"
+      description: "A single 0-100 spectrum captures the outcome space."
+    - number: "50"
+      label: "Baseline mean"
+      description: "Initial weighted mean before dynamics."
+    - number: "8"
+      label: "Max rounds"
+      description: "Standard confrontation iterations."
+    - number: "1"
+      label: "Scenarios"
+      description: "Baseline only in this fixture."
+    - number: "0"
+      label: "Wild cards"
+      description: "Fixture uses simplified assumptions."
+
+framework:
+  paragraphs:
+    - "The BDM model estimates outcomes from actor positions, capability, and salience."
+    - "This fixture validates the presentation pipeline."
+  master_question: "Where does the outcome settle on the spectrum?"
+  spectrum_explanation: |
+    <strong>0</strong> is status quo; <strong>100</strong> is full escalation.
+  disclaimer: "Parameters in this fixture are illustrative only."
+
+actors_section:
+  intro: "Two actors occupy opposite ends of the spectrum."
+
+dynamics_section:
+  intro: "Positions adjust over one round in this minimal model."
+  round_narratives:
+    - "Initial positions before interaction."
+    - "After one round of strategic adjustment."
+  key_finding: "The weighted mean shifts modestly toward the more salient actor."
+  closing_paragraphs:
+    - "Dynamics reflect simplified confrontation rules."
+    - "This fixture omits multi-round convergence for brevity."
+
+scenarios_section:
+  intro: "Only the baseline scenario is included."
+
+prediction:
+  range: "45–55"
+  range_low: 45.0
+  range_high: 55.0
+  range_label: "Near the center of the spectrum."
+  items:
+    - "Outcome remains contested."
+    - "Neither actor fully achieves its ideal."
+  confidence_pct: 50
+  confidence_note: "Low confidence — illustrative fixture only."
+  bottom_line: "The model suggests a middling outcome with no clear victor."
+  caveats:
+    - "Parameters are not grounded in real-world research."
+    - "Capability is static across rounds."
+    - "No escalation thresholds are modeled."
+    - "Findings are perishable and for testing only."
