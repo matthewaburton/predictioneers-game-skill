@@ -100,7 +100,7 @@ falls back to system fonts when it can't reach them.
 
 **Skill name:** `predictioneers-game`  
 **Python package:** `predictioneers-game` (`predictioneers_game`)  
-**Python:** 3.12 exactly (Claude's sandbox is pinned to 3.12)
+**Python:** 3.12 exactly (chosen to match the Python in Claude's code-execution sandbox)
 
 ## Repository Layout
 
@@ -154,21 +154,30 @@ After `make build`, you have a portable archive at
 The web app at [claude.ai](https://claude.ai) and the Claude desktop chat app
 (macOS/Windows) share the same Skills UI.
 
-1. **Enable code execution.** On Free/Pro/Max: **Settings → Capabilities →
-   Code execution and file creation**. On Team/Enterprise: an admin must
-   enable Skills in Organization settings.
-2. Open **Settings → Customize → Skills**.
-3. Click **+**, then **Upload a skill**, and select
-   `dist/predictioneers-game.skill` (or whichever path you used if you
-   downloaded from a [GitHub release](https://github.com/matthewaburton/predictioneers-game-skill/releases)).
+1. **Enable code execution.** On Free, Pro, Max, and Ultra plans:
+   **Settings → Capabilities → Code execution and file creation** (called
+   **Create and edit files** in the newer Settings layout). On Team and
+   Enterprise plans, an owner checks that code execution and Skills are both
+   enabled under **Organization settings → Plugins & skills → Policy** (on by
+   default for Team).
+2. Open **Customize → Skills**.
+3. Click **+**, then **Create skill**, then **Upload a skill**, and select
+   `dist/predictioneers-game.skill` (a ZIP archive), or the file you
+   downloaded from a [GitHub release](https://github.com/matthewaburton/predictioneers-game-skill/releases).
 4. Toggle the skill on. It's now available in any new chat.
 
-Trigger it by asking a question that fits the skill's description. For example,
-*"How does the U.S.–China trade dispute end? Use the Predictioneer's Game
-skill."*
+These steps follow Anthropic's [Use skills in
+Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
+help article as of November 2026. Menu names change; if these don't match what
+you see, follow the article.
 
-Uploaded skills are private to your account and don't sync across the API or
-Claude Code; install separately on each surface you use.
+Trigger it by asking a question that fits the skill's description. For example,
+*"How does a contested merger between two regional hospital systems play out?
+Use the Predictioneer's Game skill."*
+
+Skills you turn on in Claude.ai can also load in Claude Code when you sign in
+to it with the same Claude account; the help article lists the version and
+sign-in requirements. Otherwise, install separately on each surface you use.
 
 ### Claude Code (CLI or IDE extensions)
 
