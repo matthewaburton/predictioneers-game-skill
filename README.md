@@ -29,7 +29,7 @@ ships the open-literature reconstruction: the same shape of math, with its
 interpretation choices documented and its failure modes named.
 
 The `predictioneers-game` skill walks you through the analysis end-to-end and
-hands back a self-contained, interactive piece of data journalism, readable by
+hands back a single-file, interactive piece of data journalism, readable by
 a lay audience, and auditable by a peer. Read the engine, audit the assumptions,
 then point it at a situation you care about. The skill takes care of the rest.
 
@@ -87,10 +87,12 @@ sweep.
 Rendering separates model-owned output (`model.json`, from
 `BDMModel.export_model`) from analyst prose (`content.yaml`, validated
 against `references/content-schema.md`). The Jinja2 template renders
-both into a single self-contained HTML page with an interactive round
-stepper, scenario tabs, actor tooltips, a print stylesheet, and a
-provenance footer carrying skill version, run timestamp, Q value,
-citation block, and an inline `model.json` download.
+both into a single HTML file with an interactive round stepper, scenario
+tabs, actor tooltips, a print stylesheet, and a provenance footer
+carrying skill version, run timestamp, Q value, citation block, and an
+inline `model.json` download. All data, styles, and scripts are embedded
+in that file; the one external request is for Google Fonts, and the page
+falls back to system fonts when it can't reach them.
 
 **Skill name:** `predictioneers-game`  
 **Python package:** `predictioneers-game` (`predictioneers_game`)  

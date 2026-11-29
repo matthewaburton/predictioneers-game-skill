@@ -150,7 +150,7 @@ Actor colors should be distinct but muted — they appear on a dark background a
 
 ## 5. Data Integration
 
-The presentation is a single HTML file. All data is embedded as JavaScript objects — no external API calls, no dependencies beyond Google Fonts CDN.
+The presentation is a single HTML file. All data is embedded as JavaScript objects — no external API calls, no dependencies beyond Google Fonts CDN. Without network access the page still works; text falls back to the generic `serif`, `sans-serif`, or `monospace` family that ends each `font-family` stack.
 
 **Required data objects:**
 
@@ -242,7 +242,7 @@ The terminal `prediction.caveats` list remains as the consolidated reference ind
 3. Run timestamp (`model.generated_at`; falls back to "not recorded" for older JSONs)
 4. Status-quo Q
 5. Scope (N actors / N rounds / N scenarios)
-6. `Download model.json` link, encoded as a `data:application/json;base64,…` URI so the rendered HTML stays self-contained and the analysis is reproducible from the single file.
+6. `Download model.json` link, encoded as a `data:application/json;base64,…` URI so the model data travels inside the single HTML file and the analysis is reproducible from it.
 
 The citation block is preformatted plain text suitable for pasting into a document or message; the Copy button uses the clipboard API with a `file://`-safe fallback.
 
