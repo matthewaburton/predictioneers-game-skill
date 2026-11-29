@@ -22,11 +22,11 @@ salience estimate is visible on the page. Every prediction is run through
 sensitivity analysis that you can audit. You don't have to trust the output; you
 can argue with it, parameter by parameter.
 
-Bruce Bueno de Mesquita has applied variants of this model for U.S.
-national-security agencies and corporate clients since the 1980s, although the
-engine his consultancy actually runs has never been open-sourced. This repo
-ships the open-literature reconstruction: the same shape of math, with its
-interpretation choices documented and its failure modes named.
+In *The Predictioneer's Game* (2009), Bruce Bueno de Mesquita describes
+applying versions of this model for government and corporate clients; his own
+implementation isn't public. This repo ships the open-literature
+reconstruction: the same shape of math, with its interpretation choices
+documented and its failure modes named.
 
 The `predictioneers-game` skill walks you through the analysis end-to-end and
 hands back a single-file, interactive piece of data journalism, readable by
