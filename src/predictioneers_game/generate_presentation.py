@@ -612,7 +612,8 @@ def main() -> int:
         action="store_true",
         help=(
             "Render the presentation even if the model JSON contains "
-            "degeneracy warnings (TOTAL_CONVERGENCE, LOW_POLARIZATION). "
+            "degeneracy warnings (TOTAL_CONVERGENCE, "
+            "POST_CONVERGENCE_OSCILLATION, LOW_POLARIZATION). "
             "Not recommended -- the numerical result is not a valid "
             "strategic prediction."
         ),

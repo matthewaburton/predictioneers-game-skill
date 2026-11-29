@@ -60,10 +60,14 @@ mature open-literature reconstruction described by Scholz, Calbert & Smith in
 their 2011 paper [*Unravelling Bueno De Mesquita's Group Decision Model*](https://www.scitepress.org/papers/2011/31215/31215.pdf).
 The skill's [methodology documentation](skill/references/methodology.md)
 provides details on interpretation choices for Q (status-quo probability),
-zero-denominator probabilities, tie handling, and offer selection, as well as
-the engine's known degeneracy modes (e.g., `TOTAL_CONVERGENCE`, median rigidity,
-Q-near-1 stalemate, uniform-risk collapse) so analysts know when a numerical
-result is not a valid prediction.
+zero-denominator probabilities, tie handling, and offer selection. It also
+lists the five known failure modes (total convergence, post-convergence
+oscillation, Q-near-1 stalemate, clustered-position median rigidity, and
+uniform-risk degeneracy) so analysts know when a numerical result is not a
+valid prediction. The engine detects the first two automatically
+(`TOTAL_CONVERGENCE`, `POST_CONVERGENCE_OSCILLATION`), and the renderer
+refuses to build a report from a flagged run unless overridden. The other
+three are diagnostics the analyst checks by hand.
 
 ### Agent Skill Packaging
 

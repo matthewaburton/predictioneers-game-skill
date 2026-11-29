@@ -186,6 +186,7 @@ First run Q sensitivity at one neighboring value by default, then run actor-para
 
 - **Q is not a default.** The engine requires an explicit `status_quo_probability`; endpoint values `0.0` and `1.0` are allowed but usually deserve extra justification.
 - **Actor count and bloc structure can flatten the model.** When one bloc has overwhelming weighted power, the strongest coalition can sweep every other actor onto a single position within 2-4 rounds, with polarization falling to ~0.000. The engine surfaces this as `TOTAL_CONVERGENCE` in `result["degeneracy_warnings"]` and via a `UserWarning`. This is mathematical collapse, not strategic equilibrium; the numerical output is not a valid prediction. Inspect `result["degeneracy_warnings"]` before trusting the run; if `TOTAL_CONVERGENCE` fires, **consolidate actors** (see Step 2) to give the model meaningful counter-coalitions.
+- **Apparent convergence can be transient.** If positions settle and a later round moves them again, the engine adds `POST_CONVERGENCE_OSCILLATION` to `result["degeneracy_warnings"]`. As with `TOTAL_CONVERGENCE`, the run is not a valid prediction; consolidate actors or lower Q. These two are the only warnings the engine emits. The other failure modes (Q-near-1 stalemate, clustered-median rigidity, uniform-risk degeneracy) need the manual diagnostics in Step 5; `references/methodology.md` section 7 lists all five and says who detects each.
 - **Clustered medians can look rigid.** If many actors cluster around one waypoint, the median/Condorcet result may not move even when the weighted mean does.
 - **`converged` is not enough.** A run can converge because no actor ever moved. Always read it alongside `ever_moved` and `convergence_round`.
 - **Round 0 is the initial state.** Position histories and median trajectories include the starting positions before strategic interaction.
@@ -235,7 +236,7 @@ Generate a single-file HTML data journalism piece by running `scripts/generate_p
    - **Optional but recommended:** `dynamics_section.key_finding_caveat` and `scenarios_section.scenario_caveats` (keyed by full scenario name) carry inline analyst commentary on what would invalidate each claim. These read as first-class trust signals; the terminal `prediction.caveats` list is the consolidated reference.
    - **Do not skip the caveats.** Always include at minimum: parameter uncertainty, static-capability assumption, missing escalation thresholds, perishability of findings.
 
-3. **Run the generator.** Prerequisites: the renderer needs `pyyaml` and `jinja2`. If running directly from the skill archive in a fresh Python environment, install with `pip install pyyaml jinja2`. The generator exits with code 60 if a dependency is missing.
+3. **Run the generator.** Prerequisites: the renderer needs `pyyaml` and `jinja2`. If running directly from the skill archive in a fresh Python environment, install with `pip install pyyaml jinja2`. The generator exits with code 60 if a dependency is missing, and with code 50 if the model is degenerate: any `degeneracy_warnings`, or a `polarization_index` below 0.05 (`LOW_POLARIZATION`, a renderer-only check). Fix the model rather than passing `--allow-degenerate`.
    ```bash
    python3 scripts/generate_presentation.py model.json content.yaml -o presentation.html
    ```

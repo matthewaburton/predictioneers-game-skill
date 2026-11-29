@@ -127,12 +127,23 @@ Presentations should describe the final median/Condorcet result as the model pre
 
 ## 7. Empirical Failure Modes
 
-| Failure mode | Symptom | Diagnostic | Remediation |
-|---|---|---|---|
-| Q-near-1 stalemate | The run reports convergence but actors barely move. | `ever_moved=False`, very small `max_shift`, and high `run_config.status_quo_probability`. | Revisit the Q rationale, run neighboring Q sensitivity, and justify any endpoint value. |
-| Clustered-position median rigidity | The median/Condorcet outcome stays fixed while the weighted mean drifts. | `median_positions` is flat but `weighted_means` or actor histories move. | Explain that the median is the BdM forecast, inspect clustered actors, and test plausible actor-position scenarios. |
-| Uniform risk degeneracy | Risk propensities remain neutral because all security scores are equal. | `rounds[*].risk_degenerate=True`. | Check whether actor parameters are too uniform, split actors with distinct leverage, or treat the run as a degenerate diagnostic case. |
-| Post-convergence oscillation | Positions appear to settle for several rounds, then a later round re-explodes. Common in Q-near-1 setups where a dominant bloc collapses an early contest and a downstream offer flips later. | `degeneracy_warnings` includes `POST_CONVERGENCE_OSCILLATION`. `convergence_round` is `None` despite some intermediate rounds reporting `converged=True`. | Treat the run as not a valid prediction. Consolidate actors, lower Q, or rerun with explicit Q sensitivity to find a stable regime. |
+This table is the canonical list of known failure modes. The engine detects two of them automatically: it adds `TOTAL_CONVERGENCE` or `POST_CONVERGENCE_OSCILLATION` to `degeneracy_warnings` and emits the same text as a `UserWarning`. The other three are analyst checks. The engine exports the diagnostics they need, but nothing warns about them or blocks on them.
+
+| Failure mode | Symptom | Detected by | Diagnostic | Remediation |
+|---|---|---|---|---|
+| Total convergence | Every actor ends at the same position and polarization falls to ~0. Common when one bloc has overwhelming weighted power and sweeps every contest within a few rounds. | Engine: `TOTAL_CONVERGENCE` warning. | `degeneracy_warnings` includes `TOTAL_CONVERGENCE`; all final positions are equal at one decimal place. | Treat the run as not a valid prediction. Consolidate actors so the model has meaningful counter-coalitions (SKILL.md Step 2). |
+| Post-convergence oscillation | Positions appear to settle for several rounds, then a later round re-explodes. Common in Q-near-1 setups where a dominant bloc collapses an early contest and a downstream offer flips later. | Engine: `POST_CONVERGENCE_OSCILLATION` warning. | `degeneracy_warnings` includes `POST_CONVERGENCE_OSCILLATION`. `convergence_round` is `None` despite some intermediate rounds reporting `converged=True`. | Treat the run as not a valid prediction. Consolidate actors, lower Q, or rerun with explicit Q sensitivity to find a stable regime. |
+| Q-near-1 stalemate | The run reports convergence but actors barely move. | Analyst check. The constructor warns only for the endpoint values `0.0` and `1.0`, not for high interior Q. | `ever_moved=False`, very small `max_shift`, and high `run_config.status_quo_probability`. | Revisit the Q rationale, run neighboring Q sensitivity, and justify any endpoint value. |
+| Clustered-position median rigidity | The median/Condorcet outcome stays fixed while the weighted mean drifts. | Analyst check. | `median_positions` is flat but `weighted_means` or actor histories move. | Explain that the median is the BdM forecast, inspect clustered actors, and test plausible actor-position scenarios. |
+| Uniform risk degeneracy | Risk propensities remain neutral because all security scores are equal. | Analyst check. The engine records the flag but does not warn. | `rounds[*].risk_degenerate=True`. | Check whether actor parameters are too uniform, split actors with distinct leverage, or treat the run as a degenerate diagnostic case. |
+
+**What blocks rendering.** `generate_presentation.py` exits with code 50 (override with `--allow-degenerate`) for any section, baseline or scenario, where:
+
+- `degeneracy_warnings` is non-empty (`TOTAL_CONVERGENCE` or `POST_CONVERGENCE_OSCILLATION`);
+- all final actor positions are equal, which re-derives `TOTAL_CONVERGENCE` for `model.json` files written before the engine emitted warnings; or
+- `polarization_index` is below `0.05` while actors still hold more than one distinct final position (`LOW_POLARIZATION`). This near-collapse check exists only in the renderer.
+
+The three analyst checks never block rendering. Run them by hand using the Step 5 diagnostics in SKILL.md.
 
 ## 8. Limitations
 
