@@ -54,7 +54,7 @@ framework:
     must not be cited.
 
 actors_section:
-  intro: "Ten actors arranged from incumbent retention (left) to challenger ascendancy (right). Dot size reflects effective influence — capability multiplied by normalized salience — so a small dot at the center can shape the median outcome more than a large dot at an extreme that nobody allies with. Hover or tap any row for the analyst's rationale on its position, capability, and stakes."
+  intro: "Ten actors arranged from incumbent retention (left) to challenger ascendancy (right). Dot size reflects effective influence — capability multiplied by normalized salience — so a small dot at the center can shape the median outcome more than a large dot at an extreme that nobody allies with. Hover or tap any row, or open the table below, for the analyst's rationale on its position, capability, and stakes."
 
 dynamics_section:
   intro: |

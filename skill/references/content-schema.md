@@ -130,7 +130,7 @@ actors_section:
 **Notes:**
 - The actor rows themselves are populated from the model JSON.
 - Actor colors must be 6-digit hex strings (`#rrggbb`). `add_actor()` rejects other forms, and the renderer exits with code 20 if a hand-edited `model.json` carries one, because the template appends an alpha suffix to build each dot's glow.
-- Mention that dot size reflects effective influence and that hover/tap reveals detail.
+- Mention that dot size reflects effective influence and that hover/tap reveals detail; the page adds a table of every actor's estimates and rationale below the rows, so readers who can't hover still see them.
 - Do not duplicate Q, convergence, or polarization numbers here; those are read from the model JSON.
 
 ---

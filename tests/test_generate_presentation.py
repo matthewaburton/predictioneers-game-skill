@@ -1452,3 +1452,103 @@ def test_built_skill_manifest() -> None:
     assert "scripts/bdm_engine.py" in names
     assert "scripts/generate_presentation.py" in names
     assert "templates/presentation.html.j2" in names
+
+
+# --- Accessibility ----------------------------------------------------------
+
+TEMPLATE_PATH = default_template_dir() / "presentation.html.j2"
+
+
+def _tokens(block: str) -> dict[str, str]:
+    return dict(re.findall(r"(--[\w-]+):\s*(#[0-9a-fA-F]{6})\s*;", block))
+
+
+def _contrast(foreground: str, background: str) -> float:
+    def luminance(hex_color: str) -> float:
+        channels = [int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        linear = [
+            c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+            for c in channels
+        ]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    lighter, darker = sorted(
+        (luminance(foreground), luminance(background)), reverse=True
+    )
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+TEXT_TOKENS = ("--text-primary", "--text-secondary", "--text-muted", "--accent-gold")
+
+
+def test_every_text_token_meets_wcag_aa_on_every_background() -> None:
+    template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    root = re.search(r":root \{(.*?)\}", template, re.S)
+    assert root is not None
+    tokens = _tokens(root.group(1))
+    backgrounds = [value for name, value in tokens.items() if name.startswith("--bg-")]
+    assert len(backgrounds) == 4
+    for name in TEXT_TOKENS:
+        for background in backgrounds:
+            ratio = _contrast(tokens[name], background)
+            assert ratio >= 4.5, f"{name} on {background}: {ratio:.2f}:1"
+
+
+def test_print_tokens_meet_wcag_aa_on_white() -> None:
+    template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    print_block = template[template.index("@media print") :]
+    root = re.search(r":root \{(.*?)\}", print_block, re.S)
+    assert root is not None
+    tokens = _tokens(root.group(1))
+    for name in TEXT_TOKENS:
+        assert _contrast(tokens[name], "#ffffff") >= 4.5, name
+
+
+def test_render_has_an_escaped_actor_table_sorted_by_position(tmp_path: Path) -> None:
+    actors = (("<Alpha>", 80, 60, 80), ("Beta", 20, 50, 70), ("Gamma", 50, 55, 60))
+    model_path = _minimal_model_json(tmp_path, actors=actors)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    model["actors"][1]["rationale"] = "Holds <b>firm</b> & won't move"
+    model_path.write_text(json.dumps(model), encoding="utf-8")
+
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
+
+    table = html[html.index('<table class="actor-table">') :]
+    table = table[: table.index("</table>")]
+    names = re.findall(r'<th scope="row" id="actor-row-\d+">(.*?)</th>', table)
+    assert names == ["Beta", "Gamma", "&lt;Alpha&gt;"]
+    assert "Holds &lt;b&gt;firm&lt;/b&gt; &amp; won&#39;t move" in table
+    assert "<b>firm</b>" not in table
+    shares = [float(s) for s in re.findall(r'<td class="num">([\d.]+)%</td>', table)]
+    assert sum(shares) == pytest.approx(100.0, abs=0.2)
+    # The dot rows repeat the table, so screen readers skip them.
+    assert '<div class="actor-rows" id="actorRows" aria-hidden="true">' in html
+
+
+def test_render_has_a_data_table_for_the_q_chart(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path, include_q_sensitivity=True)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
+
+    assert 'aria-describedby="qChartTable"' in html
+    table = html[html.index('<div class="sr-only">\n      <table id="qChartTable">') :]
+    table = table[: table.index("</table>")]
+    qs = re.findall(r'<th scope="row">([\d.]+)', table)
+    assert len(qs) == len(model["q_sensitivity"]) + 1
+    assert qs == sorted(qs)
+    baseline = f"{model['run_config']['status_quo_probability']:.2f} (baseline)"
+    assert baseline in table
+
+
+def test_render_has_landmarks_and_state_for_assistive_tech(tmp_path: Path) -> None:
+    html = render(_minimal_model_json(tmp_path), FIXTURES / "minimal_content.yaml")
+
+    assert html.count("<main") == 1
+    assert html.index("<main") < html.index('<section class="hero">')
+    assert html.index("</main>") < html.index("<!-- TOOLTIP -->")
+    assert 'id="dynamicsStatus" aria-live="polite"' in html
+    assert 'id="scenarioStatus" aria-live="polite"' in html
+    assert "setAttribute('aria-pressed'" in html
+    assert "e.key !== 'Escape'" in html
+    assert "@media (prefers-reduced-motion: reduce)" in html

@@ -96,7 +96,7 @@ Rendering separates model-owned output (`model.json`, from
 `BDMModel.export_model`) from analyst prose (`content.yaml`, validated
 against `references/content-schema.md`). The Jinja2 template renders
 both into a single HTML file with an interactive round stepper, scenario
-tabs, actor tooltips, a print stylesheet, and a provenance footer
+tabs, actor tooltips backed by an actor table, a print stylesheet, and a provenance footer
 carrying skill version, run timestamp, Q value, citation block, and an
 inline `model.json` download. All data, styles, and scripts are embedded
 in that file; the one external request is for Google Fonts. The font
