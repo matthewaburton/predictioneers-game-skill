@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "predictioneers-game"
-version = "0.7.0"
+version = "0.7.1"
 description = "BDM expected utility model and interactive presentation generator for strategic analysis"
 readme = "README.md"
 requires-python = ">=3.12"
