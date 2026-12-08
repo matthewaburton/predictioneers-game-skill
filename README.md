@@ -95,8 +95,9 @@ both into a single HTML file with an interactive round stepper, scenario
 tabs, actor tooltips, a print stylesheet, and a provenance footer
 carrying skill version, run timestamp, Q value, citation block, and an
 inline `model.json` download. All data, styles, and scripts are embedded
-in that file; the one external request is for Google Fonts, and the page
-falls back to system fonts when it can't reach them.
+in that file; the one external request is for Google Fonts. The font
+stylesheet doesn't block rendering, so the page appears straight away with
+system fonts if Google's servers are unreachable or slow.
 
 **Skill name:** `predictioneers-game`  
 **Python package:** `predictioneers-game` (`predictioneers_game`)  

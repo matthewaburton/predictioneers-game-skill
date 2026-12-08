@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from predictioneers_game.generate_presentation import (
     EXIT_OK,
     EXIT_OUTPUT_ERROR,
     _resolve_skill_version,
+    _script_json,
     check_degeneracy,
     default_template_dir,
     main,
@@ -88,6 +90,18 @@ def test_validate_model_rejects_non_default_issue_bounds(tmp_path: Path) -> None
     model["run_config"]["issue_max"] = 10.0
 
     with pytest.raises(ValueError, match=r"issue_min=0\.0 and issue_max=100\.0"):
+        validate_model(model)
+
+
+@pytest.mark.parametrize(
+    "color", ["red", "#abc", "#4a7fb5aa", "#4a7fb5;background:url(x)", None]
+)
+def test_validate_model_rejects_non_hex_actor_color(
+    tmp_path: Path, color: object
+) -> None:
+    model = json.loads(_minimal_model_json(tmp_path).read_text(encoding="utf-8"))
+    model["actors"][0]["color"] = color
+    with pytest.raises(ValueError, match="6-digit hex"):
         validate_model(model)
 
 
@@ -205,6 +219,64 @@ def test_render_smoke(tmp_path: Path) -> None:
     assert "Status Quo Probability" in html
     assert "Polarization Index" in html
     assert "Act I" in html or "The Situation" in html
+
+
+def test_script_json_escapes_markup_and_preserves_key_order() -> None:
+    value = {"zeta": "</script><b>&amp;", "alpha": [1, 2]}
+    encoded = _script_json(value)
+    assert not any(char in encoded for char in "<>&")
+    assert json.loads(encoded) == value
+    # Unlike Jinja's |tojson, key order survives (scenario tab order).
+    assert list(json.loads(encoded)) == ["zeta", "alpha"]
+
+
+def test_render_cannot_be_broken_out_of_by_actor_names(tmp_path: Path) -> None:
+    hostile = '</script><img src=x onerror="alert(1)">'
+    model = BDMModel(status_quo_probability=0.6, q_rationale="Hostile-name fixture")
+    model.add_actor(hostile, position=80, capability=60, salience=80)
+    model.add_actor("A & B <Corp>", position=20, capability=50, salience=70)
+    model.add_actor("Gamma", position=50, capability=55, salience=60)
+    model_path = tmp_path / "model.json"
+    model_path.write_text(
+        model.export_model({"baseline": model.run(num_rounds=1)}), encoding="utf-8"
+    )
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
+    assert hostile not in html
+    assert "<img src=x" not in html
+    assert "A & B <Corp>" not in html
+    assert "A \\u0026 B \\u003cCorp\\u003e" in html
+
+
+def test_render_font_stylesheet_does_not_block_rendering(tmp_path: Path) -> None:
+    html = render(_minimal_model_json(tmp_path), FIXTURES / "minimal_content.yaml")
+    head = html.split("</head>", 1)[0]
+    outside_noscript = re.sub(r"<noscript>.*?</noscript>", "", head, flags=re.S)
+    stylesheets = re.findall(r'<link[^>]*rel="stylesheet"[^>]*>', outside_noscript)
+    assert stylesheets
+    for link in stylesheets:
+        assert 'media="print"' in link
+        assert "onload=" in link
+    assert re.search(r'<noscript><link rel="stylesheet" href="https://fonts', head)
+
+
+def test_render_fade_in_hides_text_only_when_js_runs(tmp_path: Path) -> None:
+    html = render(_minimal_model_json(tmp_path), FIXTURES / "minimal_content.yaml")
+    head = html.split("</head>", 1)[0]
+    assert "document.documentElement.classList.add('js')" in head
+    assert "classList.remove('js')" in head
+    assert ".js .fade-in { opacity: 0;" in html
+    assert not re.search(r"(?<!\.js )\.fade-in \{ opacity: 0", html)
+
+
+def test_template_builds_actor_rows_without_markup_interpolation() -> None:
+    template = (default_template_dir() / "presentation.html.j2").read_text(
+        encoding="utf-8"
+    )
+    assert "pinnedActorName" not in template
+    assert "function toggleActorPin(actor, row)" in template
+    assert "${actor.name}" not in template
+    assert "${actor.color}" not in template
+    assert "|| actor.pos" not in template
 
 
 def test_render_includes_generator_meta(tmp_path: Path) -> None:

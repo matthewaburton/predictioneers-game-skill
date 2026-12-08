@@ -44,6 +44,7 @@ import argparse
 import base64
 import importlib.util
 import json
+import re
 import sys
 from datetime import datetime
 from importlib.resources import files as resource_files
@@ -64,6 +65,9 @@ except ImportError as exc:
     raise SystemExit(60) from exc
 
 DEFAULT_TEMPLATE_NAME = "presentation.html.j2"
+# Mirrors bdm_engine.HEX_COLOR_PATTERN; the renderer must not import the
+# engine, so the pattern is repeated here.
+HEX_COLOR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
 
 EXIT_OK = 0
 EXIT_MISSING_MODEL = 10
@@ -199,6 +203,13 @@ def validate_model(model: dict[str, Any]) -> None:
         )
     if not model["actors"]:
         raise ValueError("Model JSON contains no actors.")
+    for actor in model["actors"]:
+        color = actor.get("color")
+        if not isinstance(color, str) or not HEX_COLOR_PATTERN.fullmatch(color):
+            raise ValueError(
+                f"Actor {actor.get('name')!r} color must be a 6-digit hex "
+                f"string such as '#4a7fb5', got {color!r}."
+            )
     if not model["weighted_means"]:
         raise ValueError("Model JSON contains no weighted_means.")
     if not model["median_positions"]:
@@ -355,6 +366,23 @@ def build_scenarios_for_template(
             "polarization_index": sdata["polarization_index"],
         }
     return scenarios
+
+
+def _script_json(value: Any) -> str:
+    """Serialize ``value`` for embedding inside an inline ``<script>``.
+
+    ``json.dumps`` leaves ``<``, ``>`` and ``&`` as they are, so a string
+    containing ``"</script"`` would end the script element early. The
+    ``\\u`` escapes are invisible to JavaScript, so HTML in round
+    narratives still renders. Key order is preserved; Jinja's ``|tojson``
+    sorts keys, which would reorder the scenario tabs.
+    """
+    return (
+        json.dumps(value)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
 
 
 def build_actors_for_template(model: dict[str, Any]) -> list[dict[str, Any]]:
@@ -533,19 +561,19 @@ def render(
         "q_sensitivity": model.get("q_sensitivity", []),
         "initial_mean": model["weighted_means"][0],
         "initial_median": model["median_positions"][0],
-        "actors_json": json.dumps(build_actors_for_template(model)),
-        "position_history_json": json.dumps(model["position_history"]),
-        "median_positions_json": json.dumps(model["median_positions"]),
-        "weighted_means_json": json.dumps(model["weighted_means"]),
-        "scenarios_json": json.dumps(build_scenarios_for_template(model, content)),
-        "q_sensitivity_json": json.dumps(model.get("q_sensitivity", [])),
-        "q_sensitivity_baseline_json": json.dumps(
+        "actors_json": _script_json(build_actors_for_template(model)),
+        "position_history_json": _script_json(model["position_history"]),
+        "median_positions_json": _script_json(model["median_positions"]),
+        "weighted_means_json": _script_json(model["weighted_means"]),
+        "scenarios_json": _script_json(build_scenarios_for_template(model, content)),
+        "q_sensitivity_json": _script_json(model.get("q_sensitivity", [])),
+        "q_sensitivity_baseline_json": _script_json(
             {
                 "q": q_value,
                 "median": model["median_positions"][-1],
             }
         ),
-        "round_narratives_json": json.dumps(round_narratives),
+        "round_narratives_json": _script_json(round_narratives),
         "provenance": {
             "skill_version": skill_version,
             "methodology_label": METHODOLOGY_LABEL,

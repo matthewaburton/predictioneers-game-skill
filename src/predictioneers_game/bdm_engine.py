@@ -75,6 +75,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import warnings
 from copy import deepcopy
 from dataclasses import dataclass
@@ -219,6 +220,10 @@ class _MissingStatusQuoProbability:
 
 _MISSING_Q = _MissingStatusQuoProbability()
 
+# The report template appends a two-digit alpha suffix to actor colors
+# (e.g. '#4a7fb5' -> '#4a7fb555'), so only the #rrggbb form is valid.
+HEX_COLOR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
+
 
 class BDMModel:
     """Bueno de Mesquita expected utility model, Scholz reconstruction."""
@@ -300,9 +305,18 @@ class BDMModel:
         color: str = "#888888",
         rationale: str = "",
     ) -> None:
-        """Add an actor to the model after validating the 0-100 inputs."""
+        """Add an actor to the model after validating its inputs.
+
+        Position must lie within the issue bounds, capability and salience
+        within 0-100, and color must be a 6-digit hex string (#rrggbb).
+        """
         if not name.strip():
             raise ValueError("Actor name must not be empty.")
+        if not isinstance(color, str) or not HEX_COLOR_PATTERN.fullmatch(color):
+            raise ValueError(
+                f"Color for {name!r} must be a 6-digit hex string such as "
+                f"'#4a7fb5', got {color!r}."
+            )
         pos = float(position)
         cap = float(capability)
         sal = float(salience)
