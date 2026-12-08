@@ -96,10 +96,10 @@ check: fmt\:check lint typecheck test build sample ## Run all quality checks, bu
 # Release
 #------------------------------------------------------------------------------
 
-release\:check: ## Check a release is ready: clean tree, a dated CHANGELOG.md section for the version, nothing under Unreleased (TAG=vX.Y.Z also checks the tag)
+release\:check: ## Check a release is ready: clean tree, a dated CHANGELOG.md section for the version, nothing under Unreleased, marketplace at most one release behind (TAG=vX.Y.Z also checks the tag)
 	$(UV) run python scripts/release_check.py $(if $(TAG),--tag $(TAG)) $(if $(NOTES),--notes-to $(NOTES))
 
-marketplace: ## After a release publishes, point .claude-plugin/marketplace.json at it (TAG=vX.Y.Z; downloads and checks the archive)
+marketplace: ## Point .claude-plugin/marketplace.json at a published release by hand; the release workflow opens a pull request for this (TAG=vX.Y.Z)
 	$(if $(TAG),,$(error TAG=vX.Y.Z is required))
 	$(UV) run python scripts/update_marketplace.py $(TAG) $(if $(SHA256),--sha256 $(SHA256))
 
