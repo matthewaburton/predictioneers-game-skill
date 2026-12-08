@@ -4,9 +4,13 @@ Every release of the predictioneers-game skill, newest first. The version policy
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-08
+
+Claude Code can now install the skill as a plugin, and Act IV's actor rows work by keyboard and screen reader. The same inputs give the same forecasts as 0.7.0, and the page changes only in Act IV's keyboard and screen-reader support.
+
 ### Added
 
-- **Install in Claude Code as a plugin.** This repository is now a plugin marketplace: `/plugin marketplace add matthewaburton/predictioneers-game-skill`, then `/plugin install predictioneers-game@predictioneers-game-skill`. The plugin is the published release archive, checked against the SHA-256 the marketplace records, so it is the same skill as the download. It installs 0.7.0 as soon as the marketplace file reaches main.
+- **Install in Claude Code as a plugin.** This repository is now a plugin marketplace: `/plugin marketplace add matthewaburton/predictioneers-game-skill`, then `/plugin install predictioneers-game@predictioneers-game-skill`. The plugin is the published release archive, checked against the SHA-256 the marketplace records, so it is the same skill as the download. A release reaches plugin users when the marketplace points at it: after each release, the release workflow opens the pull request that does this.
 
 ### Fixed
 
