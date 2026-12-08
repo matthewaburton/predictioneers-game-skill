@@ -11,7 +11,7 @@ SKILL_ARCHIVE := dist/predictioneers-game.skill
         sample \
         test \
         fmt fmt\:check lint typecheck check \
-        release\:check \
+        release\:check marketplace \
         clean \
         versions
 
@@ -98,6 +98,10 @@ check: fmt\:check lint typecheck test build sample ## Run all quality checks, bu
 
 release\:check: ## Check a release is ready: clean tree, a dated CHANGELOG.md section for the version, nothing under Unreleased (TAG=vX.Y.Z also checks the tag)
 	$(UV) run python scripts/release_check.py $(if $(TAG),--tag $(TAG)) $(if $(NOTES),--notes-to $(NOTES))
+
+marketplace: ## After a release publishes, point .claude-plugin/marketplace.json at it (TAG=vX.Y.Z; downloads and checks the archive)
+	$(if $(TAG),,$(error TAG=vX.Y.Z is required))
+	$(UV) run python scripts/update_marketplace.py $(TAG) $(if $(SHA256),--sha256 $(SHA256))
 
 #------------------------------------------------------------------------------
 # Clean

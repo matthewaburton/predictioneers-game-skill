@@ -4,6 +4,10 @@ Every release of the predictioneers-game skill, newest first. The version policy
 
 ## [Unreleased]
 
+### Added
+
+- **Install in Claude Code as a plugin.** This repository is now a plugin marketplace: `/plugin marketplace add matthewaburton/predictioneers-game-skill`, then `/plugin install predictioneers-game@predictioneers-game-skill`. The plugin is the published release archive, checked against the SHA-256 the marketplace records, so it is the same skill as the download. It installs 0.7.0 as soon as the marketplace file reaches main.
+
 ## [0.7.0] - 2026-12-08
 
 A correctness and usability overhaul: forecasts no longer depend on floating-point noise or actor order, every run says how far its median can be trusted, and the report works by keyboard, screen reader, phone and print. A `model.json` from 0.6.x must be re-exported, some content files that rendered now fail validation, and some forecasts change.

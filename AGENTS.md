@@ -17,6 +17,7 @@ This project uses `uv` and a Makefile. `make help` lists targets.
 - `make sample` — produce `dist/sample/{model.json, presentation.html}` from the committed factional-crisis fixture (`scripts/build_sample.py`)
 - `make versions` — print versions of `uv`, `python`, `ruff`, `basedpyright`, `ty`, and `pytest`
 - `make release:check` — check a commit is ready to release: a clean tree, a dated `CHANGELOG.md` section for the `pyproject.toml` version, and nothing under Unreleased; `TAG=vX.Y.Z` also checks the tag (see Releases)
+- `make marketplace TAG=vX.Y.Z` — after a release publishes, point `.claude-plugin/marketplace.json` at it: downloads the archive, checks it against its `.sha256` and its `VERSION`, and rewrites the plugin entry (`SHA256=...` skips the download; see Releases)
 - `make clean` — remove `dist/` (the built `.skill` archive and the generated sample, if any)
 
 `uv sync` also installs two console scripts (declared in `pyproject.toml`): `predictioneers-run`, the same entry point as the archive's `scripts/run_model.py`, and `predictioneers-render`, the same as `scripts/generate_presentation.py`:
@@ -57,6 +58,8 @@ Adding a runtime file requires updating both the copy logic in `build_staging()`
 `run_model.py` (source `src/predictioneers_game/run_model.py`) is the agent's entry point to the engine: it validates a spec file (JSON with the standard library, YAML only if pyyaml is installed), builds the `BDMModel`, always runs `run_q_sensitivity()` before `run_all_scenarios()`, writes `export_model()` output, and prints a JSON diagnostics summary (per-run diagnostics, influence shares, the Q sweep, an orientation re-run on the mirrored axis, the SKILL.md Step 7 range inputs with their envelope, and `--pair` alliance probabilities). It imports the engine relatively when imported as part of the package and as the sibling `bdm_engine.py` when run as a script, so the archive copy needs nothing beyond the standard library. Don't break either side of that import.
 
 `scripts/build_sample.py` is the second build script: it runs `run_model.py` on `examples/sample/spec.json` (saving the summary as `dist/sample/summary.json`) and then the renderer, both as subprocesses, which is exactly the workflow `SKILL.md` prescribes and what `make sample` runs. Its `build_model()` builds the same model in-process for `tests/test_golden.py`.
+
+`.claude-plugin/marketplace.json` makes the repository a Claude Code plugin marketplace. Its one plugin entry has an `archive` source, the published release archive's URL and SHA-256; the flat archive, with `SKILL.md` at its root, loads as a single skill, so the plugin is byte for byte the download. `scripts/update_marketplace.py` (`make marketplace`) points the entry at a new release, and `tests/test_marketplace.py` checks it; `claude plugin validate .` also validates the file when the Claude Code CLI is installed.
 
 `generate_presentation.py:default_template_dir()` auto-detects whether it's running from the source tree (`predictioneers_game/templates/` via `importlib.resources`) or the archive (`../templates/` relative to the script). Don't break this dual-mode resolution.
 
@@ -125,5 +128,6 @@ To cut a release:
 3. Run `make check` and commit.
 4. Run `make release:check`, which wants a clean tree, a dated section for the version and nothing left under Unreleased.
 5. Tag `vx.y.z` on main. Pushing the tag is the user's step.
+6. Once the release has published, run `make marketplace TAG=vx.y.z` on main and commit the change to `.claude-plugin/marketplace.json` by itself; pushing it is the user's step. Plugin users get the release when that commit reaches main. The release commit can't point the marketplace at its own archive, because the archive records the commit it was built from.
 
 The release workflow then runs `make release:check TAG=vx.y.z` and `make check`, and publishes the archive, its `.sha256`, a build-provenance attestation and the version's `CHANGELOG.md` section as the release notes. If it fails, nothing is published: fix the problem on main, then move the tag, which the user does.
