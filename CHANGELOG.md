@@ -6,6 +6,7 @@ Every release of the predictioneers-game skill, newest first. The version policy
 
 ### Fixed
 
+- **The README's claude.ai steps follow the current upload flow:** **Plugins**, then **Add** and **Upload plugin**, which takes the release's `.skill` file as it is. The older **Customize → Skills** route is kept for accounts that still show it, and updating to a new release is explained (delete the old copy, then upload).
 - **The README explains the Git LFS notice from adding the plugin marketplace.** Claude Code reports that some files "were checked out as Git LFS pointer files" when it adds or updates the marketplace. They are the README's screenshots, which the plugin doesn't use, so the notice is harmless; adding the marketplace with `--sparse .claude-plugin` avoids it.
 
 ## [0.7.1] - 2026-12-08
