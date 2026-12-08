@@ -174,6 +174,35 @@ def test_actor_row_pins_the_tooltip(session: Session, rows: str) -> None:
     assert not session.pinned()
 
 
+def test_act_iv_rows_work_by_keyboard(session: Session) -> None:
+    page = session.page
+    page.locator(".round-btn:not(.play-btn)").last.click()
+    rows = page.locator("#dynamicsRows .actor-row")
+    for index in range(rows.count()):
+        row = rows.nth(index)
+        assert row.get_attribute("role") == "button"
+        assert row.get_attribute("tabindex") == "0"
+        name = row.locator(".actor-name").inner_text()
+        value = row.locator(".actor-influence").inner_text()
+        # The label reads out the selected round's position.
+        assert row.get_attribute("aria-label") == (
+            f"{name}, position {value}. Show the analyst's reasoning"
+        )
+    rows.first.focus()
+    page.keyboard.press("Enter")
+    assert session.pinned()
+    page.keyboard.press("Escape")
+    assert not session.pinned()
+    page.keyboard.press(" ")
+    assert session.pinned()
+    page.keyboard.press(" ")
+    assert not session.pinned()
+    # Act III's rows stay out of the tab order: their container is hidden from
+    # screen readers, and the actor table holds the same facts.
+    assert page.locator("#actorRows").get_attribute("aria-hidden") == "true"
+    assert page.locator("#actorRows [tabindex]").count() == 0
+
+
 def test_q_chart_dot_pins_and_unpins(session: Session) -> None:
     page = session.page
     dot = page.locator(".q-chart-dot, .q-chart-dot-baseline").first
