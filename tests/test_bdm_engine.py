@@ -432,7 +432,7 @@ def test_tie_caution_quotes_the_span_when_the_strict_run_does_not_settle() -> No
         "sensitive": True,
     }
 
-    (caution,) = model._cautions(50.0, _stability(50.0, 50.0), pivot, check)
+    (caution,) = model._cautions(50.0, 50.0, _stability(50.0, 50.0), pivot, check)
 
     assert "it is 52 (medians by round: 50, 70, 52)" in caution
     assert "doesn't settle: 2 more rounds move it between 52 and 70" in caution
@@ -833,9 +833,34 @@ def test_knife_edge_median_is_a_caution_not_degeneracy() -> None:
         results = model.run(num_rounds=0)
     (caution,) = [c for c in results["cautions"] if c.startswith("KNIFE_EDGE")]
     assert "Low capability to 54" in caution
+    assert "moves it at the final positions" in caution
     assert "Run a scenario at that value" in caution
     assert " gives " not in caution  # flips are static; no settled outcome
     assert results["degeneracy_warnings"] == []
+
+
+def test_knife_edge_caution_says_when_only_the_starting_median_moves() -> None:
+    # The final positions have slack, so no flip moves the final median;
+    # the caution must not claim the forecast is the one on the edge.
+    model = _two_actor_model()
+    start = {
+        "Low": _actor(0.0, cap=49.0, sal=100.0),
+        "Mid": _actor(50.0, cap=2.0, sal=100.0),
+        "High": _actor(100.0, cap=49.0, sal=100.0),
+    }
+    end = {name: {**actor, "pos": 50.0} for name, actor in start.items()}
+    pivot = model._median_pivot(start, cast(Any, end))
+    assert pivot["flips"]
+    assert all(flip["end_median"] == 50.0 for flip in pivot["flips"])
+    stable = cast(Any, {"stable": True})
+    (caution,) = model._cautions(
+        50.0, 50.0, stable, pivot, cast(Any, {"sensitive": False})
+    )
+    assert caution.startswith("KNIFE_EDGE_MEDIAN: no 5-point change")
+    assert "final median 50" in caution
+    assert "move the starting median 50" in caution
+    assert "Low capability to 54 (to 0)" in caution
+    assert "Run a scenario at that value" in caution
 
 
 def test_export_carries_stability_pivot_and_cautions_per_scenario() -> None:

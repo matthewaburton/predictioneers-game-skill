@@ -208,7 +208,7 @@ prediction:
   bottom_line: |
     The single most important takeaway. Rendered in a gold-bordered callout.
     Can include <em>inline HTML</em>.
-  caveats:                                        # 4-7 caveats
+  caveats:                                        # 4-7 caveats (a guide, not a limit)
     - "First caveat."
     - "Second caveat."
 ```

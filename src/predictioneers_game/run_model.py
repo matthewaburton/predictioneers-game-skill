@@ -15,8 +15,9 @@ example.
 
 Usage (skill archive; run from the working directory, not the skill's):
     python3 <skill-dir>/scripts/run_model.py spec.json -o model.json
-    python3 <skill-dir>/scripts/run_model.py spec.json --pair "A" "B"
-        (adds round-1 alliance probabilities for the A-B contest; repeatable)
+    python3 <skill-dir>/scripts/run_model.py spec.json -o model.json --pair "A" "B"
+        (adds round-1 alliance probabilities for the A-B contest; repeatable.
+        It re-runs everything, so give it the same -o: the results match)
 
 Usage (installed package):
     predictioneers-run spec.json -o model.json
@@ -25,7 +26,9 @@ Spec keys (keys starting with an underscore are ignored):
     status_quo_probability  required, 0-1
     q_rationale             required, non-empty text
     num_rounds              optional, default 8
-    q_sensitivity_deltas    optional, default [-0.2, 0.2]
+    q_sensitivity_deltas    optional, default [-0.2, 0.2]: offsets added to
+                            Q, each result clamped to [0, 1]; one equal to
+                            Q is skipped
     actors                  required list of {name, position, capability,
                             salience, rationale, color (optional #rrggbb)}
     scenarios               optional list of {name, description (optional),
@@ -323,7 +326,10 @@ def _run_summary(result: RunResults) -> dict[str, Any]:
     return {
         "prediction": result["final_median_position"],
         "median_positions": result["median_positions"],
-        "weighted_mean": result["final_weighted_mean"],
+        # Round 0 is the naive baseline: the power-weighted mean of the
+        # starting positions, before any bargaining.
+        "naive_weighted_mean": result["initial_weighted_mean"],
+        "final_weighted_mean": result["final_weighted_mean"],
         "ever_moved": result["ever_moved"],
         "converged": result["converged"],
         "convergence_round": result["convergence_round"],
@@ -373,6 +379,58 @@ def _orientation_check(model: BDMModel, num_rounds: int) -> dict[str, float]:
         )
     mirrored = mirror.run(num_rounds=num_rounds)
     return {"mirrored_prediction": round(span - mirrored["final_median_position"], 3)}
+
+
+def _range_inputs(
+    results: dict[str, RunResults],
+    sweep: list[Any],
+    mirrored_prediction: float,
+) -> dict[str, Any]:
+    """The model outputs SKILL.md Step 7 builds the range from, and their span.
+
+    A Q neighbor with a degeneracy warning or an unsettled median, and a
+    scenario with a degeneracy warning, don't test robustness: they are
+    listed under ``left_out`` and not counted. The analyst adds what the
+    runner can't know, such as an unmoved actor's elicited position range.
+    """
+    baseline = results[BASELINE_KEY]
+    stability = baseline["median_stability"]
+    tie = baseline["tie_rule_check"]
+    left_out: list[str] = []
+    q_rows: dict[str, float] = {}
+    for row in sweep:
+        if row["degeneracy_warnings"] or not row["median_stability"]["stable"]:
+            left_out.append(f"Q={row['q']:g}")
+        else:
+            q_rows[f"{row['q']:g}"] = row["final_median_position"]
+    scenarios: dict[str, float] = {}
+    for key, result in results.items():
+        if key == BASELINE_KEY:
+            continue
+        if result["degeneracy_warnings"]:
+            left_out.append(key)
+        else:
+            scenarios[key] = result["final_median_position"]
+    values = [
+        baseline["final_median_position"],
+        stability["min"],
+        stability["max"],
+        mirrored_prediction,
+        *q_rows.values(),
+        *scenarios.values(),
+    ]
+    if tie["applies"]:
+        values += [tie["strict_min"], tie["strict_max"]]
+    return {
+        "baseline": baseline["final_median_position"],
+        "median_stability": [stability["min"], stability["max"]],
+        "tie_rule": [tie["strict_min"], tie["strict_max"]] if tie["applies"] else None,
+        "orientation": mirrored_prediction,
+        "q_sensitivity": q_rows,
+        "scenarios": scenarios,
+        "left_out": left_out,
+        "envelope": [round(min(values), 3), round(max(values), 3)],
+    }
 
 
 def _alliance_pairs(
@@ -445,6 +503,9 @@ def run_spec(
             for row in sweep
         ],
         "orientation_check": orientation,
+        "range_inputs": _range_inputs(
+            results, sweep, orientation["mirrored_prediction"]
+        ),
     }
     if pairs:
         summary["alliance_round1"] = _alliance_pairs(model, pairs)

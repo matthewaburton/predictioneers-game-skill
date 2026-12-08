@@ -257,6 +257,7 @@ A headless browser check an agent can run (Playwright with Chromium):
 
 - **Emulate reduced motion** (`reduced_motion="reduce"` on the page or context). The hero and the `.fade-in` blocks animate in, so a screenshot taken straight after load can show them blank; with reduced motion they are visible at once.
 - **Block font requests when offline** (`page.route("**/fonts.g*/**", lambda route: route.abort())`). The page falls back to system fonts.
-- **Count what the scripts build:** one `.round-btn` per round plus round 0, and the Play button; one `.scenario-tab` per scenario in `model.json`; one row per actor in `#actorRows` and in `#dynamicsRows`. Zero of any of them means the page's script failed.
+- **Count what the scripts build:** one `.round-btn` per round plus round 0, and the Play button, which is a `.round-btn.play-btn` too (`.round-btn:not(.play-btn)` selects the rounds alone); one `.scenario-tab` per scenario in `model.json`; one row per actor in `#actorRows` and in `#dynamicsRows`. Zero of any of them means the page's script failed.
 - **Listen for errors** (`page.on("pageerror", ...)` and console errors) while clicking a round button and a scenario tab. A blocked font request logs `Failed to load resource`; ignore that one.
 - **Check print** (`page.emulate_media(media="print")`): the hero title and every section are visible.
+- **Find the provenance and the download:** the citation footer is `section#provenance`, and the download is `a.download-link[download]`, whose `href` is a base64 `data:` URL that decodes to the `model.json` the page was built from.

@@ -751,11 +751,17 @@ def test_collect_cautions_reports_q_sweep_rows_without_blocking() -> None:
             {
                 "q": 0.3,
                 "degeneracy_warnings": ["POST_CONVERGENCE_OSCILLATION: again."],
-                "cautions": ["UNSTABLE_MEDIAN: moves."],
+                "cautions": ["UNSTABLE_MEDIAN: moves.", "TIE_RULE_SENSITIVE: 5."],
             },
-            {"q": 0.7, "degeneracy_warnings": [], "cautions": []},
+            {
+                "q": 0.7,
+                "degeneracy_warnings": [],
+                "cautions": ["KNIFE_EDGE_MEDIAN: tips.", "TIE_RULE_SENSITIVE: 4."],
+            },
         ],
     }
+    # Only what the page flags for a neighbor is printed: its knife-edge
+    # and tie-rule cautions are the baseline's to report.
     assert collect_cautions(data) == [
         "[Q=0.30] POST_CONVERGENCE_OSCILLATION: again.",
         "[Q=0.30] UNSTABLE_MEDIAN: moves.",
@@ -1051,6 +1057,43 @@ def _tie_check(
     }
 
 
+def test_knife_edge_note_says_when_only_the_starting_median_moves() -> None:
+    run = {
+        "cautions": [],
+        "polarization_index": 0.4,
+        "tie_rule_check": _tie_check(sensitive=False),
+        "median_stability": {
+            "extra_rounds": 8,
+            "min": 100.0,
+            "max": 100.0,
+            "range": 0.0,
+            "stable": True,
+        },
+        "median_pivot": {
+            "position": 100.0,
+            "actors": ["Mayor"],
+            "slack_share": 0.0385,
+            "step": 5.0,
+            "flips": [
+                _flip("Mayor", "capability", 70.0, 75.0, 100.0),
+                _flip("Union", "salience", 85.0, 75.0, 100.0),
+            ],
+        },
+    }
+
+    (note,) = reader_cautions(run)
+
+    assert note["label"] == "Knife-edge median"
+    assert "No 5-point change" in note["text"]
+    assert "median of the final positions, 100.0" in note["text"]
+    assert "tips it" not in note["text"]
+    assert (
+        "(Mayor's capability at 70 (to 75); Union's salience at 85 (to 75))"
+        in (note["text"])
+    )
+    assert "takes a new run of the model" in note["text"]
+
+
 def test_reader_cautions_follow_the_engine_fields() -> None:
     run = {
         "cautions": [],
@@ -1084,8 +1127,10 @@ def test_reader_cautions_follow_the_engine_fields() -> None:
     assert "0.37% of total effective power" in notes[1]["text"]
     assert "a 5-point change" in notes[1]["text"]
     assert "one of 3 actors tips it" in notes[1]["text"]
+    # A's salience moves only the starting median, so it isn't listed as
+    # a change that tips the final one.
     assert (
-        "A's capability at 45; A's salience at 95; C's capability at 0; and 1 more)"
+        "(A's capability at 45; C's capability at 0; D's salience at 5)"
         in notes[1]["text"]
     )
     # Flips are static checks: the note never claims a settled outcome.
