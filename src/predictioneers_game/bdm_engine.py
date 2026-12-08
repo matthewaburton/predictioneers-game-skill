@@ -89,7 +89,7 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _package_version
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, cast
 
 OfferType = Literal["conflict", "compromise", "capitulation", "stalemate"]
 
@@ -193,6 +193,9 @@ class RunResults(TypedDict):
     convergence_round: int | None
     polarization_index: float
     degeneracy_warnings: list[str]
+    median_stability: MedianStability
+    median_pivot: MedianPivot
+    cautions: list[str]
 
 
 class ScenarioRunResults(RunResults):
@@ -201,6 +204,57 @@ class ScenarioRunResults(RunResults):
     scenario_name: str
     scenario_description: str
     scenario_changes: dict[str, dict[str, Any]]
+
+
+class MedianStability(TypedDict):
+    """How far the median moves if the run continues past ``num_rounds``.
+
+    ``min``/``max``/``range`` cover the reported final median plus the
+    medians of ``extra_rounds`` further rounds simulated on a copy. Those
+    rounds are diagnostic only and never appear in ``median_positions``.
+    """
+
+    extra_rounds: int
+    min: float
+    max: float
+    range: float
+    stable: bool
+
+
+class MedianFlip(TypedDict):
+    """A one-actor parameter change that moves the median.
+
+    ``value`` is the changed parameter's new value, ready to use in
+    ``create_scenario()``. ``start_median`` is the median of the starting
+    positions with the change: exactly the round-0 median a scenario with
+    that change would have. ``end_median`` is the median of this run's
+    final positions with the change, without re-running the dynamics.
+    Neither says where a re-run would settle; only a scenario shows that.
+    """
+
+    actor: str
+    parameter: Literal["capability", "salience"]
+    value: float
+    start_median: float
+    end_median: float
+
+
+class MedianPivot(TypedDict):
+    """How close the median is to moving.
+
+    ``slack_share`` is the share of total effective power that would have
+    to cross the final median position to move it. ``flips`` lists every
+    one-actor capability or salience change of ``step`` points
+    (``KNIFE_EDGE_PARAMETER_STEP``) that moves the median at the starting
+    positions or at the final positions. Both are static checks: re-running
+    the dynamics for every candidate would multiply the cost of a run.
+    """
+
+    position: float
+    actors: list[str]
+    slack_share: float
+    step: float
+    flips: list[MedianFlip]
 
 
 class QSensitivityResult(TypedDict):
@@ -237,6 +291,20 @@ HEX_COLOR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
 # the baseline's key in the exported ``scenarios`` map, so no scenario may
 # use it.
 BASELINE_KEY = "baseline"
+
+# Detection thresholds. Tolerances are fractions of the issue range, so they
+# mean the same thing on any scale. Degeneracy warnings (the first two)
+# block rendering; cautions (the last two) are shown but do not block.
+#: All final positions within this share of the range count as one position.
+TOTAL_CONVERGENCE_TOLERANCE = 0.001
+#: polarization_index below this is LOW_POLARIZATION.
+LOW_POLARIZATION_THRESHOLD = 0.05
+#: A median that moves more than this share of the range during the extra
+#: diagnostic rounds is UNSTABLE_MEDIAN.
+UNSTABLE_MEDIAN_TOLERANCE = 0.05
+#: Size, in points, of the one-actor capability or salience change tested
+#: for KNIFE_EDGE_MEDIAN.
+KNIFE_EDGE_PARAMETER_STEP = 5.0
 
 
 def _check_name(name: str, kind: str) -> None:
@@ -1122,6 +1190,7 @@ class BDMModel:
             raise ValueError("num_rounds must be non-negative.")
         actors = deepcopy(actors_override or self.actors)
         self._validate_actor_map(actors)
+        initial_actors = deepcopy(actors)
 
         names = list(actors)
         position_history = {name: [round(actors[name]["pos"], 3)] for name in names}
@@ -1153,8 +1222,13 @@ class BDMModel:
             ),
             None,
         )
-        degeneracy_warnings = self._detect_degeneracy(actors, rounds)
-        for warning_text in degeneracy_warnings:
+        degeneracy_warnings = self._detect_degeneracy(actors, rounds, initial_actors)
+        median_stability = self._median_stability(
+            actors, num_rounds, median_positions[-1]
+        )
+        median_pivot = self._median_pivot(initial_actors, actors)
+        cautions = self._cautions(median_positions[-1], median_stability, median_pivot)
+        for warning_text in [*degeneracy_warnings, *cautions]:
             warnings.warn(warning_text, UserWarning, stacklevel=2)
         return {
             "initial_weighted_mean": weighted_means[0],
@@ -1174,7 +1248,150 @@ class BDMModel:
             "convergence_round": convergence_round,
             "polarization_index": self.polarization_index(actors),
             "degeneracy_warnings": degeneracy_warnings,
+            "median_stability": median_stability,
+            "median_pivot": median_pivot,
+            "cautions": cautions,
         }
+
+    def _median_stability(
+        self, actors: dict[str, ActorData], num_rounds: int, forecast: float
+    ) -> MedianStability:
+        """Run ``num_rounds`` extra rounds on a copy and measure the median.
+
+        Scholz et al. (2011) note that the algorithm's results "do not
+        stabilise", so the round-``num_rounds`` median can be an arbitrary
+        snapshot. Doubling the run shows whether stopping later would give
+        a different answer. The extra rounds are not exported: content
+        files need one narrative per exported round. The median, not the
+        full position vector, is tested because off-median actors often
+        keep swapping while the median holds.
+        """
+        medians = [forecast]
+        shadow = deepcopy(actors)
+        for round_num in range(num_rounds + 1, 2 * num_rounds + 1):
+            shadow, _ = self._run_round(shadow, round_num)
+            medians.append(round(self.median_position(shadow), 3))
+        low = min(medians)
+        high = max(medians)
+        spread = round(high - low, 3)
+        return {
+            "extra_rounds": num_rounds,
+            "min": low,
+            "max": high,
+            "range": spread,
+            "stable": spread <= UNSTABLE_MEDIAN_TOLERANCE * self.issue_range,
+        }
+
+    def _median_pivot(
+        self,
+        initial_actors: dict[str, ActorData],
+        actors: dict[str, ActorData],
+    ) -> MedianPivot:
+        """Measure how close the median is to moving.
+
+        Votes are linear in distance, so the Condorcet winner is the
+        effective-power weighted median: the median holds while neither
+        side of it carries half the total power. ``slack_share`` is the
+        smaller distance from half, as a share of the total, at the final
+        positions. ``flips`` tries every one-actor capability or salience
+        change of ``KNIFE_EDGE_PARAMETER_STEP`` points against
+        ``median_position()`` itself, so it follows the engine's tie rules
+        exactly. Capability and salience do not change during a run, so
+        the same change applies to the starting and the final positions.
+        The starting check matters because the median often holds from
+        round 0: a change that moves it there moves the input the dynamics
+        start from.
+        """
+        median = self.median_position(actors)
+        start = self.median_position(initial_actors)
+        power = {name: self.effective_power(data) for name, data in actors.items()}
+        total = sum(power.values())
+        at_median = [name for name, data in actors.items() if data["pos"] == median]
+        if total <= 0:
+            return {
+                "position": median,
+                "actors": at_median,
+                "slack_share": 0.0,
+                "step": KNIFE_EDGE_PARAMETER_STEP,
+                "flips": [],
+            }
+        below = sum(
+            power[name] for name, data in actors.items() if data["pos"] < median
+        )
+        above = sum(
+            power[name] for name, data in actors.items() if data["pos"] > median
+        )
+        slack = max(0.0, min(0.5 - below / total, 0.5 - above / total))
+
+        flips: list[MedianFlip] = []
+        parameters: tuple[tuple[Literal["capability", "salience"], str], ...] = (
+            ("capability", "cap"),
+            ("salience", "sal"),
+        )
+        for name, data in initial_actors.items():
+            for parameter, key in parameters:
+                for step in (-KNIFE_EDGE_PARAMETER_STEP, KNIFE_EDGE_PARAMETER_STEP):
+                    value = min(100.0, max(0.0, data[key] + step))
+                    if value == data[key]:
+                        continue
+                    start_median = self.median_position(
+                        {**initial_actors, name: cast(ActorData, {**data, key: value})}
+                    )
+                    end_median = self.median_position(
+                        {**actors, name: cast(ActorData, {**actors[name], key: value})}
+                    )
+                    if not math.isclose(
+                        start_median, start, abs_tol=1e-9
+                    ) or not math.isclose(end_median, median, abs_tol=1e-9):
+                        flips.append(
+                            {
+                                "actor": name,
+                                "parameter": parameter,
+                                "value": value,
+                                "start_median": round(start_median, 3),
+                                "end_median": round(end_median, 3),
+                            }
+                        )
+        return {
+            "position": median,
+            "actors": at_median,
+            "slack_share": round(slack, 6),
+            "step": KNIFE_EDGE_PARAMETER_STEP,
+            "flips": flips,
+        }
+
+    def _cautions(
+        self,
+        forecast: float,
+        stability: MedianStability,
+        pivot: MedianPivot,
+    ) -> list[str]:
+        """Return non-blocking warnings about how much to trust the median."""
+        cautions: list[str] = []
+        if not stability["stable"]:
+            cautions.append(
+                f"UNSTABLE_MEDIAN: the round-{stability['extra_rounds']} median "
+                f"is {forecast:g}, but {stability['extra_rounds']} more rounds "
+                f"move it between {stability['min']:g} and {stability['max']:g}. "
+                "The forecast depends on when the run stops; report that range, "
+                "not the single value."
+            )
+        if pivot["flips"]:
+            examples = [
+                f"{flip['actor']} {flip['parameter']} to {flip['value']:g}"
+                for flip in pivot["flips"][:3]
+            ]
+            more = len(pivot["flips"]) - len(examples)
+            listed = "; ".join(examples) + (f"; and {more} more" if more else "")
+            cautions.append(
+                f"KNIFE_EDGE_MEDIAN: the final median {forecast:g} rests on "
+                f"{pivot['slack_share']:.2%} of total effective power, and a "
+                f"{pivot['step']:g}-point change to one actor moves the median "
+                f"at the starting or final positions ({listed}). Run a "
+                "scenario at that value to see where the outcome settles, "
+                "and report the threshold, not a single value."
+            )
+        return cautions
 
     def run_q_sensitivity(
         self,
@@ -1401,26 +1618,60 @@ class BDMModel:
         self,
         actors: dict[str, ActorData],
         rounds: list[RoundDiagnostics] | None = None,
+        initial_actors: dict[str, ActorData] | None = None,
     ) -> list[str]:
         """Return human-readable warnings if the run is degenerate.
 
         Empty list means the run is not flagged. Used by run() to populate
         the degeneracy_warnings field on RunResults and to emit UserWarnings.
+        The engine is the only detector: the renderer blocks on exactly
+        these warnings.
         """
         warnings_out: list[str] = []
         names = list(actors.keys())
+        tolerance = TOTAL_CONVERGENCE_TOLERANCE * self.issue_range
 
-        final_positions = [round(actors[n]["pos"], 1) for n in names]
-        unique_final = len(set(final_positions))
-        if unique_final == 1 and len(names) > 1:
-            warnings_out.append(
-                f"TOTAL_CONVERGENCE: all {len(names)} actors share final "
-                f"position {final_positions[0]}. This may be a real consensus "
-                "or an artifact of a bloc that faces no modeled opposition. "
-                "Check for an omitted actor with leverage before treating it "
-                "as a forecast; don't change the actor list just to clear "
-                "this warning."
-            )
+        final_positions = [actors[n]["pos"] for n in names]
+        spread = max(final_positions) - min(final_positions)
+        if len(names) > 1 and spread <= tolerance:
+            shared = sum(final_positions) / len(final_positions)
+            initial = [] if initial_actors is None else list(initial_actors.values())
+            if (
+                initial
+                and max(a["pos"] for a in initial) - min(a["pos"] for a in initial)
+                <= tolerance
+            ):
+                warnings_out.append(
+                    f"TOTAL_CONVERGENCE: all {len(names)} actors start at "
+                    f"position {shared:.1f}, so there is no disagreement for "
+                    "the model to resolve. Check the positions; if the actors "
+                    "really agree, there is nothing to forecast."
+                )
+            else:
+                warnings_out.append(
+                    f"TOTAL_CONVERGENCE: all {len(names)} actors share final "
+                    f"position {shared:.1f}. This may be a real consensus "
+                    "or an artifact of a bloc that faces no modeled opposition. "
+                    "Check for an omitted actor with leverage before treating it "
+                    "as a forecast; don't change the actor list just to clear "
+                    "this warning."
+                )
+        elif len(names) > 1 and any(
+            self.effective_power(data) > 0 for data in actors.values()
+        ):
+            # polarization_index() returns 0.0 as a sentinel when total
+            # effective power is zero, so that case is skipped above.
+            polarization = self.polarization_index(actors)
+            if polarization < LOW_POLARIZATION_THRESHOLD:
+                warnings_out.append(
+                    f"LOW_POLARIZATION: final positions span only "
+                    f"{polarization:.3f} of the maximum weighted spread "
+                    f"(threshold {LOW_POLARIZATION_THRESHOLD:g}). Either the "
+                    "actors already nearly agree, so there is little to "
+                    "forecast, or an actor with leverage on another side is "
+                    "missing. Check the actor list; don't change it just to "
+                    "clear this warning."
+                )
 
         if rounds:
             # POST_CONVERGENCE_OSCILLATION: any converged round followed by
@@ -1576,6 +1827,9 @@ class BDMModel:
                 "convergence_round": result["convergence_round"],
                 "polarization_index": result["polarization_index"],
                 "degeneracy_warnings": result.get("degeneracy_warnings", []),
+                "median_stability": result["median_stability"],
+                "median_pivot": result["median_pivot"],
+                "cautions": result["cautions"],
             }
 
         export: dict[str, Any] = {
@@ -1593,6 +1847,9 @@ class BDMModel:
             "convergence_round": baseline["convergence_round"],
             "polarization_index": baseline["polarization_index"],
             "degeneracy_warnings": baseline.get("degeneracy_warnings", []),
+            "median_stability": baseline["median_stability"],
+            "median_pivot": baseline["median_pivot"],
+            "cautions": baseline["cautions"],
             "scenarios": scenarios_export,
         }
         if self._q_sensitivity_results is not None:

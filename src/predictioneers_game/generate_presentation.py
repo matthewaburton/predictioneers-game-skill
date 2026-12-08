@@ -141,6 +141,22 @@ CONTENT_OPTIONAL_FIELDS: dict[str, dict[str, str]] = {
 # Optional scenarios_section maps whose keys must be model scenario keys.
 SCENARIO_TEXT_MAPS = ("tab_labels", "descriptions", "scenario_caveats")
 
+# Mirrors bdm_engine.BASELINE_KEY. export_model() writes the baseline run at
+# the top level of model.json and again under this key in ``scenarios``.
+BASELINE_KEY = "baseline"
+# Per-run diagnostics the engine writes for the baseline and every scenario.
+# The engine is the only degeneracy detector, so the renderer requires them
+# rather than re-deriving any check.
+RUN_DIAGNOSTIC_KEYS = (
+    "degeneracy_warnings",
+    "cautions",
+    "median_stability",
+    "median_pivot",
+)
+DEGENERATE_CITATION_LINE = (
+    "DEGENERATE RUN: rendered despite degeneracy warnings; not a valid forecast"
+)
+
 
 def _type_label(value: Any) -> str:
     """Name a value's type the way a YAML or JSON author would."""
@@ -296,9 +312,17 @@ def validate_model(model: dict[str, Any]) -> None:
         "ever_moved",
         "convergence_round",
         "polarization_index",
+        *RUN_DIAGNOSTIC_KEYS,
         "scenarios",
     }
     missing = required - set(model.keys())
+    if missing and missing <= set(RUN_DIAGNOSTIC_KEYS):
+        raise ValueError(
+            f"Model JSON has no {', '.join(sorted(missing))}. It was exported "
+            "by an engine older than 0.7.0, which did not run every "
+            "degeneracy check. Re-run the model with this skill's "
+            "bdm_engine.py and export it again."
+        )
     if missing:
         raise ValueError(
             f"Model JSON missing required keys: {sorted(missing)}. "
@@ -502,12 +526,60 @@ def _check_run_diagnostics(
             f"{prefix}polarization_index must be a number, "
             f"got {_type_label(section.get('polarization_index'))}."
         )
-    warnings_value = section.get("degeneracy_warnings")
-    if warnings_value is not None and not _is_text_list(warnings_value):
-        problems.append(
-            f"{prefix}degeneracy_warnings must be a list of strings, "
-            f"got {_type_label(warnings_value)}."
-        )
+    for field in ("degeneracy_warnings", "cautions"):
+        if not _is_text_list(section.get(field)):
+            problems.append(
+                f"{prefix}{field} must be a list of strings, "
+                f"got {_type_label(section.get(field))}."
+            )
+    _check_median_stability(section.get("median_stability"), prefix, problems)
+    _check_median_pivot(section.get("median_pivot"), prefix, problems)
+
+
+def _check_median_stability(value: Any, prefix: str, problems: list[str]) -> None:
+    path = f"{prefix}median_stability"
+    if not isinstance(value, dict):
+        problems.append(f"{path} must be a mapping, got {_type_label(value)}.")
+        return
+    extra_rounds = value.get("extra_rounds")
+    if extra_rounds is None or not _is_round_or_none(extra_rounds):
+        problems.append(f"{path}.extra_rounds must be an integer.")
+    for field in ("min", "max", "range"):
+        if not _is_number(value.get(field)):
+            problems.append(f"{path}.{field} must be a number.")
+    if not isinstance(value.get("stable"), bool):
+        problems.append(f"{path}.stable must be true or false.")
+
+
+def _check_median_pivot(value: Any, prefix: str, problems: list[str]) -> None:
+    path = f"{prefix}median_pivot"
+    if not isinstance(value, dict):
+        problems.append(f"{path} must be a mapping, got {_type_label(value)}.")
+        return
+    for field in ("position", "slack_share", "step"):
+        if not _is_number(value.get(field)):
+            problems.append(f"{path}.{field} must be a number.")
+    if not _is_text_list(value.get("actors")):
+        problems.append(f"{path}.actors must be a list of strings.")
+    flips = value.get("flips")
+    if not isinstance(flips, list):
+        problems.append(f"{path}.flips must be a list, got {_type_label(flips)}.")
+        return
+    for index, flip in enumerate(cast("list[Any]", flips)):
+        if (
+            not isinstance(flip, dict)
+            or not isinstance(flip.get("actor"), str)
+            or flip.get("parameter") not in ("capability", "salience")
+            or not all(
+                _is_number(flip.get(field))
+                for field in ("value", "start_median", "end_median")
+            )
+        ):
+            problems.append(
+                f"{path}.flips[{index}] must have a string actor, a parameter "
+                "of 'capability' or 'salience', and number value, "
+                "start_median and end_median."
+            )
 
 
 def _check_scenarios(
@@ -527,6 +599,7 @@ def _check_scenarios(
         "ever_moved",
         "convergence_round",
         "polarization_index",
+        *RUN_DIAGNOSTIC_KEYS,
     }
     for key, scenario in scenarios.items():
         path = f"scenarios[{key!r}]"
@@ -847,6 +920,7 @@ def build_scenarios_for_template(
             "ever_moved": sdata["ever_moved"],
             "convergence_round": sdata["convergence_round"],
             "polarization_index": sdata["polarization_index"],
+            "cautions": reader_cautions(sdata),
         }
     return scenarios
 
@@ -883,72 +957,95 @@ def build_actors_for_template(model: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def check_degeneracy(model_data: dict[str, Any]) -> list[str]:
-    """Aggregate degeneracy warnings from baseline + all scenarios.
+def _labeled_run_messages(model_data: dict[str, Any], field: str) -> list[str]:
+    """Collect one per-run message list, each line labeled with its run.
 
-    Returns one labeled warning per detected issue. The baseline section is
-    labeled "baseline"; each scenario is labeled by its scenarios-dict key.
-
-    Reads ``degeneracy_warnings`` emitted by the engine directly. Also runs
-    a derived backstop check on each section that catches:
-
-    - older model.json files predating the engine's warning emission
-      (TOTAL_CONVERGENCE derived from final actor positions)
-    - LOW_POLARIZATION (``polarization_index < 0.05``) which the engine
-      does not currently emit but is documented as a degeneracy signal
-
-    Top-level (baseline) reads final positions from ``position_history``
-    (last value per actor). Each scenario reads them from ``actors``
-    (``dict[name, float]``). This matches ``BDMModel.export_model()``.
+    The baseline is read once, from the top level, and labeled
+    ``[baseline]``; its copy under ``scenarios["baseline"]`` is skipped.
+    Each other scenario is labeled by its key.
     """
-    warnings_out: list[str] = []
+    found = [f"[{BASELINE_KEY}] {message}" for message in model_data[field]]
+    for key, scenario in model_data["scenarios"].items():
+        if key != BASELINE_KEY:
+            found.extend(f"[{key}] {message}" for message in scenario[field])
+    return found
 
-    def _section_warnings(
-        section: dict[str, Any],
-        label: str,
-        final_positions: list[float],
-    ) -> None:
-        direct = section.get("degeneracy_warnings", []) or []
-        for w in direct:
-            warnings_out.append(f"[{label}] {w}")
 
-        if not final_positions:
-            return
+def check_degeneracy(model_data: dict[str, Any]) -> list[str]:
+    """Return the engine's degeneracy warnings for every run, labeled.
 
-        unique = len({round(p, 1) for p in final_positions})
-        already_total = any("TOTAL_CONVERGENCE" in w for w in direct)
-        if unique == 1 and not already_total:
-            warnings_out.append(
-                f"[{label}] TOTAL_CONVERGENCE: all actors share final "
-                f"position {final_positions[0]:.1f} (derived)."
-            )
-        elif unique > 1:
-            pol = section.get("polarization_index")
-            already_low_pol = any("LOW_POLARIZATION" in w for w in direct)
-            if pol is not None and pol < 0.05 and not already_low_pol:
-                warnings_out.append(
-                    f"[{label}] LOW_POLARIZATION: polarization_index={pol:.3f}."
-                )
+    The engine is the only detector. ``export_model()`` writes each run's
+    TOTAL_CONVERGENCE, POST_CONVERGENCE_OSCILLATION and LOW_POLARIZATION
+    warnings to ``degeneracy_warnings``, and ``validate_model()`` requires
+    the field, so this only gathers them; it never re-derives a check.
+    Call it on a model that passed ``validate_model()``.
+    """
+    return _labeled_run_messages(model_data, "degeneracy_warnings")
 
-    baseline_history = model_data.get("position_history") or {}
-    baseline_finals = [
-        history[-1]
-        for history in baseline_history.values()
-        if isinstance(history, list) and history
-    ]
-    _section_warnings(model_data, "baseline", baseline_finals)
 
-    for scen_name, scen in (model_data.get("scenarios") or {}).items():
-        if not isinstance(scen, dict):
-            continue
-        scen_finals = [
-            float(v)
-            for v in (scen.get("actors") or {}).values()
-            if isinstance(v, int | float)
+def collect_cautions(model_data: dict[str, Any]) -> list[str]:
+    """Return the engine's non-blocking cautions for every run, labeled.
+
+    UNSTABLE_MEDIAN and KNIFE_EDGE_MEDIAN say how far to trust a median;
+    they never stop a render. Call it on a model that passed
+    ``validate_model()``.
+    """
+    return _labeled_run_messages(model_data, "cautions")
+
+
+def reader_cautions(run: dict[str, Any]) -> list[dict[str, str]]:
+    """Describe one run's cautions for readers of the page.
+
+    The engine's caution strings are addressed to the analyst ("report the
+    range"). These notes say the same thing to a reader, built from the
+    structured fields the engine tested, so the page shows a caution
+    exactly when the engine raised one.
+    """
+    notes: list[dict[str, str]] = []
+    stability = run["median_stability"]
+    if not stability["stable"]:
+        extra = stability["extra_rounds"]
+        notes.append(
+            {
+                "label": "Unstable median",
+                "text": (
+                    f"Running the model {extra} more round"
+                    f"{'' if extra == 1 else 's'} "
+                    f"moves the median between {stability['min']:.1f} and "
+                    f"{stability['max']:.1f}. The result depends on when the "
+                    "simulation stops, so read it as that range rather than a "
+                    "single point."
+                ),
+            }
+        )
+    pivot = run["median_pivot"]
+    flips = pivot["flips"]
+    if flips:
+        # Flips are static checks, so the note names the changes that tip
+        # the median but never claims where a re-run would settle.
+        examples = [
+            f"{flip['actor']}'s {flip['parameter']} at {flip['value']:g}"
+            for flip in flips[:3]
         ]
-        _section_warnings(scen, scen_name, scen_finals)
-
-    return warnings_out
+        more = len(flips) - len(examples)
+        listed = "; ".join(examples) + (f"; and {more} more" if more else "")
+        actor_count = len({flip["actor"] for flip in flips})
+        whose = "one actor" if actor_count == 1 else f"one of {actor_count} actors"
+        notes.append(
+            {
+                "label": "Knife-edge median",
+                "text": (
+                    f"The median of {pivot['position']:.1f} is "
+                    f"{pivot['slack_share']:.2%} of total effective power away "
+                    f"from moving, and a {pivot['step']:g}-point change to the "
+                    f"capability or salience of {whose} tips it ({listed}). "
+                    "Where the outcome then settles takes a new run of the "
+                    "model, so read the result as a threshold, not a stable "
+                    "point."
+                ),
+            }
+        )
+    return notes
 
 
 def render(
@@ -1021,6 +1118,9 @@ def render_validated(
     n_rounds = num_rounds - 1
     n_scenarios = len(model["scenarios"])
     q_value = float(model["run_config"]["status_quo_probability"])
+    # Non-empty only when main() was told --allow-degenerate, or when a
+    # caller renders without the gate; the page then says so in a banner.
+    degeneracy_warnings = check_degeneracy(model)
 
     citation_lines = [
         content["metadata"]["title"],
@@ -1032,6 +1132,8 @@ def render_validated(
         ),
         f"Run: {generated_at}",
     ]
+    if degeneracy_warnings:
+        citation_lines.append(DEGENERATE_CITATION_LINE)
     citation_text = "\n".join(citation_lines)
 
     model_b64 = base64.b64encode(
@@ -1055,9 +1157,13 @@ def render_validated(
         "ever_moved": model["ever_moved"],
         "convergence_round": model["convergence_round"],
         "polarization_index": model["polarization_index"],
+        "degeneracy_warnings": degeneracy_warnings,
+        "model_cautions": reader_cautions(model),
+        "median_stability": model["median_stability"],
         "q_sensitivity": model.get("q_sensitivity", []),
         "initial_mean": model["weighted_means"][0],
         "initial_median": model["median_positions"][0],
+        "final_median": model["median_positions"][-1],
         "actors_json": _script_json(build_actors_for_template(model)),
         "position_history_json": _script_json(model["position_history"]),
         "median_positions_json": _script_json(model["median_positions"]),
@@ -1138,9 +1244,9 @@ def main() -> int:
         help=(
             "Render the presentation even if the model JSON contains "
             "degeneracy warnings (TOTAL_CONVERGENCE, "
-            "POST_CONVERGENCE_OSCILLATION, LOW_POLARIZATION). "
-            "Not recommended; see the Common Gotchas in SKILL.md for what "
-            "each warning means."
+            "POST_CONVERGENCE_OSCILLATION, LOW_POLARIZATION). The page and "
+            "its citation then say the run is degenerate. Not recommended; "
+            "see the Common Gotchas in SKILL.md for what each warning means."
         ),
     )
     args = parser.parse_args()
@@ -1181,7 +1287,8 @@ def main() -> int:
             print(
                 "\nProceeding because --allow-degenerate was passed. The "
                 "presentation will publish results that are not valid "
-                "strategic predictions.\n",
+                "strategic predictions; a banner on the page and a line in "
+                "its citation say so.\n",
                 file=sys.stderr,
             )
         else:
@@ -1196,6 +1303,10 @@ def main() -> int:
             )
             return EXIT_DEGENERATE
 
+    # Cautions never block: they say how far to trust a median, and the
+    # page shows them next to it.
+    for caution_text in collect_cautions(model_data):
+        print(f"CAUTION: {caution_text}", file=sys.stderr)
     for warning_text in content_warnings(model_data, content_data):
         print(f"WARNING: {warning_text}", file=sys.stderr)
 

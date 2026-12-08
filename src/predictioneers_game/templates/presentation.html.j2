@@ -677,6 +677,76 @@
     pointer-events: none;
   }
   .prediction-axis-ticks span { margin-top: 14px; }
+  .prediction-axis-spread {
+    position: absolute;
+    top: 7px;
+    height: 4px;
+    background: var(--text-secondary);
+    border-radius: 2px;
+  }
+  .prediction-axis-median {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--text-primary);
+  }
+  .prediction-axis-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin: 0 0 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+  .prediction-axis-key > span { display: inline-flex; align-items: center; gap: 7px; }
+  .key-swatch { display: inline-block; flex-shrink: 0; }
+  .key-median { width: 2px; height: 12px; background: var(--text-primary); }
+  .key-spread { width: 14px; height: 4px; border-radius: 2px; background: var(--text-secondary); }
+  .key-band { width: 14px; height: 10px; background: var(--accent-gold-band); border: 1px dashed var(--accent-gold-dim); }
+
+  /* DEGENERATE-RUN BANNER and MODEL CAUTIONS. Gold, like every other
+     emphasis on the page: the palette has no alarm colors. */
+  .degenerate-banner {
+    border: 2px solid var(--accent-gold);
+    background: var(--accent-gold-glow);
+    padding: 16px 20px;
+    margin: 32px 0 0;
+    border-radius: 2px;
+    max-width: 680px;
+  }
+  .prediction-box .degenerate-banner { margin: 0 0 24px; max-width: none; }
+  .degenerate-banner-label,
+  .model-cautions-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent-gold);
+    display: block;
+    margin-bottom: 8px;
+  }
+  .degenerate-banner p { color: var(--text-primary); font-size: 15px; line-height: 1.55; margin: 0; }
+  .degenerate-banner ul, .model-cautions ul { list-style: none; margin: 10px 0 0; }
+  .degenerate-banner li {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--text-secondary);
+    padding: 4px 0;
+    line-height: 1.5;
+  }
+  .model-cautions {
+    border: 1px dashed var(--accent-gold-dim);
+    padding: 14px 18px;
+    margin: 0 0 20px;
+    border-radius: 2px;
+  }
+  .model-cautions ul { margin-top: 0; }
+  .model-cautions li { font-size: 14px; color: var(--text-secondary); padding: 6px 0; line-height: 1.55; }
+  .model-cautions li strong { color: var(--text-primary); font-weight: 600; }
+  .scenario-cautions { margin-top: 16px; }
 
   /* Q-SENSITIVITY MICROCHART */
   .q-chart-wrap { margin: 48px 0 8px; }
@@ -877,7 +947,8 @@
     .provenance-sub, .download-link,
     .citation-block, .acb-name, .acb-val, .copy-btn, .round-btn,
     .scenario-tab, .scenario-bar-label, .tooltip-param-val,
-    .tooltip-param-label, .print-note {
+    .tooltip-param-label, .print-note, .prediction-axis-key,
+    .degenerate-banner-label, .model-cautions-label, .degenerate-banner li {
       font-family: 'Courier New', monospace !important;
     }
     body::before { display: none !important; }
@@ -925,6 +996,14 @@
     .q-chart-dot-baseline { fill: #8a6f32 !important; stroke: #fff !important; }
     .q-chart-baseline-label { fill: #8a6f32 !important; }
     .q-chart-baseline-leader { stroke: #8a6f32 !important; }
+    .degenerate-banner { background: #fff !important; border: 2px solid #8a6f32 !important; }
+    .degenerate-banner p, .degenerate-banner li, .model-cautions li,
+    .model-cautions li strong, .prediction-axis-key { color: #111 !important; }
+    .degenerate-banner-label, .model-cautions-label { color: #8a6f32 !important; }
+    .model-cautions { border: 1px dashed #8a6f32 !important; }
+    .prediction-axis-median, .key-median { background: #111 !important; }
+    .prediction-axis-spread, .key-spread { background: #555 !important; }
+    .key-band { background: rgba(138,111,50,0.18) !important; border-color: #8a6f32 !important; }
     section { border-bottom: 1px solid #ccc !important; page-break-inside: avoid; }
     .hero { border-bottom: 2px solid #8a6f32 !important; }
     footer { border-top: 1px solid #ccc !important; padding: 24px 0 !important; }
@@ -947,6 +1026,18 @@
 </style>
 </head>
 <body>
+{#- Shown only when the page was rendered despite degeneracy warnings. Never
+    fades in, so it is visible without JavaScript and in print. The engine's
+    warning text names actors, so it is escaped. #}
+{% macro degenerate_banner(warnings) %}
+<aside class="degenerate-banner" aria-label="Degenerate run warning">
+  <span class="degenerate-banner-label">Degenerate run · not a valid forecast</span>
+  <p>The model failed the degeneracy checks below, and this page was rendered anyway. Its positions and medians do not describe a strategic outcome: read it as a record of a failed run, not a forecast.</p>
+  <ul>
+    {% for w in warnings %}<li>{{ w | e }}</li>{% endfor %}
+  </ul>
+</aside>
+{% endmacro %}
 
 <div class="print-note">Static snapshot. The interactive view selects round/scenario by click; print captures the currently displayed view. Skill version: {{ skill_version }} | Generated: {{ provenance.generated_at }}.</div>
 
@@ -963,6 +1054,7 @@
     <h1>{{ metadata.title_html | safe }}</h1>
     <p class="hero-subtitle">{{ metadata.subtitle }}</p>
     <div class="hero-meta">{{ metadata.meta_line }}</div>
+    {% if degeneracy_warnings %}{{ degenerate_banner(degeneracy_warnings) }}{% endif %}
   </div>
   <div class="hero-scroll">
     <span>Scroll</span>
@@ -1069,7 +1161,11 @@
       <div class="fw-card">
         <span class="fw-card-label">Convergence Diagnostic</span>
         <h3>{% if ever_moved %}Moved{% else %}No Movement{% endif %}</h3>
-        <p>{% if convergence_round is not none %}Stable from round {{ convergence_round }}.{% else %}Did not converge within the simulated rounds.{% endif %}</p>
+        {% set ms = median_stability %}
+        {% set more_rounds = ms.extra_rounds ~ ' more round' ~ ('' if ms.extra_rounds == 1 else 's') %}
+        {#- trim_blocks would join the two sentences, so the space is explicit. #}
+        <p>{% if convergence_round is not none %}Positions stable from round {{ convergence_round }}.{% else %}Positions still shifting at the final round.{% endif %}{{ ' ' }}
+          {%- if ms.min == ms.max %}{{ more_rounds }} leave the median at {{ "%.1f"|format(ms.min) }}.{% elif ms.stable %}{{ more_rounds }} keep the median between {{ "%.1f"|format(ms.min) }} and {{ "%.1f"|format(ms.max) }}.{% else %}{{ more_rounds }} move the median between {{ "%.1f"|format(ms.min) }} and {{ "%.1f"|format(ms.max) }}; see the cautions with the prediction.{% endif %}</p>
       </div>
       <div class="fw-card">
         <span class="fw-card-label">Polarization Index</span>
@@ -1128,6 +1224,10 @@
       <div class="inline-caveat fade-in" id="scenarioCaveat" style="display:none;">
         <p id="scenarioCaveatText"></p>
       </div>
+      <div class="model-cautions scenario-cautions" id="scenarioCautions" hidden>
+        <span class="model-cautions-label">Model cautions for this scenario</span>
+        <ul id="scenarioCautionsList"></ul>
+      </div>
       <div class="scenario-outcome">
         <div class="scenario-mean" id="scenarioMean"></div>
         <div class="scenario-bar-wrap">
@@ -1150,24 +1250,45 @@
     </div>
     {% endif %}
     <div class="prediction-box fade-in">
+      {% if degeneracy_warnings %}{{ degenerate_banner(degeneracy_warnings) }}{% endif %}
       <div class="prediction-range">
         <span class="prediction-range-num">{{ prediction.range }}</span>
         <p class="prediction-range-label">{{ prediction.range_label | safe }}</p>
       </div>
-      <div class="prediction-axis" aria-label="Predicted outcome band on the 0-100 spectrum">
+      {% set ms = median_stability %}
+      {% set more_rounds = ms.extra_rounds ~ ' more round' ~ ('' if ms.extra_rounds == 1 else 's') %}
+      <div class="prediction-axis" role="img"
+           aria-label="On the 0-100 spectrum: the analyst's range {{ '%g'|format(prediction.range_low) }} to {{ '%g'|format(prediction.range_high) }}, and the model median {{ '%.1f'|format(final_median) }}{% if not ms.stable %}, which moves between {{ '%.1f'|format(ms.min) }} and {{ '%.1f'|format(ms.max) }} with more rounds{% endif %}.">
         <div class="prediction-axis-track"></div>
         <div class="prediction-axis-band"
              style="left:{{ '%.2f'|format(prediction.range_low) }}%; width:{{ '%.2f'|format(prediction.range_high - prediction.range_low) }}%;"></div>
+        {% if not ms.stable %}
+        <div class="prediction-axis-spread" style="left:{{ '%.2f'|format(ms.min) }}%; width:{{ '%.2f'|format(ms.max - ms.min) }}%;"></div>
+        {% endif %}
+        <div class="prediction-axis-median" style="left:{{ '%.2f'|format(final_median) }}%;"></div>
         <div class="prediction-axis-ticks">
           <span>0</span><span>50</span><span>100</span>
         </div>
       </div>
+      <div class="prediction-axis-key" aria-hidden="true">
+        <span><span class="key-swatch key-median"></span>Model median {{ '%.1f'|format(final_median) }}</span>
+        {% if not ms.stable %}<span><span class="key-swatch key-spread"></span>Median with {{ more_rounds }}: {{ '%.1f'|format(ms.min) }}–{{ '%.1f'|format(ms.max) }}</span>{% endif %}
+        <span><span class="key-swatch key-band"></span>Analyst's range {{ '%g'|format(prediction.range_low) }}–{{ '%g'|format(prediction.range_high) }}</span>
+      </div>
+      {% if model_cautions %}
+      <div class="model-cautions">
+        <span class="model-cautions-label">Model cautions</span>
+        <ul>
+          {% for note in model_cautions %}<li><strong>{{ note.label | e }}.</strong> {{ note.text | e }}</li>{% endfor %}
+        </ul>
+      </div>
+      {% endif %}
       <ul class="prediction-items">
         {% for item in prediction['items'] %}<li>{{ item | safe }}</li>{% endfor %}
       </ul>
     </div>
     <div class="confidence-wrap fade-in">
-      <span class="confidence-label">Model Confidence</span>
+      <span class="confidence-label">Analyst Confidence</span>
       <div class="confidence-track">
         <div class="confidence-fill" style="width:{{ prediction.confidence_pct }}%"></div>
       </div>
@@ -1193,6 +1314,7 @@
     <div class="provenance-sub">Provenance &amp; Citation</div>
     <h2>How this was produced</h2>
     <p class="provenance-blurb">Every chart and model value on this page comes from a single model run; the prose is the analyst's reading of it. The citation below names the run, and model.json holds the inputs needed to re-run it.</p>
+    <p class="provenance-blurb">This open reconstruction of the model has no published out-of-sample validation, and the accuracy figures quoted for Bueno de Mesquita's proprietary models don't carry over to it. Treat the result as a structured way to reason about the actors, not as a calibrated probability.</p>
     <div class="citation-block-wrap">
       <pre class="citation-block" id="citationBlock">{{ provenance.citation_text }}</pre>
       <button type="button" class="copy-btn" id="copyCitationBtn" aria-label="Copy citation to clipboard">Copy</button>
@@ -1296,9 +1418,9 @@ function fillQTooltip(row, isBaseline) {
   if (row.everMoved === true) parts.push('Movement occurred during bargaining.');
   else if (row.everMoved === false) parts.push('No movement occurred.');
   if (row.convergenceRound !== undefined && row.convergenceRound !== null) {
-    parts.push('Converged in round ' + row.convergenceRound + '.');
+    parts.push('Positions stable from round ' + row.convergenceRound + '.');
   } else if (row.everMoved !== undefined && !isBaseline) {
-    parts.push('Did not converge within the simulated rounds.');
+    parts.push('Positions still shifting at the final round.');
   }
   document.getElementById('ttRationale').textContent = parts.join(' ');
 }
@@ -1505,6 +1627,14 @@ function updateScenario(key) {
     caveatText.textContent = '';
     caveatBox.style.display = 'none';
   }
+  // Built with textContent: caution text names actors.
+  const cautionList = document.getElementById('scenarioCautionsList');
+  cautionList.replaceChildren(...s.cautions.map(note => {
+    const item = el('li');
+    item.append(el('strong', null, note.label + '.'), ' ' + note.text);
+    return item;
+  }));
+  document.getElementById('scenarioCautions').hidden = s.cautions.length === 0;
   document.getElementById('scenarioMean').textContent = s.prediction.toFixed(1);
   document.getElementById('scenarioMean').style.color = 'var(--accent-gold)';
   const bar = document.getElementById('scenarioBar');
