@@ -1667,3 +1667,13 @@ def test_render_has_landmarks_and_state_for_assistive_tech(tmp_path: Path) -> No
     assert "setAttribute('aria-pressed'" in html
     assert "e.key !== 'Escape'" in html
     assert "@media (prefers-reduced-motion: reduce)" in html
+
+
+def test_render_says_the_report_is_unofficial(tmp_path: Path) -> None:
+    """The page travels without the README, so it carries the notice itself."""
+    html = render(_minimal_model_json(tmp_path), FIXTURES / "minimal_content.yaml")
+
+    note = html[html.index('id="affiliationNote"') :]
+    note = note[: note.index("</p>")]
+    assert "unofficial" in note
+    assert "not affiliated with or endorsed by Bruce Bueno de Mesquita" in note

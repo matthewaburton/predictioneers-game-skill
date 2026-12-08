@@ -32,8 +32,8 @@ jobs:
         with:
           enable-cache: true
 
-      # pyproject.toml pins requires-python to >=3.12,<3.13, so 3.12 is the
-      # only interpreter the project supports.
+      # 3.12 is the development version: ruff and both type checkers target
+      # it. The tests job below covers newer interpreters.
       - name: Install Python 3.12
         run: uv python install 3.12
 
@@ -42,6 +42,23 @@ jobs:
 
       - name: Run full check gate
         run: make check
+
+      # Users' agents run the archive's scripts on whatever python3 they have;
+      # 3.11 is the declared floor (SKILL.md compatibility) and the Python of
+      # Claude's code-execution sandbox. The runner needs only the standard
+      # library; the renderer gets jinja2 and pyyaml from its inline metadata.
+      - name: Run the archive's scripts on Python 3.11
+        run: |
+          uv python install 3.11
+          skill_dir="$RUNNER_TEMP/skill"
+          mkdir -p "$skill_dir"
+          unzip -q dist/predictioneers-game.skill -d "$skill_dir"
+          cd "$RUNNER_TEMP"
+          "$(uv python find 3.11)" -I "$skill_dir/scripts/run_model.py" \
+            "$skill_dir/assets/example-spec.json" -o model.json > summary.json
+          uv run --python 3.11 "$skill_dir/scripts/generate_presentation.py" \
+            model.json "$GITHUB_WORKSPACE/examples/sample/content.yaml" \
+            -o presentation.html
 
       - name: Upload skill archive and sample
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -52,3 +69,31 @@ jobs:
             dist/sample/
           if-no-files-found: error
           retention-days: 14
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          enable-cache: true
+
+      - name: Install Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Run the tests
+        run: make test

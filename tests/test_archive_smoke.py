@@ -271,6 +271,10 @@ def test_skill_md_frontmatter_fits_the_skill_limits() -> None:
     assert len(frontmatter["name"]) <= 64
     assert isinstance(frontmatter["description"], str)
     assert 0 < len(frontmatter["description"]) <= 1024
+    # The archive scripts' floor, in the field skill validators allow for it.
+    assert isinstance(frontmatter["compatibility"], str)
+    assert len(frontmatter["compatibility"]) <= 500
+    assert "Python 3.11" in frontmatter["compatibility"]
 
 
 def test_paths_the_skill_docs_cite_are_in_the_archive(
@@ -290,3 +294,29 @@ def test_paths_the_skill_docs_cite_are_in_the_archive(
     assert cited, "expected the docs to cite archive paths"
     missing = sorted(item for item in cited if item[1] not in manifest)
     assert missing == []
+
+
+@pytest.mark.parametrize("script", ["run_model.py", "generate_presentation.py"])
+def test_archive_scripts_exit_60_below_python_3_11(
+    skill_dir: Path, script: str
+) -> None:
+    """An old python3 gets a one-line reason, not an ImportError traceback."""
+    path = skill_dir / "scripts" / script
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import runpy, sys\n"
+            "sys.version_info = (3, 10, 12)\n"
+            f"sys.argv = [{str(path)!r}, '--help']\n"
+            f"runpy.run_path({str(path)!r}, run_name='__main__')\n",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 60, result.stderr
+    assert "needs Python 3.11 or later" in result.stderr
+    assert "Traceback" not in result.stderr

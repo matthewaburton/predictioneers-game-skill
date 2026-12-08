@@ -62,6 +62,17 @@ from importlib.resources import files as resource_files
 from pathlib import Path
 from typing import Any, TypeGuard, cast
 
+# The archive's scripts run on whatever python3 the host has. Below the
+# declared floor, say so instead of failing on an import.
+if sys.version_info < (3, 11):  # noqa: UP036
+    print(
+        "ERROR: this script needs Python 3.11 or later, not "
+        f"{sys.version.split()[0]}. Run it with `uv run --python 3.11 <script> ...` "
+        "or a newer python3.",
+        file=sys.stderr,
+    )
+    raise SystemExit(60)
+
 METHODOLOGY_LABEL = "Scholz, Calbert & Smith (2011) BDM reconstruction"
 
 
