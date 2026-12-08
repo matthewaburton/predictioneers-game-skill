@@ -56,13 +56,9 @@ Adding a runtime file requires updating both the copy logic in `build_staging()`
 
 ### Version stamping
 
-`src/predictioneers_game/__init__.py` ships a committed placeholder (`__version__ = "0.0.0+placeholder"`). `make build` reads the base version from `pyproject.toml`, appends the short git SHA (plus `.dirty` if the worktree has uncommitted changes, or `+nogit` if git is unavailable), and:
+`make build` reads the base version from `pyproject.toml`, appends the short git SHA (plus `.dirty` if the worktree has uncommitted changes, or `+nogit` if git is unavailable), and writes it to `VERSION` and `scripts/_version.py` inside the archive (both listed in `EXPECTED_MANIFEST`). The build never writes to the source tree: it stages in a temporary directory and moves the finished zip into place in one step. `python scripts/build_skill.py --out-dir DIR` builds somewhere other than `dist/`; the tests use it so they never touch `dist/`. `src/predictioneers_game/__init__.py` keeps a committed placeholder (`__version__ = "0.0.0+placeholder"`) as the last fallback.
 
-- temporarily rewrites `__init__.py` so installed-package consumers see the stamped version,
-- writes `VERSION` and `scripts/_version.py` into the archive (both listed in `EXPECTED_MANIFEST`),
-- restores the placeholder in a `finally` block so a clean source tree is never left mutated by a normal build.
-
-`generate_presentation.py:_resolve_skill_version()` mirrors the same dual-mode resolution as `default_template_dir()`: it loads `scripts/_version.py` from a sibling directory in the archive layout, or falls back to `predictioneers_game.__version__` for the installed-package layout. The result is piped into the Jinja context as `skill_version` and rendered into the HTML `<head>` as `<meta name="generator">`. Don't break either side of this resolution.
+`generate_presentation.py:_resolve_skill_version()` mirrors the same dual-mode resolution as `default_template_dir()`: it loads `scripts/_version.py` from a sibling directory in the archive layout, or falls back to the installed package's metadata version (then the placeholder) for the source layout. The result is piped into the Jinja context as `skill_version` and rendered into the HTML `<head>` as `<meta name="generator">`. Don't break either side of this resolution.
 
 ### Two-file rendering contract
 
@@ -105,3 +101,4 @@ Typical workflow:
 - Ruff config in `pyproject.toml` selects E,F,I,UP,B,SIM,C4,PIE,RUF,PTH,RET,ARG (with `ARG001` ignored for protocol-style unused args).
 - Tests live in `tests/` (shared inputs under `tests/fixtures/`), run from `src/` via `pythonpath = ["src"]` in pytest config.
 - `dist/` is gitignored and recreated by the build. The built `.skill` archive is reproducible (fixed `ZIP_TIMESTAMP`, deterministic modes).
+- CI (`.github/workflows/ci.yml`) runs `make check` on Python 3.12 for pushes to `main` and for pull requests. Pushing a `v*` tag runs `.github/workflows/release.yml`, which checks the tag against the `pyproject.toml` version, runs `make check`, and publishes the archive with a `.sha256` file and a build-provenance attestation. Workflow actions are pinned to commit SHAs (version in a trailing comment); `.github/dependabot.yml` proposes action and uv updates weekly.

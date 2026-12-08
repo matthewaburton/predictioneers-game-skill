@@ -6,12 +6,13 @@ import itertools
 import json
 import math
 import warnings
+from collections.abc import Callable
 from typing import Any, cast
 
 import pytest
 
 from predictioneers_game import BDMModel
-from predictioneers_game.bdm_engine import ActorData, Offer
+from predictioneers_game.bdm_engine import ActorData, Offer, UtilityBundle
 
 
 def _two_actor_model() -> BDMModel:
@@ -225,6 +226,128 @@ def test_base_utilities_have_expected_ordering() -> None:
     assert utilities["t_better"] in {0, 1}
 
 
+def _dyad_utilities(
+    i_pos: float, j_pos: float, median: float, *, risk: float = 1.0
+) -> UtilityBundle:
+    """``_base_utilities`` for challenger I against target J at ``median``."""
+    model = BDMModel(status_quo_probability=0.5)
+    model.add_actor("I", position=i_pos, capability=50, salience=50)
+    model.add_actor("J", position=j_pos, capability=50, salience=50)
+    return model._base_utilities(
+        model.actors, perspective="I", target="J", median=median, risk=risk
+    )
+
+
+@pytest.mark.parametrize(
+    ("i_pos", "j_pos", "median", "t_better"),
+    [
+        pytest.param(20, 60, 40, 1, id="case1-median-between-i-and-j"),
+        pytest.param(20, 40, 60, 0, id="case2-j-between-i-and-median"),
+        pytest.param(50, 20, 60, 1, id="case3A-i-between-median-nearer"),
+        pytest.param(50, 40, 80, 0, id="case3B-i-between-median-farther"),
+        pytest.param(40, 70, 40, 1, id="challenger-at-median"),
+    ],
+)
+def test_no_challenge_indicator_follows_scholz_cases(
+    i_pos: float, j_pos: float, median: float, t_better: int
+) -> None:
+    """T for the four geometric cases of Scholz et al. (2011) section 3.1.
+
+    Cases 1 and 3A put the median nearer the challenger than the target is,
+    so T = 1; cases 2 and 3B put it farther, so T = 0.
+    """
+    assert _dyad_utilities(i_pos, j_pos, median)["t_better"] == t_better
+
+
+@pytest.mark.parametrize(
+    ("i_pos", "j_pos", "median"),
+    [
+        pytest.param(20, 60, 60, id="target-at-median"),
+        pytest.param(50, 30, 70, id="target-mirrors-median"),
+    ],
+)
+def test_no_challenge_indicator_tie_resolves_to_better(
+    i_pos: float, j_pos: float, median: float
+) -> None:
+    """The tie |x_i - mu| == |x_i - x_j| gives T = 1 (the engine's `<=`).
+
+    Scholz's figures are all strict, so this is an interpretive choice
+    (methodology.md, 'No-challenge T at ties'). It decides a lot: at a tie
+    d_b is twice d, so U_b equals U_s and U_w equals U_f, and the choice
+    decides whether the target's move scores as the challenger's success or
+    its failure. The strict reading moves the sample's forecast from 50 to
+    60.
+    """
+    utilities = _dyad_utilities(i_pos, j_pos, median)
+    assert utilities["t_better"] == 1
+    assert utilities["better"] == pytest.approx(utilities["success"])
+    assert utilities["worse"] == pytest.approx(utilities["failure"])
+
+
+@pytest.mark.parametrize(
+    ("risk", "expected"),
+    [
+        # Range 0-100, i=20, j=60, mu=40: d = 0.4 and d_b = 0.2 + 0.4 = 0.6, so
+        # U_s = 2-4(0.3)^r, U_f = 2-4(0.7)^r, U_b = 2-4(0.35)^r,
+        # U_w = 2-4(0.65)^r and U_sq = 2-4(0.5)^r.
+        (1.0, (0.8, -0.8, 0.6, -0.6, 0.0)),
+        (0.5, (-0.1908902, -1.3466401, -0.3664319, -1.2249031, -0.8284271)),
+    ],
+)
+def test_base_utilities_match_hand_computation(
+    risk: float, expected: tuple[float, ...]
+) -> None:
+    utilities = _dyad_utilities(20, 60, 40, risk=risk)
+    actual = (
+        utilities["success"],
+        utilities["failure"],
+        utilities["better"],
+        utilities["worse"],
+        utilities["status_quo"],
+    )
+    assert actual == pytest.approx(expected, abs=1e-6)
+
+
+@pytest.mark.parametrize(("target", "t_better"), [("Dove", 1), ("Broker", 0)])
+def test_expected_utility_weights_no_challenge_branch_by_one_minus_q(
+    target: str, t_better: int
+) -> None:
+    """EU_ij at Q = 0.5, rebuilt by hand from the engine's own utilities.
+
+    Hawk (10) challenges with the median at 70. Dove (80) is farther from
+    Hawk than the median is, so T = 1; Broker (30) is nearer, so T = 0. The
+    base-utility tests cannot see a U_b/U_w swap or a dropped (1 - Q) inside
+    _expected_utility, and the EEC-9 paper oracle runs at Q = 1, where that
+    term is multiplied by zero.
+    """
+    q = 0.5
+    model = BDMModel(status_quo_probability=q)
+    model.add_actor("Hawk", position=10, capability=60, salience=80)
+    model.add_actor("Broker", position=30, capability=40, salience=60)
+    model.add_actor("Dove", position=80, capability=50, salience=70)
+    entry = model._expected_utility(
+        model.actors, challenger="Hawk", target=target, median=70.0, risk=0.7
+    )
+    utilities = entry["utilities"]
+    assert utilities["t_better"] == t_better
+    assert utilities["better"] != pytest.approx(utilities["worse"])
+    probability = entry["probability"]
+    assert 0.0 < probability < 0.5
+
+    salience = model.actors[target]["sal"] / 100.0
+    challenge = (
+        salience
+        * (
+            probability * utilities["success"]
+            + (1.0 - probability) * utilities["failure"]
+        )
+        + (1.0 - salience) * utilities["success"]
+    )
+    moved = utilities["better"] if t_better else utilities["worse"]
+    no_challenge = q * utilities["status_quo"] + (1.0 - q) * moved
+    assert entry["expected_utility"] == pytest.approx(challenge - no_challenge)
+
+
 def test_expected_utility_quadrant_for_emissions_benchmark() -> None:
     """Belgium-France is a COMPROMISE contest in the Scholz Table 2 reproduction.
 
@@ -281,16 +404,13 @@ def test_uniform_fixture_records_risk_degeneracy() -> None:
 
 
 def _actor(pos: float, cap: float = 50.0, sal: float = 50.0) -> ActorData:
-    return cast(
-        ActorData,
-        {
-            "pos": pos,
-            "cap": cap,
-            "sal": sal,
-            "color": "#000000",
-            "rationale": "",
-        },
-    )
+    return {
+        "pos": pos,
+        "cap": cap,
+        "sal": sal,
+        "color": "#000000",
+        "rationale": "",
+    }
 
 
 def test_uniform_fixture_emits_total_convergence_warning() -> None:
@@ -740,6 +860,114 @@ def test_offer_selection_tie_breakers() -> None:
     assert accepted[0]["challenger"] == "Alpha"
 
 
+def _tie_break_model() -> BDMModel:
+    model = BDMModel(status_quo_probability=0.7)
+    for name, position in (("Alpha", 30), ("Beta", 70), ("Gamma", 45), ("Target", 50)):
+        model.add_actor(name, position=position, capability=10, salience=100)
+    return model
+
+
+@pytest.mark.parametrize("offer_type", ["conflict", "capitulation"])
+def test_conflict_and_capitulation_tie_breaks(offer_type: str) -> None:
+    """Least movement, then the higher challenger EU, then the actor name.
+
+    Target sits at 50. Alpha (30) and Beta (70) are equally far from it, so
+    their offers tie on movement; Gamma (45) is nearer than either.
+    """
+    model = _tie_break_model()
+
+    def winner(*offers: Offer) -> Offer:
+        new_actors, accepted, _ = model._select_moves(model.actors, list(offers))
+        (selected,) = accepted
+        assert new_actors["Target"]["pos"] == selected["proposed_pos"]
+        return selected
+
+    alpha_low = _offer("Alpha", offer_type=offer_type, challenger_eu=1, proposed_pos=30)
+    beta_high = _offer("Beta", offer_type=offer_type, challenger_eu=9, proposed_pos=70)
+    beta_low = _offer("Beta", offer_type=offer_type, challenger_eu=1, proposed_pos=70)
+    gamma_low = _offer("Gamma", offer_type=offer_type, challenger_eu=1, proposed_pos=45)
+
+    assert winner(gamma_low, beta_high)["challenger"] == "Gamma"
+    assert winner(alpha_low, beta_high)["challenger"] == "Beta"
+    assert winner(beta_low, alpha_low)["challenger"] == "Alpha"
+
+
+def test_compromise_outranks_capitulation() -> None:
+    model = _tie_break_model()
+    _, accepted, _ = model._select_moves(
+        model.actors,
+        [
+            _offer(
+                "Gamma", offer_type="capitulation", challenger_eu=9, proposed_pos=45
+            ),
+            _offer("Beta", offer_type="compromise", challenger_eu=1, proposed_pos=60),
+        ],
+    )
+    assert [(offer["challenger"], offer["offer_type"]) for offer in accepted] == [
+        ("Beta", "compromise")
+    ]
+
+
+def test_stationary_run_with_zero_epsilon_converges_in_round_one() -> None:
+    """Epsilon 0 reaches the boundary: a zero shift converges and is no move."""
+    model = BDMModel(status_quo_probability=0.5, convergence_epsilon=0.0)
+    for name in ("A", "B", "C"):
+        model.add_actor(name, position=50, capability=40, salience=60)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        results = model.run(num_rounds=3)
+    assert [r["max_shift"] for r in results["rounds"]] == [0.0, 0.0, 0.0]
+    assert results["converged"] is True
+    assert results["ever_moved"] is False
+    assert results["convergence_round"] == 1
+
+
+def test_ever_moved_agrees_with_converged_below_recorded_precision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A shift that rounds to 0.0 in the record still counts as a move."""
+    model = BDMModel(status_quo_probability=0.5, convergence_epsilon=0.0)
+    for name in ("A", "B", "C"):
+        model.add_actor(name, position=50, capability=40, salience=60)
+    select_moves = model._select_moves
+
+    def tiny_shift(
+        actors: dict[str, ActorData], offers: list[Offer]
+    ) -> tuple[dict[str, ActorData], list[Offer], float]:
+        new_actors, accepted, _ = select_moves(actors, offers)
+        return new_actors, accepted, 1e-7
+
+    monkeypatch.setattr(model, "_select_moves", tiny_shift)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        results = model.run(num_rounds=1)
+    assert results["rounds"][0]["max_shift"] == 0.0
+    assert results["converged"] is False
+    assert results["ever_moved"] is True
+
+
+@pytest.mark.parametrize(
+    ("pos", "cap", "sal", "message"),
+    [
+        (101.0, 50.0, 50.0, "Position for 'Alpha'"),
+        (-1.0, 50.0, 50.0, "Position for 'Alpha'"),
+        (math.nan, 50.0, 50.0, "Position for 'Alpha'"),
+        (50.0, 150.0, 50.0, "Capability for 'Alpha'"),
+        (50.0, -0.5, 50.0, "Capability for 'Alpha'"),
+        (50.0, 50.0, 100.5, "Salience for 'Alpha'"),
+        (50.0, 50.0, -1.0, "Salience for 'Alpha'"),
+    ],
+)
+def test_run_rejects_out_of_range_actors_override(
+    pos: float, cap: float, sal: float, message: str
+) -> None:
+    """run(actors_override=...) bypasses add_actor, so run checks the ranges."""
+    model = _two_actor_model()
+    override = {"Alpha": _actor(pos, cap, sal), "Beta": _actor(20.0)}
+    with pytest.raises(ValueError, match=message):
+        model.run(num_rounds=1, actors_override=override)
+
+
 def test_scholz_2011_emissions_trajectory() -> None:
     """Paper-oracle test against Scholz, Calbert & Smith (2011) Table 2.
 
@@ -753,12 +981,16 @@ def test_scholz_2011_emissions_trajectory() -> None:
 
     All 8 medians match within abs=0.4 and all 8 means within abs=0.2. This
     reproduces both the early ascent to ~9.9 and the round-6 collapse to
-    ~7.4, including the recovery in rounds 7-8.
+    ~7.4, including the recovery in rounds 7-8. The worst miss is round 2
+    (9.62 against 9.9): the engine reaches the 9.9 plateau one round late.
 
     Belgium's round-1 position lands at 8.43 (paper round-1 median: 8.4).
-    Belgium's round-4 collapse to 4.82 (paper round-6 median collapse) is
-    the dynamic Scholz documents as "in general the results do not
-    stabilise" (paper section 8).
+    Belgium accepts France's compromise in every round but round 4, where
+    Germany's compromise sends it to 4.82. jmckib's comments call that move
+    Belgium-Netherlands; the Netherlands and Germany both sit at 4.0, and
+    the engine's challenger is Germany. The median follows in round 6, the
+    dynamic Scholz documents as "in general the results do not stabilise"
+    (paper section 8).
 
     The reproduction relies on four interpretive choices documented in
     skill/references/methodology.md Section 5 (Ambiguity Ledger):
@@ -794,6 +1026,20 @@ def test_scholz_2011_emissions_trajectory() -> None:
     # round-1 median of 8.4 (Belgium is the moving piece in round 1).
     belgium_round1 = results["position_history"]["Belgium"][1]
     assert belgium_round1 == pytest.approx(8.4, abs=0.1)
+
+    # Who moves Belgium each round: France's compromise, except Germany's in
+    # round 4, which drops Belgium to 4.82 two rounds before the median falls.
+    belgium_offers = [
+        [
+            (offer["challenger"], offer["offer_type"])
+            for offer in round_result["accepted_offers"]
+            if offer["target"] == "Belgium"
+        ]
+        for round_result in results["rounds"]
+    ]
+    challengers = ["France"] * 3 + ["Germany"] + ["France"] * 4
+    assert belgium_offers == [[(name, "compromise")] for name in challengers]
+    assert results["position_history"]["Belgium"][4] == pytest.approx(4.82, abs=0.01)
 
     # Round-6 collapse: median drops sharply from the high-9s plateau.
     # Verify the collapse happens at round 6 and recovery follows.
@@ -958,6 +1204,103 @@ def test_export_model_includes_non_baseline_scenario_diagnostics() -> None:
     assert scenario["changes"] == {"Beta": {"position": 40.0}}
     assert len(scenario["median_positions"]) == 3
     assert scenario["median_positions"][-1] == scenario["median"]
+
+
+def _two_actor_with_scenario() -> BDMModel:
+    model = _two_actor_model()
+    model.create_scenario("Beta Moderates", changes={"Beta": {"position": 40}})
+    return model
+
+
+def _emissions_with_scenario() -> BDMModel:
+    model = _emissions_model(q=0.5)
+    model.create_scenario("UK Disengages", changes={"UK": {"salience": 30}})
+    return model
+
+
+RUN_DIAGNOSTIC_FIELDS = (
+    "converged",
+    "ever_moved",
+    "convergence_round",
+    "polarization_index",
+    "degeneracy_warnings",
+    "median_stability",
+    "median_pivot",
+    "cautions",
+)
+
+
+@pytest.mark.parametrize(
+    ("build", "moves"),
+    [(_two_actor_with_scenario, False), (_emissions_with_scenario, True)],
+    ids=["two-actor-static", "eec9-q0.5-moving"],
+)
+def test_export_values_match_the_run(
+    build: Callable[[], BDMModel], *, moves: bool
+) -> None:
+    """Every exported value is the run's own, not just a key that exists.
+
+    The fixtures differ on every flag: the two-actor model never moves and
+    converges at once, while EEC-9 at Q=0.5 is still moving after two rounds
+    with its median far from its mean. So hardcoding a flag, exporting the
+    starting positions, or exporting the weighted mean as the prediction
+    fails at least one of them.
+    """
+    model = build()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        results = model.run_all_scenarios(num_rounds=2)
+    exported = json.loads(model.export_model(results))
+
+    def round_trip(value: object) -> object:
+        return json.loads(json.dumps(value))
+
+    baseline = cast("dict[str, Any]", results["baseline"])
+    assert baseline["ever_moved"] is moves
+    assert baseline["converged"] is not moves
+    if moves:
+        assert baseline["final_median_position"] != pytest.approx(
+            baseline["final_weighted_mean"], abs=1.0
+        )
+
+    for field in (
+        "run_config",
+        "position_history",
+        "median_positions",
+        "weighted_means",
+        "rounds",
+        *RUN_DIAGNOSTIC_FIELDS,
+    ):
+        assert exported[field] == round_trip(baseline[field]), field
+    assert exported["actors"] == [
+        {
+            "name": name,
+            "pos": data["pos"],
+            "cap": data["cap"],
+            "sal": data["sal"],
+            "color": data["color"],
+            "rationale": data["rationale"],
+        }
+        for name, data in model.actors.items()
+    ]
+
+    assert set(exported["scenarios"]) == set(results)
+    for key, run in results.items():
+        result = cast("dict[str, Any]", run)
+        scenario = exported["scenarios"][key]
+        final = result["final_median_position"]
+        assert scenario["prediction"] == final, key
+        assert scenario["median"] == final, key
+        assert scenario["median_positions"] == result["median_positions"], key
+        assert scenario["mean"] == result["final_weighted_mean"], key
+        assert scenario["actors"] == {
+            name: round(data["pos"], 3) for name, data in result["final_actors"].items()
+        }, key
+        for field in RUN_DIAGNOSTIC_FIELDS:
+            assert scenario[field] == round_trip(result[field]), (key, field)
+    if moves:
+        start = {actor["name"]: actor["pos"] for actor in exported["actors"]}
+        assert exported["scenarios"]["baseline"]["actors"] != start
 
 
 def test_create_scenario_accepts_valid_changes() -> None:

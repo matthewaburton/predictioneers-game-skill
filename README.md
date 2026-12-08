@@ -171,6 +171,15 @@ The web app at [claude.ai](https://claude.ai) and the Claude desktop chat app
    downloaded from a [GitHub release](https://github.com/matthewaburton/predictioneers-game-skill/releases).
 4. Toggle the skill on. It's now available in any new chat.
 
+Each release also lists a `.sha256` checksum and carries a build-provenance
+attestation. To check that a downloaded archive was built from this repository
+by its release workflow, run (with the file name you downloaded):
+
+```bash
+gh attestation verify predictioneers-game-v0.7.0.skill \
+  --repo matthewaburton/predictioneers-game-skill
+```
+
 These steps follow Anthropic's [Use skills in
 Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
 help article as of November 2026. Menu names change; if these don't match what

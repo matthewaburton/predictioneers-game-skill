@@ -27,6 +27,7 @@ from predictioneers_game.generate_presentation import (
     collect_cautions,
     content_warnings,
     default_template_dir,
+    load_yaml_or_json,
     main,
     reader_cautions,
     render,
@@ -143,6 +144,56 @@ def test_validate_model_rejects_non_hex_actor_color(
         validate_model(model)
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "expected"),
+    [
+        ("actors", [], "contains no actors"),
+        ("generated_at", 123, "generated_at must be a string"),
+    ],
+)
+def test_validate_model_rejects_bad_top_level_values(
+    tmp_path: Path, field: str, value: object, expected: str
+) -> None:
+    model = json.loads(_minimal_model_json(tmp_path).read_text(encoding="utf-8"))
+    model[field] = value
+    with pytest.raises(ValueError, match=expected):
+        validate_model(model)
+
+
+def test_main_rejects_a_non_string_generated_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    model["generated_at"] = 123
+    model_path.write_text(json.dumps(model), encoding="utf-8")
+    output = tmp_path / "out.html"
+
+    exit_code = _run_main(
+        monkeypatch, [model_path, FIXTURES / "minimal_content.yaml", "-o", output]
+    )
+
+    assert exit_code == EXIT_INPUT_VALIDATION
+    assert not output.exists()
+
+
+def test_main_rejects_content_that_is_not_a_mapping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content_path = tmp_path / "content.yaml"
+    content_path.write_text("- a list\n- not a mapping\n", encoding="utf-8")
+    output = tmp_path / "out.html"
+
+    exit_code = _run_main(
+        monkeypatch, [_minimal_model_json(tmp_path), content_path, "-o", output]
+    )
+
+    assert exit_code == EXIT_INPUT_VALIDATION
+    assert not output.exists()
+    with pytest.raises(ValueError, match="Expected mapping"):
+        load_yaml_or_json(content_path)
+
+
 def test_validate_content_rejects_incomplete() -> None:
     with pytest.raises(ValueError, match="missing required top-level keys"):
         validate_content({"metadata": {}})
@@ -163,9 +214,17 @@ def test_validate_content_requires_prediction_range_low_and_high() -> None:
         validate_content(content)
 
 
-def test_validate_content_rejects_non_numeric_range() -> None:
+@pytest.mark.parametrize(
+    "value",
+    [
+        "fifty",
+        # YAML reads `yes` as True, and bool is an int subclass in Python.
+        True,
+    ],
+)
+def test_validate_content_rejects_non_numeric_range(value: object) -> None:
     content = _load_minimal_content()
-    content["prediction"]["range_low"] = "fifty"
+    content["prediction"]["range_low"] = value
     with pytest.raises(ValueError, match="range_low must be numeric"):
         validate_content(content)
 
@@ -219,9 +278,16 @@ def test_validate_content_rejects_non_dict_scenario_caveats() -> None:
         validate_content(content)
 
 
-def test_validate_content_rejects_non_string_scenario_caveat_values() -> None:
+@pytest.mark.parametrize(
+    "caveats",
+    [{"baseline": 123}, {1: "A YAML key written as a bare number."}],
+    ids=["non-string-value", "non-string-key"],
+)
+def test_validate_content_rejects_non_string_scenario_caveats(
+    caveats: dict[object, object],
+) -> None:
     content = _load_minimal_content()
-    content["scenarios_section"]["scenario_caveats"] = {"baseline": 123}
+    content["scenarios_section"]["scenario_caveats"] = caveats
     with pytest.raises(ValueError, match="scenario_caveats must map string"):
         validate_content(content)
 
