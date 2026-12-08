@@ -61,17 +61,21 @@ their 2011 paper [*Unravelling Bueno De Mesquita's Group Decision Model*](https:
 The skill's [methodology documentation](skill/references/methodology.md)
 provides details on interpretation choices for Q (status-quo probability),
 zero-denominator probabilities, tie handling, and offer selection. It also
-lists the known failure modes (total convergence, post-convergence
-oscillation, low polarization, an unstable median, a knife-edge median,
-Q-near-1 stalemate, clustered-position median rigidity, uniform-risk
-degeneracy, and orientation sensitivity) so analysts know when a numerical
-result needs a closer look before it is treated as a prediction. The engine
-detects the first five. Three are degeneracy warnings (`TOTAL_CONVERGENCE`,
-`POST_CONVERGENCE_OSCILLATION`, `LOW_POLARIZATION`): the renderer refuses
-to build a report from a flagged run unless overridden. Two are cautions
-(`UNSTABLE_MEDIAN`, `KNIFE_EDGE_MEDIAN`): the report shows them next to the
-forecast, which should then be read as a range or a threshold. The other
-four are diagnostics the analyst checks by hand.
+lists the known failure modes (no disagreement, total convergence,
+post-convergence oscillation, low polarization, an unstable median, a
+knife-edge median, tie-rule sensitivity, Q-near-1 stalemate,
+clustered-position median rigidity, uniform-risk degeneracy, and orientation
+sensitivity) so analysts know when a numerical result needs a closer look
+before it is treated as a prediction. The engine detects the first seven.
+Two are degeneracy warnings (`NO_DISAGREEMENT`,
+`POST_CONVERGENCE_OSCILLATION`): the renderer refuses to build a report from
+a flagged run unless overridden. Five are cautions (`TOTAL_CONVERGENCE`,
+`LOW_POLARIZATION`, `UNSTABLE_MEDIAN`, `KNIFE_EDGE_MEDIAN`,
+`TIE_RULE_SENSITIVE`): the report shows them next to the forecast, which
+should then be read as a judgment call, a range or a threshold. Tie-rule
+sensitivity matters most: below Q = 1 the paper leaves open how a tie is
+read, and the other reading changes most forecasts, so every run reports
+both. The other four are diagnostics the analyst checks by hand.
 
 ### Agent Skill Packaging
 

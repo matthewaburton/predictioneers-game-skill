@@ -97,6 +97,18 @@ def test_runner_writes_a_renderable_model_and_a_summary(
     assert len(baseline["max_shift_by_round"]) == 2
     assert summary["orientation_check"]["prediction"] == baseline["prediction"]
     assert "mirrored_prediction" in summary["orientation_check"]
+    # Each run reports its median under the other tie reading too.
+    assert baseline["tie_rule_check"] == model["tie_rule_check"]
+    assert set(baseline["tie_rule_check"]) == {
+        "applies",
+        "strict_final_median",
+        "strict_median_positions",
+        "strict_min",
+        "strict_max",
+        "strict_stable",
+        "max_difference",
+        "sensitive",
+    }
     (pair,) = summary["alliance_round1"]
     assert pair["pair"] == ["Alpha", "Beta"]
     assert 0.0 <= pair["share_for_a"] <= 1.0

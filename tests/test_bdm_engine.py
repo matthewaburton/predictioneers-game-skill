@@ -12,7 +12,14 @@ from typing import Any, cast
 import pytest
 
 from predictioneers_game import BDMModel
-from predictioneers_game.bdm_engine import ActorData, Offer, UtilityBundle
+from predictioneers_game.bdm_engine import (
+    ActorData,
+    MedianPivot,
+    MedianStability,
+    Offer,
+    TieRuleCheck,
+    UtilityBundle,
+)
 
 
 def _two_actor_model() -> BDMModel:
@@ -285,6 +292,146 @@ def test_no_challenge_indicator_tie_resolves_to_better(
 
 
 @pytest.mark.parametrize(
+    ("i_pos", "j_pos", "median", "t_better"),
+    [
+        pytest.param(20, 60, 60, 0, id="target-at-median"),
+        pytest.param(50, 30, 70, 0, id="target-mirrors-median"),
+        pytest.param(20, 60, 40, 1, id="case1-unchanged"),
+        pytest.param(20, 40, 60, 0, id="case2-unchanged"),
+    ],
+)
+def test_strict_tie_reading_flips_only_ties(
+    i_pos: float, j_pos: float, median: float, t_better: int
+) -> None:
+    """The diagnostic re-run's reading: T = 0 at a tie, Scholz's cases as before."""
+    model = BDMModel(status_quo_probability=0.5)
+    model.add_actor("I", position=i_pos, capability=50, salience=50)
+    model.add_actor("J", position=j_pos, capability=50, salience=50)
+    model._strict_no_challenge_tie = True
+    utilities = model._base_utilities(
+        model.actors, perspective="I", target="J", median=median, risk=1.0
+    )
+    assert utilities["t_better"] == t_better
+
+
+def test_tie_rule_check_flags_the_sample() -> None:
+    """The sample holds at 50 under `<=` and ends at 60 under the strict reading."""
+    model = _active_crisis_model(q=0.5)
+    with pytest.warns(UserWarning, match="TIE_RULE_SENSITIVE"):
+        results = model.run(num_rounds=8)
+
+    check = results["tie_rule_check"]
+    assert results["final_median_position"] == 50.0
+    assert check == {
+        "applies": True,
+        "strict_final_median": 60.0,
+        "strict_median_positions": [
+            50.0,
+            45.0,
+            60.0,
+            45.0,
+            60.0,
+            60.0,
+            60.0,
+            60.0,
+            60.0,
+        ],
+        # It swings early but holds at 60 through 8 more rounds.
+        "strict_min": 60.0,
+        "strict_max": 60.0,
+        "strict_stable": True,
+        "max_difference": 10.0,
+        "sensitive": True,
+    }
+    (caution,) = [c for c in results["cautions"] if c.startswith("TIE_RULE_SENSITIVE")]
+    assert caution.startswith("TIE_RULE_SENSITIVE: the final median is 50, but")
+    assert "it is 60 (medians by round: 50, 45, 60, 45, 60, 60, 60, 60, 60)." in caution
+    assert "doesn't settle" not in caution
+    assert "report both readings" in caution
+    # The strict reading is only ever a diagnostic.
+    assert model._strict_no_challenge_tie is False
+    assert results["degeneracy_warnings"] == []
+
+
+def _stability(low: float, high: float) -> MedianStability:
+    return {
+        "extra_rounds": 2,
+        "min": low,
+        "max": high,
+        "range": high - low,
+        "stable": high - low <= 5,
+    }
+
+
+def test_tie_caution_quotes_the_span_when_the_strict_run_does_not_settle() -> None:
+    """An unsettled strict run has no single answer, so the caution gives its span."""
+    model = _two_actor_model()
+    pivot: MedianPivot = {
+        "position": 50.0,
+        "actors": ["Alpha"],
+        "slack_share": 0.3,
+        "step": 5.0,
+        "flips": [],
+    }
+    check: TieRuleCheck = {
+        "applies": True,
+        "strict_final_median": 52.0,
+        "strict_median_positions": [50.0, 70.0, 52.0],
+        "strict_min": 52.0,
+        "strict_max": 70.0,
+        "strict_stable": False,
+        "max_difference": 20.0,
+        "sensitive": True,
+    }
+
+    (caution,) = model._cautions(50.0, _stability(50.0, 50.0), pivot, check)
+
+    assert "it is 52 (medians by round: 50, 70, 52)" in caution
+    assert "doesn't settle: 2 more rounds move it between 52 and 70" in caution
+
+
+def test_tie_rule_check_counts_a_strict_run_that_only_stops_near_the_forecast(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A strict run that ends 2 points away but swings 20 away is still sensitive."""
+    model = _active_crisis_model(q=0.5)
+    monkeypatch.setattr(
+        model, "_median_stability", lambda *_args: _stability(52.0, 70.0)
+    )
+
+    check = model._tie_rule_check(dict(model.actors), 2, [50.0, 50.0, 50.0])
+
+    assert check["strict_stable"] is False
+    assert check["max_difference"] == 20.0
+    assert check["sensitive"] is True
+
+
+def test_tie_rule_check_is_skipped_at_q_one() -> None:
+    """T is multiplied by 1 - Q = 0, so the reading cannot matter at Q = 1."""
+    model = _emissions_model(q=1.0)
+    results = model.run(num_rounds=4)
+    check = results["tie_rule_check"]
+    assert check["applies"] is False
+    assert check["sensitive"] is False
+    assert check["strict_median_positions"] == results["median_positions"]
+    assert not any(c.startswith("TIE_RULE_SENSITIVE") for c in results["cautions"])
+
+
+def test_tie_rule_check_resets_the_switch_after_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = _active_crisis_model(q=0.5)
+
+    def fail(*_args: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(model, "_simulate", fail)
+    with pytest.raises(RuntimeError, match="boom"):
+        model._tie_rule_check(dict(model.actors), 2, [50.0, 50.0, 50.0])
+    assert model._strict_no_challenge_tie is False
+
+
+@pytest.mark.parametrize(
     ("risk", "expected"),
     [
         # Range 0-100, i=20, j=60, mu=40: d = 0.4 and d_b = 0.2 + 0.4 = 0.6, so
@@ -398,7 +545,7 @@ def test_active_crisis_fixture_moves_in_first_three_rounds() -> None:
 
 def test_uniform_fixture_records_risk_degeneracy() -> None:
     model = _uniform_degenerate_model(q=0.5)
-    with pytest.warns(UserWarning, match="TOTAL_CONVERGENCE"):
+    with pytest.warns(UserWarning, match="NO_DISAGREEMENT"):
         results = model.run(num_rounds=1)
     assert results["rounds"][0]["risk_degenerate"] is True
 
@@ -413,11 +560,13 @@ def _actor(pos: float, cap: float = 50.0, sal: float = 50.0) -> ActorData:
     }
 
 
-def test_uniform_fixture_emits_total_convergence_warning() -> None:
+def test_uniform_fixture_emits_no_disagreement_warning() -> None:
     model = _uniform_degenerate_model(q=0.5)
-    with pytest.warns(UserWarning, match="TOTAL_CONVERGENCE"):
+    with pytest.warns(UserWarning, match="NO_DISAGREEMENT"):
         results = model.run(num_rounds=4)
-    assert any("TOTAL_CONVERGENCE" in w for w in results["degeneracy_warnings"])
+    assert any("NO_DISAGREEMENT" in w for w in results["degeneracy_warnings"])
+    # A start without disagreement blocks; it is not also a caution.
+    assert not any("TOTAL_CONVERGENCE" in c for c in results["cautions"])
 
 
 def test_active_crisis_run_has_no_degeneracy_warnings() -> None:
@@ -432,18 +581,17 @@ def test_detect_degeneracy_returns_empty_for_spread_actors() -> None:
     assert model._detect_degeneracy(actors) == []
 
 
-def test_detect_degeneracy_flags_total_convergence_for_multi_actor() -> None:
+def test_detect_degeneracy_flags_a_start_without_disagreement() -> None:
     model = _two_actor_model()
     actors = {"Alpha": _actor(50.0), "Beta": _actor(50.0), "Gamma": _actor(50.0)}
     warnings_out = model._detect_degeneracy(actors)
-    assert any("TOTAL_CONVERGENCE" in w for w in warnings_out)
+    assert any("NO_DISAGREEMENT" in w for w in warnings_out)
 
 
-def test_detect_degeneracy_skips_total_convergence_for_single_actor() -> None:
+def test_detect_degeneracy_skips_a_single_actor() -> None:
     model = _two_actor_model()
     actors = {"Alpha": _actor(50.0)}
-    warnings_out = model._detect_degeneracy(actors)
-    assert not any("TOTAL_CONVERGENCE" in w for w in warnings_out)
+    assert model._detect_degeneracy(actors) == []
 
 
 @pytest.mark.parametrize(
@@ -459,7 +607,9 @@ def test_total_convergence_uses_a_spread_tolerance(
     """Rounding to 0.1 used to catch 49.96/50.04 but miss 49.94/49.96."""
     model = _two_actor_model()
     actors = {"Alpha": _actor(positions[0]), "Beta": _actor(positions[1])}
-    assert any("TOTAL_CONVERGENCE" in w for w in model._detect_degeneracy(actors))
+    agreement = model._agreement(actors)
+    assert agreement is not None
+    assert agreement[0] == "total"
 
 
 def test_total_convergence_tolerance_scales_with_the_issue_range() -> None:
@@ -469,26 +619,55 @@ def test_total_convergence_tolerance_scales_with_the_issue_range() -> None:
     assert model._detect_degeneracy(actors) == []
 
 
-def test_total_convergence_says_when_actors_start_together() -> None:
+def test_no_disagreement_says_when_actors_start_together() -> None:
     model = BDMModel(status_quo_probability=0.7)
     for name in ("A", "B", "C"):
         model.add_actor(name, position=50, capability=50, salience=50)
-    with pytest.warns(UserWarning, match="TOTAL_CONVERGENCE"):
+    with pytest.warns(UserWarning, match="NO_DISAGREEMENT"):
         results = model.run(num_rounds=2)
     (warning,) = results["degeneracy_warnings"]
     assert "start at position 50.0" in warning
     assert "no disagreement" in warning
 
 
-def test_low_polarization_is_detected_by_the_engine() -> None:
+def test_a_start_near_agreement_is_no_disagreement() -> None:
     """Agents check degeneracy_warnings before writing prose, so it must be there."""
     model = BDMModel(status_quo_probability=0.7)
     for name, pos in (("A", 48), ("B", 50), ("C", 52)):
         model.add_actor(name, position=pos, capability=50, salience=50)
-    with pytest.warns(UserWarning, match="LOW_POLARIZATION"):
+    with pytest.warns(UserWarning, match="NO_DISAGREEMENT"):
         results = model.run(num_rounds=0)
-    assert any("LOW_POLARIZATION" in w for w in results["degeneracy_warnings"])
+    (warning,) = results["degeneracy_warnings"]
+    assert "little disagreement" in warning
     assert results["polarization_index"] < 0.05
+
+
+def test_convergence_from_disagreement_is_a_caution() -> None:
+    """A consensus can be a forecast, so the analyst judges it; nothing blocks."""
+    model = _two_actor_model()
+    start = {"A": _actor(20.0), "B": _actor(50.0), "C": _actor(80.0)}
+    together = {"A": _actor(50.0), "B": _actor(50.0), "C": _actor(50.0)}
+    close = {"A": _actor(48.0), "B": _actor(50.0), "C": _actor(52.0)}
+
+    (total,) = model._convergence_cautions(together, start)
+    assert total.startswith("TOTAL_CONVERGENCE: all 3 actors, who started apart,")
+    (low,) = model._convergence_cautions(close, start)
+    assert low.startswith("LOW_POLARIZATION:")
+    assert model._convergence_cautions(start, start) == []
+    # A start without disagreement is NO_DISAGREEMENT, never also a caution.
+    assert model._convergence_cautions(together, close) == []
+    assert model._detect_degeneracy(together, initial_actors=start) == []
+
+
+def test_a_run_that_converges_from_disagreement_cautions_but_does_not_block() -> None:
+    model = BDMModel(status_quo_probability=0.6, q_rationale="Dominant actor")
+    model.add_actor("Alpha", position=30, capability=90, salience=100)
+    model.add_actor("Beta", position=60, capability=20, salience=30)
+    model.add_actor("Gamma", position=60, capability=20, salience=30)
+    with pytest.warns(UserWarning, match="TOTAL_CONVERGENCE"):
+        results = model.run(num_rounds=1)
+    assert results["degeneracy_warnings"] == []
+    assert [c.split(":")[0] for c in results["cautions"]] == ["TOTAL_CONVERGENCE"]
 
 
 def test_low_polarization_skips_zero_power_models() -> None:
@@ -1144,6 +1323,7 @@ def test_export_model_schema() -> None:
         "degeneracy_warnings",
         "median_stability",
         "median_pivot",
+        "tie_rule_check",
         "cautions",
         "scenarios",
     }

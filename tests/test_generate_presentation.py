@@ -54,6 +54,16 @@ NEAR_AGREEMENT_ACTORS = (
     ("Gamma", 52, 50, 50),
 )
 KNIFE_EDGE_ACTORS = (("Alpha", 0, 50, 100), ("Beta", 100, 50, 100), ("Gamma", 50, 1, 1))
+# Both readings of the no-challenge tie give the same median, and nothing
+# else fires: a run with no caution at all.
+CLEAN_ACTORS = (("Alpha", 30, 60, 80), ("Beta", 20, 50, 70), ("Gamma", 45, 55, 60))
+# Actors who start apart and all end at 30 in one round: a consensus around
+# a dominant actor, which cautions but does not block.
+CONVERGING_ACTORS = (
+    ("Alpha", 30, 90, 100),
+    ("Beta", 60, 20, 30),
+    ("Gamma", 60, 20, 30),
+)
 
 
 def _minimal_model_json(
@@ -818,8 +828,8 @@ def test_main_detects_per_scenario_degeneracy(
 @pytest.mark.parametrize(
     ("actors", "code"),
     [
-        (COLOCATED_ACTORS, "TOTAL_CONVERGENCE"),
-        (NEAR_AGREEMENT_ACTORS, "LOW_POLARIZATION"),
+        pytest.param(COLOCATED_ACTORS, "NO_DISAGREEMENT", id="start-together"),
+        pytest.param(NEAR_AGREEMENT_ACTORS, "NO_DISAGREEMENT", id="start-close"),
     ],
 )
 def test_main_refuses_what_the_engine_flags(
@@ -843,6 +853,26 @@ def test_main_refuses_what_the_engine_flags(
     err = capsys.readouterr().err
     assert f"[baseline] {code}" in err
     assert err.count(f"] {code}") == 1  # the baseline's copy is not repeated
+
+
+def test_main_renders_a_convergence_from_disagreement_with_a_caution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_path = _minimal_model_json(tmp_path, actors=CONVERGING_ACTORS)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    assert model["degeneracy_warnings"] == []
+    assert [c.split(":")[0] for c in model["cautions"]] == ["TOTAL_CONVERGENCE"]
+    output_path = tmp_path / "presentation.html"
+
+    exit_code = _run_main(
+        monkeypatch,
+        [model_path, FIXTURES / "minimal_content.yaml", "-o", output_path],
+    )
+
+    assert exit_code == EXIT_OK
+    html = output_path.read_text(encoding="utf-8")
+    assert "<strong>Total convergence.</strong> Every actor ends at 30.0." in html
+    assert 'aria-label="Degenerate run warning"' not in html
 
 
 def test_main_rejects_a_model_from_an_older_engine(
@@ -926,7 +956,7 @@ def test_render_shows_degenerate_banner_and_citation_line(tmp_path: Path) -> Non
 
 
 def test_render_clean_run_has_no_banner_or_cautions(tmp_path: Path) -> None:
-    model_path = _minimal_model_json(tmp_path)
+    model_path = _minimal_model_json(tmp_path, actors=CLEAN_ACTORS)
     model = json.loads(model_path.read_text(encoding="utf-8"))
     assert model["degeneracy_warnings"] == []
     assert model["cautions"] == []
@@ -951,8 +981,27 @@ def _flip(
     }
 
 
+def _tie_check(
+    *, sensitive: bool, strict: float = 9.699, span: tuple[float, float] | None = None
+) -> dict[str, Any]:
+    low, high = span or (strict, strict)
+    return {
+        "applies": True,
+        "strict_final_median": strict,
+        "strict_median_positions": [7.0, strict],
+        "strict_min": low,
+        "strict_max": high,
+        "strict_stable": span is None,
+        "max_difference": max(abs(low - 9.699), abs(high - 9.699)),
+        "sensitive": sensitive,
+    }
+
+
 def test_reader_cautions_follow_the_engine_fields() -> None:
     run = {
+        "cautions": [],
+        "polarization_index": 0.4,
+        "tie_rule_check": _tie_check(sensitive=False),
         "median_stability": {
             "extra_rounds": 8,
             "min": 7.0,
@@ -994,6 +1043,58 @@ def test_reader_cautions_follow_the_engine_fields() -> None:
     assert reader_cautions(run) == []
 
 
+def test_reader_cautions_cover_convergence_and_the_tie_rule() -> None:
+    run = {
+        "cautions": [
+            "TOTAL_CONVERGENCE: all 3 actors, who started apart, end at 9.7.",
+            "TIE_RULE_SENSITIVE: the final median is 9.699, but 4.",
+        ],
+        "polarization_index": 0.0,
+        "tie_rule_check": _tie_check(sensitive=True, strict=4.0),
+        "median_stability": {
+            "extra_rounds": 8,
+            "min": 9.699,
+            "max": 9.699,
+            "range": 0.0,
+            "stable": True,
+        },
+        "median_pivot": {
+            "position": 9.699,
+            "actors": ["France"],
+            "slack_share": 0.2,
+            "step": 5.0,
+            "flips": [],
+        },
+    }
+
+    notes = reader_cautions(run)
+
+    assert [note["label"] for note in notes] == [
+        "Total convergence",
+        "Depends on a modeling choice",
+    ]
+    assert notes[0]["text"].startswith("Every actor ends at 9.7.")
+    assert "the analysis has to" in notes[0]["text"]
+    assert "one reading, which gives 9.7; the other gives 4.0" in notes[1]["text"]
+    assert "spanning both readings" in notes[1]["text"]
+
+    # An unsettled strict run: the page quotes its span, never one value.
+    run["tie_rule_check"] = _tie_check(sensitive=True, strict=4.0, span=(2.5, 8.0))
+    (_, tie_note) = reader_cautions(run)
+    assert (
+        "under the other the median doesn't settle, moving between 2.5 and 8.0"
+        in (tie_note["text"])
+    )
+    assert "the other gives" not in tie_note["text"]
+
+    run["cautions"] = ["LOW_POLARIZATION: final positions span only 0.031."]
+    run["polarization_index"] = 0.031
+    run["tie_rule_check"] = _tie_check(sensitive=False)
+    (note,) = reader_cautions(run)
+    assert note["label"] == "Near agreement"
+    assert "(polarization 0.031)" in note["text"]
+
+
 def test_render_shows_model_cautions_escaped(tmp_path: Path) -> None:
     actors = (("<Alpha>", 0, 50, 100), *KNIFE_EDGE_ACTORS[1:])
     model_path = _minimal_model_json(tmp_path, actors=actors)
@@ -1016,6 +1117,7 @@ def test_render_shows_model_cautions_escaped(tmp_path: Path) -> None:
     assert [note["label"] for note in scenarios["baseline"]["cautions"]] == [
         "Unstable median",
         "Knife-edge median",
+        "Depends on a modeling choice",
     ]
 
 
@@ -1297,6 +1399,19 @@ def _drop_scenario_actor(model: dict[str, Any]) -> None:
             lambda m: m["scenarios"]["baseline"].update(median_pivot=[]),
             r"scenarios\['baseline'\]\.median_pivot must be a mapping",
             id="scenario-pivot-list",
+        ),
+        pytest.param(
+            lambda m: m["tie_rule_check"].update(sensitive="yes"),
+            r"tie_rule_check\.sensitive must be true or false",
+            id="tie-flag-text",
+        ),
+        pytest.param(
+            lambda m: m["scenarios"]["baseline"]["tie_rule_check"].update(
+                strict_median_positions=[50, "60"]
+            ),
+            r"scenarios\['baseline'\]\.tie_rule_check\.strict_median_positions "
+            "must be a list of numbers",
+            id="scenario-tie-path-text",
         ),
         pytest.param(
             lambda m: m["median_pivot"].update(
