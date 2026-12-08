@@ -10,11 +10,17 @@ description: >
   qualify when the user wants a worked analysis; for a casual question, answer briefly and offer
   this analysis. The skill walks the user through a step-by-step analysis and produces both a
   quantitative model and an interactive data journalism piece presenting the findings.
+compatibility: >
+  Needs Python 3.11 or later. The model runner uses only the standard library; the report
+  renderer also needs jinja2 (and pyyaml for YAML files), which `uv run` installs from the
+  script's inline metadata.
 ---
 
 # The Predictioneer's Game — Expected Utility Analysis Skill
 
 This skill implements Bruce Bueno de Mesquita's expected utility model as a collaborative analytical workflow. The model predicts outcomes by treating a strategic situation as a game between rational actors with identifiable preferences, capabilities, and priorities. Use it for any situation where identifiable actors want different outcomes, hold different amounts of influence, and the result depends on their interaction: wars, trade disputes, corporate negotiations, legislative battles, standards fights, treaty talks, power struggles.
+
+This is an unofficial, open reconstruction of the model from published work. It is not affiliated with or endorsed by Bruce Bueno de Mesquita, his firms, or the publisher of *The Predictioneer's Game*; say so if the user asks, and don't present results as his.
 
 ## Paths and Outputs
 
@@ -50,6 +56,7 @@ Frame the situation as a single policy dimension: a 0-to-100 spectrum with concr
 - **Space waypoints by distance, not rank.** Utilities and compromise moves come from numeric distance, so a 10-point gap should mean roughly the same stakes anywhere on the axis. Equal spacing is a judgment to make deliberately, not a default.
 - **Fix the orientation and record it.** Keep the same outcome at 0 in every scenario. The engine is not mirror-symmetric, so relabelling the ends can change the forecast (Common Gotchas).
 - Scope it to the central strategic tension: not a single narrow issue, not everything at once. Subordinate dynamics show up as actor positions.
+- **Set a resolution date and map bands to events.** Agree on a calendar date by which the question resolves, and map 3-5 bands of the spectrum to events an observer could check on that date. Rounds are bargaining steps, not time: round 8 is not a date. Without a date and bands the forecast can never be scored. Put the date in the master question ("Where will X stand on the 0-100 scale on 2027-06-30?").
 
 Ask the user what core decision or outcome to predict, define the spectrum together, and agree on it before going on.
 
@@ -98,8 +105,8 @@ The runner has played out the rounds under the Scholz, Calbert & Smith (2011) re
 
 Check, for the baseline and each scenario:
 - **`degeneracy_warnings`.** If not empty, the final median is not a forecast yet. Common Gotchas says what each warning means and what to do.
-- **`cautions`.** These don't invalidate the run; they limit how much the single median can bear. `UNSTABLE_MEDIAN` comes with the `median_stability` `min`-`max` span, `KNIFE_EDGE_MEDIAN` with the `median_pivot.flips` that move it, `TIE_RULE_SENSITIVE` with `tie_rule_check`, and `TOTAL_CONVERGENCE` or `LOW_POLARIZATION` when actors who started apart end (nearly) together. Steps 6 and 7 and Common Gotchas say how to report them.
-- **`tie_rule_check`.** Below Q = 1 the forecast can depend on a tie the paper leaves open; the runner re-ran each run under the other reading. If `sensitive` is true, `strict_min`-`strict_max` is where the median sits under that reading from the last round on: one value when `strict_stable` is true, otherwise a span it keeps swinging across, which you report as a span. On random casts most forecasts are flagged, so expect it. Also read `median_pivot.slack_share`, the share of total effective power between the median and moving: a value of a few percent marks a near-threshold result even with no caution, because the caution tests only 5-point changes.
+- **`cautions`.** These don't invalidate the run; they limit how much the median can bear, or say that only you can judge it. Common Gotchas covers each code; Steps 6 and 7 say how to report them. Also read `median_pivot.slack_share`, the share of total effective power between the median and moving: a few percent marks a near-threshold result even with no caution, because the knife-edge test tries only 5-point changes.
+- **`tie_rule_check`.** Each run was re-run under the other reading of a tie the paper leaves open. If `sensitive`, `strict_min`-`strict_max` is the median under that reading: one value when `strict_stable`, otherwise a span to report as a span. Most runs below Q = 1 are flagged.
 - **`ever_moved`, `max_shift_by_round`, `convergence_round`.** If nobody moved, the run is an immediate stalemate, not a convergence; with a high Q, revisit the rationale. If `converged` is false, actors were still moving in the last round. When the median holds anyway (`median_stability.stable`), report it, but say which actors never settled and that their final positions are a snapshot.
 - **`distinct_final_positions`.** A meaningful result usually has at least 3.
 - **`risk_degenerate_rounds`.** If not empty, uniform security scores forced neutral risk; check whether the parameters are too uniform.
@@ -134,9 +141,10 @@ model_json = model.export_model(results)
 
 Produce a predicted range (not a single number) with a confidence estimate, what the range means concretely, the key structural insight, and what could invalidate it.
 
+- Build the range from named model outputs: the baseline median, the Q sweep, the scenarios, the `median_stability` span and `tie_rule_check`. Say in `range_label` which outputs set each end. If the forecast is an actor's own starting position and that actor never moved, the range must at least cover the position range you gave that actor in Step 3.
 - Emphasize direction over precision: "the outcome favors X" is more robust than "the outcome is 34.7".
 - If the baseline raised `UNSTABLE_MEDIAN`, the range must cover the `median_stability` span or the prose must say why not. If it raised `KNIFE_EDGE_MEDIAN`, present the outcome as a threshold and name what tips it. If it raised `TIE_RULE_SENSITIVE`, the range must span both the final median and the strict reading's `strict_min`-`strict_max`, or the prose must present the outcome as depending on that modeling choice (and, when `strict_stable` is false, say the other reading doesn't settle). Never pick the reading whose answer you prefer.
-- `prediction.confidence_pct` is your subjective probability that the outcome falls in the range. The model doesn't produce it; the page labels it "Analyst Confidence". Say what it rests on.
+- `prediction.confidence_pct` is your subjective probability that the outcome falls in the range by the resolution date. The model doesn't produce it; the page labels it "Analyst Confidence". Say what it rests on.
 - Separate what the model shows from editorial judgment, and note the model's limits: static capability, no escalation thresholds, no domestic politics, smooth concessions.
 - Don't cite accuracy rates for Bueno de Mesquita's models or base confidence on them: those figures describe his proprietary models with expert-panel inputs, come from non-peer-reviewed accounts, and don't carry over to this reconstruction or to web-researched inputs. This reconstruction has no published out-of-sample validation (`references/methodology.md`, "Evidence base").
 - Timestamp the analysis; the findings are perishable.
@@ -165,16 +173,16 @@ The renderer combines `model.json` with your prose into a single-file HTML data 
 ## Common Gotchas
 
 - **Q is not a default.** `status_quo_probability` is required; endpoint values `0.0` and `1.0` need extra justification (the runner lists the engine's warning under `notes`).
-- **`NO_DISAGREEMENT`: nothing to forecast.** The actors start at one position, or so close together that polarization is below 0.05. Check the positions; if they're right, tell the user there is nothing to forecast. The renderer refuses it.
-- **`TOTAL_CONVERGENCE` needs a judgment, not an actor-list edit.** Actors who started apart all end at one position. That is either a real consensus around a dominant actor or a bloc facing no modeled opposition (common in casts under 6 with one dominant actor). If you left out an actor with real leverage who would resist, add it and record why; never change the list just to clear the caution. If the consensus looks genuine, it is the forecast: say why you judge it genuine.
-- **`POST_CONVERGENCE_OSCILLATION`: apparent convergence didn't hold.** Positions settled, then moved again, so the final positions are not a forecast. Compare neighboring Q values and check for an omitted or double-counted actor.
-- **`LOW_POLARIZATION`: near-agreement.** Actors who started apart end distinct but with `polarization_index` below 0.05. Handle it like total convergence.
+- **`NO_DISAGREEMENT` (blocks): nothing to forecast.** The actors start at one position, or nearly so (polarization below 0.05). Check the positions; if they're right, tell the user.
+- **`TOTAL_CONVERGENCE`: judge it, don't edit it away.** Actors who started apart end at one position: a real consensus around a dominant actor, or a bloc facing no modeled opposition (common in casts under 6). If an actor with real leverage who would resist is missing, add it and record why; never change the list just to clear the caution. If the consensus looks genuine, it is the forecast: say why.
+- **`POST_CONVERGENCE_OSCILLATION` (blocks): apparent convergence didn't hold.** Positions settled, then moved again, so the final positions are not a forecast. Compare neighboring Q values and check for an omitted or double-counted actor.
+- **`LOW_POLARIZATION`: near-agreement.** Actors who started apart end nearly agreed (`polarization_index` below 0.05). Judge it like total convergence.
 - **`UNSTABLE_MEDIAN`: the final median is a snapshot.** Scholz et al. found the results "do not stabilise"; more rounds move this median by over 5% of the scale. Report the `median_stability` span. Changing the round count to clear it is the same mistake as editing actors.
 - **`KNIFE_EDGE_MEDIAN`: a 5-point change to one actor moves the median.** The median is the effective-power weighted median, so it flips when either side reaches half the power. Report the threshold (Step 6).
-- **`TIE_RULE_SENSITIVE`: the forecast depends on how a tie is read.** When a challenger weighs leaving alone a target that already sits at the median, Scholz et al. don't say whether the target's move counts as the challenger's success or failure. The engine reads it as success; `tie_rule_check` gives the median under the other reading, as a span when it doesn't settle. Neither has a benchmark, so report both (Step 7). It is common below Q = 1 and isn't a sign of a bad actor list.
-- **Warnings block, cautions don't.** The renderer refuses runs with `degeneracy_warnings` (`NO_DISAGREEMENT`, `POST_CONVERGENCE_OSCILLATION`) and shows cautions next to the forecast. The other failure modes (Q-near-1 stalemate, clustered-median rigidity, uniform-risk degeneracy, orientation sensitivity) are analyst checks read from the Step 5 diagnostics; `references/methodology.md` section 7 lists every mode and who detects it.
+- **`TIE_RULE_SENSITIVE`: the forecast depends on an open tie rule.** Neither reading has a benchmark, so report both (Step 7). It is common below Q = 1 and isn't a sign of a bad actor list.
+- **Warnings block, cautions don't.** The renderer refuses runs with `degeneracy_warnings` and shows cautions next to the forecast. The other failure modes (Q-near-1 stalemate, clustered-median rigidity, uniform-risk degeneracy, orientation sensitivity) are analyst checks read from the Step 5 diagnostics; `references/methodology.md` section 7 lists every mode and who detects it.
 - **Orientation matters.** The compromise rule favors offers toward 0, so the model is not mirror-symmetric; see `orientation_check`.
-- **Clustered medians look rigid.** Many actors at one waypoint can hold the median still while the weighted mean moves. Below Q = 1 a median that never leaves its round-0 value is common, largely because of the engine's tie reading: the actor at the median is rarely challenged. The forecast is then the starting median, and the dynamics moved other actors. Say so rather than presenting the trajectory as movement, and read `tie_rule_check`.
+- **A median that never moves.** Many actors at one waypoint can hold the median while the weighted mean moves, and below Q = 1 the engine's tie reading makes a frozen median common: leaving the median actor alone already scores as a success, so challenging it gains less. The forecast is then the starting median. Say so rather than presenting the trajectory as movement, and check `tie_rule_check`.
 - **Round 0 is the starting state** in every trajectory.
 
 ## Success Criteria / Output Contract
@@ -194,6 +202,8 @@ The analysis is complete only when:
 **Collaborate.** The user has domain knowledge you lack; ask for it on actors, estimates and gut checks.
 
 **Be honest about uncertainty.** The model is a thinking tool, not an oracle: "the model suggests", not "the model proves".
+
+**Use it responsibly.** Rationales about named individuals stick to their public conduct and statements, with sources; don't speculate about private lives, health or legal exposure. Election and violence forecasts carry a caveat that the result is a structured opinion, not a poll or an intelligence product. Decline to use the model to plan coercion, intimidation or harm, or to target private individuals. The model has no escalation thresholds, so it must not inform operational decisions in an armed conflict.
 
 **Attribution.** Suggest the user credit themselves "with Claude (Anthropic)"; this is a collaborative product.
 

@@ -102,8 +102,8 @@ Typical workflow:
 
 ## Conventions
 
-- Python 3.12, type hints throughout (TypedDicts for engine results).
+- Python 3.12 for development (`requires-python = ">=3.12"`); the archive scripts support 3.11 and exit 60 below it. Type hints throughout (TypedDicts for engine results).
 - Ruff config in `pyproject.toml` selects E,F,I,UP,B,SIM,C4,PIE,RUF,PTH,RET,ARG (with `ARG001` ignored for protocol-style unused args).
 - Tests live in `tests/` (shared inputs under `tests/fixtures/`), run from `src/` via `pythonpath = ["src"]` in pytest config.
 - `dist/` is gitignored and recreated by the build. The built `.skill` archive is reproducible (fixed `ZIP_TIMESTAMP`, deterministic modes).
-- CI (`.github/workflows/ci.yml`) runs `make check` on Python 3.12 for pushes to `main` and for pull requests. Pushing a `v*` tag runs `.github/workflows/release.yml`, which checks the tag against the `pyproject.toml` version, runs `make check`, and publishes the archive with a `.sha256` file and a build-provenance attestation. Workflow actions are pinned to commit SHAs (version in a trailing comment); `.github/dependabot.yml` proposes action and uv updates weekly.
+- CI (`.github/workflows/ci.yml`) runs `make check` on Python 3.12 for pushes to `main` and for pull requests, then runs the built archive's scripts on Python 3.11; a second job runs the tests on 3.13 and 3.14. Pushing a `v*` tag runs `.github/workflows/release.yml`, which checks the tag against the `pyproject.toml` version, runs `make check`, and publishes the archive with a `.sha256` file and a build-provenance attestation. Workflow actions are pinned to commit SHAs (version in a trailing comment); `.github/dependabot.yml` proposes action and uv updates weekly.

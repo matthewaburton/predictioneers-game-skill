@@ -4,6 +4,10 @@
   <img alt="The Predictioneer's Game Skill" src="docs/img/hero/hero-1824x768.png">
 </p>
 
+> **Unofficial.** This project is an independent, open reconstruction of a
+> published model. It is not affiliated with or endorsed by Bruce Bueno de
+> Mesquita, his firms, or the publisher of *The Predictioneer's Game*.
+
 ## Introduction
 
 ### "How does this end?"
@@ -109,7 +113,7 @@ system fonts if Google's servers are unreachable or slow.
 
 **Skill name:** `predictioneers-game`  
 **Python package:** `predictioneers-game` (`predictioneers_game`)  
-**Python:** 3.12 for development and tests (`requires-python = ">=3.12,<3.13"`). The skill archive's scripts also run on 3.11; they need 3.11 or later because of `datetime.UTC`.  
+**Python:** 3.12 or later for the package (`requires-python = ">=3.12"`); development and type checks target 3.12, and CI also runs the tests on 3.13 and 3.14. The skill archive's scripts need 3.11 or later (declared in SKILL.md's `compatibility` field); below that they exit with code 60 and say so, and CI runs them on 3.11.  
 **Dependencies at run time:** the engine and `run_model.py` use only the standard library. The renderer needs jinja2, plus pyyaml for YAML content; each script declares its dependencies inline (PEP 723), so `uv run scripts/generate_presentation.py ...` works without installing anything first.
 
 ## Repository Layout

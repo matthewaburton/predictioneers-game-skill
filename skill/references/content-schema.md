@@ -105,7 +105,7 @@ framework:
   paragraphs:
     - "What BDM is and why use it."
     - "Why it's appropriate for this question."
-  master_question: "Will X happen by date Y?"   # Rendered in a gold callout box
+  master_question: "Where will X stand on the 0-100 scale on 2027-06-30?"   # Gold callout box; positional and dated (SKILL.md Step 1)
   spectrum_explanation: |
     The spectrum runs from <strong style="color:var(--text-primary)">0</strong> — ...
     to <strong style="color:var(--text-primary)">100</strong> — ...

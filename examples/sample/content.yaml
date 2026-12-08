@@ -42,7 +42,7 @@ framework:
   paragraphs:
     - "Bruce Bueno de Mesquita's expected utility model treats political outcomes as the product of strategic bargaining between actors with different positions, capabilities, and stakes. Each round, every actor evaluates whether to challenge, compromise, capitulate, or stalemate against every other actor. Accepted moves shift positions and reshape the next round's bargaining."
     - "The model is appropriate for this kind of question because the situation has a clearly identifiable set of stakeholders, parameter estimates can be defended with public evidence, and the outcome of interest collapses onto a single ordinal spectrum. It is less useful where coalitions are fluid in unmodeled ways or where the spectrum is genuinely multidimensional."
-  master_question: "Where does the crisis settle on a 0–100 incumbent-to-challenger axis after 8 rounds of bargaining?"
+  master_question: "Where will the crisis stand on a 0–100 incumbent-to-challenger axis six months from now?"
   spectrum_explanation: |
     <strong>0</strong> represents full retention of executive authority by the incumbent under the current arrangement;
     <strong>100</strong> represents full transfer of power to the challenger through extra-institutional means.
