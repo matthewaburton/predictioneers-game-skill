@@ -134,6 +134,13 @@ def test_input_validation_rejects_out_of_range_values() -> None:
         model.add_actor("Bad", position=50, capability=50, salience=101)
 
 
+@pytest.mark.parametrize("color", ["red", "#abc", "#4a7fb5aa", "4a7fb5", ""])
+def test_add_actor_rejects_non_hex_color(color: str) -> None:
+    model = BDMModel(status_quo_probability=0.7)
+    with pytest.raises(ValueError, match="6-digit hex"):
+        model.add_actor("Alpha", position=50, capability=50, salience=50, color=color)
+
+
 def test_status_quo_probability_is_required_validated_and_exported() -> None:
     with pytest.raises(TypeError, match="status_quo_probability is required"):
         BDMModel()

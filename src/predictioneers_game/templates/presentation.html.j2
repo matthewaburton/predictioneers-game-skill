@@ -7,7 +7,17 @@
 <title>{{ metadata.title }}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400;1,700&family=Source+Sans+3:wght@300;400;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400;1,700&family=Source+Sans+3:wght@300;400;600&family=JetBrains+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400;1,700&family=Source+Sans+3:wght@300;400;600&family=JetBrains+Mono:wght@400;500&display=swap"></noscript>
+<script>
+  // Reveal animations are opt-in: without JavaScript the prose stays
+  // visible, and a later script error drops the class so nothing is
+  // left hidden at opacity 0.
+  document.documentElement.classList.add('js');
+  window.addEventListener('error', function () {
+    document.documentElement.classList.remove('js');
+  });
+</script>
 <style>
   :root {
     --bg-deep: #08090d;
@@ -615,8 +625,8 @@
   /* ANIMATIONS */
   @keyframes fadeUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
   @keyframes scrollPulse { 0%, 100% { opacity: 0.3; transform: scaleY(0.8); } 50% { opacity: 1; transform: scaleY(1); } }
-  .fade-in { opacity: 0; transform: translateY(20px); transition: opacity 0.7s ease, transform 0.7s ease; }
-  .fade-in.visible { opacity: 1; transform: translateY(0); }
+  .js .fade-in { opacity: 0; transform: translateY(20px); transition: opacity 0.7s ease, transform 0.7s ease; }
+  .js .fade-in.visible { opacity: 1; transform: translateY(0); }
 
   /* INLINE CAVEATS */
   .inline-caveat {
@@ -942,7 +952,7 @@
 
 <noscript>
   <div style="background: #7a2a2a; color: #e8e6e1; padding: 20px; text-align: center; font-family: system-ui, sans-serif; border-bottom: 2px solid #c9a84c;">
-    This presentation requires JavaScript to render its interactive sections (actor rows, dynamics, scenario tabs). Please enable JavaScript and reload the page.
+    The written analysis is complete without JavaScript, but the interactive sections (actor positions, round-by-round dynamics, scenario comparison and the Q-sensitivity chart) need it. Enable JavaScript and reload to see them.
   </div>
 </noscript>
 
@@ -1347,7 +1357,8 @@ function unpinTooltip() {
 tooltipClose.addEventListener('click', e => { e.stopPropagation(); unpinTooltip(); });
 document.addEventListener('click', e => {
   if (!pinnedKey) return;
-  if (e.target.closest('.actor-row, .q-chart-dot, .q-chart-dot-baseline, .tooltip')) return;
+  // Round buttons are excluded so a pinned actor survives stepping rounds.
+  if (e.target.closest('.actor-row, .round-btn, .q-chart-dot, .q-chart-dot-baseline, .tooltip')) return;
   unpinTooltip();
 });
 document.addEventListener('mousemove', e => {
@@ -1356,33 +1367,55 @@ document.addEventListener('mousemove', e => {
   }
 });
 
+function toggleActorPin(actor, row) {
+  if (pinnedKey === 'actor:' + actor.name) {
+    unpinTooltip();
+  } else {
+    pinTooltip(actor, row);
+  }
+}
+
+// Rows are built with DOM APIs, never innerHTML: actor names and colors
+// come from model.json and must not be parsed as markup.
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function makeActorRow(actor, pos, opts) {
+  const row = el('div', 'actor-row');
+  const track = el('div', 'actor-track');
+  const dot = el('div', opts.dotClass ? 'actor-dot ' + opts.dotClass : 'actor-dot');
+  dot.style.left = pos + '%';
+  dot.style.background = actor.color;
+  dot.style.boxShadow = '0 0 8px ' + actor.color + '55';
+  if (opts.animate) dot.style.transition = 'left 0.7s cubic-bezier(0.4,0,0.2,1)';
+  track.appendChild(dot);
+  const value = el('span', 'actor-influence', opts.valueText);
+  if (opts.muted) {
+    value.style.fontSize = '10px';
+    value.style.color = 'var(--text-muted)';
+  }
+  row.append(el('span', 'actor-name', actor.name), track, value);
+  row.addEventListener('mouseenter', e => showTooltip(e, actor));
+  row.addEventListener('mouseleave', hideTooltip);
+  row.addEventListener('click', e => {
+    e.stopPropagation();
+    toggleActorPin(actor, row);
+  });
+  return row;
+}
+
 function buildActorRows(containerId, actorData) {
   const container = document.getElementById(containerId);
-  container.innerHTML = '';
+  container.replaceChildren();
   const sorted = [...actorData].sort((a, b) => a.pos - b.pos);
   sorted.forEach(actor => {
-    const row = document.createElement('div');
-    row.className = 'actor-row';
-    row.innerHTML = `
-      <span class="actor-name">${actor.name}</span>
-      <div class="actor-track">
-        <div class="actor-dot ${dotSize(actor.share || '5')}"
-             style="left:${actor.pos}%; background:${actor.color}; box-shadow: 0 0 8px ${actor.color}55;"
-             data-name="${actor.name}"></div>
-      </div>
-      <span class="actor-influence">${actor.share ? actor.share + '%' : ''}</span>
-    `;
-    row.addEventListener('mouseenter', e => showTooltip(e, actor));
-    row.addEventListener('mouseleave', hideTooltip);
-    row.addEventListener('click', e => {
-      e.stopPropagation();
-      if (pinnedActorName === actor.name) {
-        unpinTooltip();
-      } else {
-        pinTooltip(actor, row);
-      }
-    });
-    container.appendChild(row);
+    container.appendChild(makeActorRow(actor, actor.pos, {
+      dotClass: dotSize(actor.share || '5'),
+      valueText: actor.share ? actor.share + '%' : '',
+    }));
   });
 }
 buildActorRows('actorRows', actorsWithShares);
@@ -1392,7 +1425,7 @@ let playing = false;
 
 function buildDynamicsRows(round) {
   const container = document.getElementById('dynamicsRows');
-  container.innerHTML = '';
+  container.replaceChildren();
   const sorted = [...actors].sort((a, b) => {
     const posA = positionHistory[a.name] ? positionHistory[a.name][round] : a.pos;
     const posB = positionHistory[b.name] ? positionHistory[b.name][round] : b.pos;
@@ -1400,26 +1433,11 @@ function buildDynamicsRows(round) {
   });
   sorted.forEach(actor => {
     const pos = positionHistory[actor.name] ? positionHistory[actor.name][round] : actor.pos;
-    const row = document.createElement('div');
-    row.className = 'actor-row';
-    row.innerHTML = `
-      <span class="actor-name">${actor.name}</span>
-      <div class="actor-track">
-        <div class="actor-dot" style="left:${pos}%; background:${actor.color}; box-shadow:0 0 8px ${actor.color}55; transition: left 0.7s cubic-bezier(0.4,0,0.2,1);" data-name="${actor.name}"></div>
-      </div>
-      <span class="actor-influence" style="font-size:10px; color:var(--text-muted);">${pos.toFixed(1)}</span>
-    `;
-    row.addEventListener('mouseenter', e => showTooltip(e, actor));
-    row.addEventListener('mouseleave', hideTooltip);
-    row.addEventListener('click', e => {
-      e.stopPropagation();
-      if (pinnedActorName === actor.name) {
-        unpinTooltip();
-      } else {
-        pinTooltip(actor, row);
-      }
-    });
-    container.appendChild(row);
+    container.appendChild(makeActorRow(actor, pos, {
+      animate: true,
+      muted: true,
+      valueText: pos.toFixed(1),
+    }));
   });
 }
 
@@ -1492,17 +1510,19 @@ function updateScenario(key) {
   const bar = document.getElementById('scenarioBar');
   bar.style.width = s.prediction + '%';
   const container = document.getElementById('actorComparison');
-  container.innerHTML = '';
-  const sorted = [...actors].sort((a, b) => (s.actors[a.name] || 0) - (s.actors[b.name] || 0));
+  container.replaceChildren();
+  // ?? rather than ||: a final position of 0 is a real value, not a gap.
+  const finalPos = actor => s.actors[actor.name] ?? actor.pos;
+  const sorted = [...actors].sort((a, b) => finalPos(a) - finalPos(b));
   sorted.forEach(actor => {
-    const finalPos = s.actors[actor.name] || actor.pos;
-    const row = document.createElement('div');
-    row.className = 'acb-row';
-    row.innerHTML = `
-      <span class="acb-name">${actor.name}</span>
-      <div class="acb-track"><div class="acb-fill" style="width:${finalPos}%; background:${actor.color};"></div></div>
-      <span class="acb-val">${finalPos.toFixed(1)}</span>
-    `;
+    const pos = finalPos(actor);
+    const row = el('div', 'acb-row');
+    const track = el('div', 'acb-track');
+    const fill = el('div', 'acb-fill');
+    fill.style.width = pos + '%';
+    fill.style.background = actor.color;
+    track.appendChild(fill);
+    row.append(el('span', 'acb-name', actor.name), track, el('span', 'acb-val', pos.toFixed(1)));
     container.appendChild(row);
   });
   document.querySelectorAll('.scenario-tab').forEach(tab => {

@@ -103,7 +103,7 @@ Four interactive elements; more would distract.
 3. **Scenario tabs** (Act V) — toggle between scenarios. Tab switch also swaps the inline scenario caveat block (if the analyst authored one for that scenario).
 4. **Citation copy** (Provenance footer) — copies the citation block; uses the async clipboard API with a `document.execCommand('copy')` fallback for `file://` origins where the clipboard API is rejected.
 
-JavaScript is required to render the interactive sections (actor rows, dynamics stepper, scenario tabs). When JS is unavailable, the template shows a `<noscript>` notice instead of leaving the panels blank. The provenance footer and citation block render server-side and remain readable without JS — only the Copy button is JS-dependent.
+JavaScript is required to render the interactive sections (actor rows, dynamics stepper, scenario comparison, Q-sensitivity chart). When JS is unavailable, the template shows a `<noscript>` notice instead of leaving the panels blank. All server-rendered prose stays readable without JS: the fade-in animation is opt-in through a `js` class that a `<head>` script adds, and that script removes the class again if any later script error fires, so a broken script cannot leave the text at opacity 0. The provenance footer and citation block also render server-side — only the Copy button is JS-dependent.
 
 ## 4. Styling and Theme
 
@@ -132,7 +132,7 @@ JavaScript is required to render the interactive sections (actor rows, dynamics 
 
 The palette is deliberately monochromatic — gold on near-black with neutral mid-tones. There is no `--safe` (green) or `--danger` (red); the page must not editorialize about outcome direction through CSS. The model doesn't say which end of the spectrum is "safer."
 
-Actor colors should be distinct but muted — they appear on a dark background and shouldn't compete with the gold accent. Avoid pure red, blue, or green. Desaturated, earthy tones work best.
+Actor colors should be distinct but muted — they appear on a dark background and shouldn't compete with the gold accent. Avoid pure red, blue, or green. Desaturated, earthy tones work best. Give each as a 6-digit hex string (`#rrggbb`): the dot glow appends a two-digit alpha suffix, so `add_actor()` and the renderer reject shorthand, 8-digit and named colors.
 
 **Typography scale:**
 - Hero title: clamp(36px, 6vw, 58px)
@@ -145,12 +145,12 @@ Actor colors should be distinct but muted — they appear on a dark background a
 **Layout:**
 - Max content width: 820px, centered
 - Section padding: 80px vertical
-- Scroll-triggered fade-in animations (IntersectionObserver, threshold 0.1)
+- Scroll-triggered fade-in animations (IntersectionObserver, threshold 0.1), scoped to `.js .fade-in` so the text is visible by default
 - Subtle noise texture overlay on body (SVG filter, opacity 0.03)
 
 ## 5. Data Integration
 
-The presentation is a single HTML file. All data is embedded as JavaScript objects — no external API calls, no dependencies beyond Google Fonts CDN. Without network access the page still works; text falls back to the generic `serif`, `sans-serif`, or `monospace` family that ends each `font-family` stack.
+The presentation is a single HTML file. All data is embedded as JavaScript objects — no external API calls, no dependencies beyond Google Fonts CDN. The font stylesheet loads without blocking first paint (`media="print"` swapped to `all` on load, with a `<noscript>` fallback), so the page renders immediately whether the font host is unreachable or hangs; text uses the generic `serif`, `sans-serif`, or `monospace` family that ends each `font-family` stack until the fonts arrive, or for good if they never do. Embedded data is serialized with `<`, `>` and `&` escaped as `\u003c`, `\u003e` and `\u0026`, so no string in `model.json` can close the `<script>` element, and the page builds actor rows with DOM text nodes rather than `innerHTML`.
 
 **Required data objects:**
 
