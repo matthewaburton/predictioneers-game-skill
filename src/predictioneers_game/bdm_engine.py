@@ -418,6 +418,11 @@ class BDMModel:
         `(wins, margin, -position)`: most pairwise wins first, then largest
         aggregate margin, then lower issue position as a deterministic
         tie-break.
+
+        Margins within 1e-9 of the best (relative or absolute) count as equal.
+        A head-to-head vote tie makes two candidates' margins equal in
+        exact arithmetic, and comparing the raw floats would let
+        summation-order noise override the lower-position tie-break.
         """
         candidates = sorted({data["pos"] for data in actors.values()})
         if len(candidates) == 1:
@@ -440,7 +445,15 @@ class BDMModel:
                     wins += 1
             scored.append(_CondorcetResult(candidate, wins, margin, tied))
 
-        return max(scored, key=lambda item: (item.wins, item.margin, -item.position))
+        best_wins = max(item.wins for item in scored)
+        contenders = [item for item in scored if item.wins == best_wins]
+        best_margin = max(item.margin for item in contenders)
+        finalists = [
+            item
+            for item in contenders
+            if math.isclose(item.margin, best_margin, rel_tol=1e-9, abs_tol=1e-9)
+        ]
+        return min(finalists, key=lambda item: item.position)
 
     def median_position(self, actors: dict[str, ActorData]) -> float:
         """Return the Condorcet/median-voter position for the current round.
@@ -726,28 +739,39 @@ class BDMModel:
         reconstruction. COMPROMISE concession follows Scholz eq. (35): the
         target moves by |target_eu| / challenger_eu of the gap to the
         challenger. See ambiguity ledger row 'Conflict movement'.
+
+        Co-located pairs are always a stalemate. With equal positions the
+        alliance probability is 0.5 and U_s equals U_f, so EU_ij and EU_ji
+        are equal in exact arithmetic; comparing them in floating point
+        would let summation-order noise of about one ulp manufacture a
+        zero-shift "conflict" that outranks every real offer to the target.
+        See ambiguity ledger row 'Co-located pairs'.
         """
         offer_type: OfferType = "stalemate"
         proposed_pos = target_pos
 
-        if challenger_eu > 0 and target_eu > 0:
-            if challenger_eu > target_eu:
-                offer_type = "conflict"
-                # Deterministic full move: target adopts challenger's
-                # position. Scholz Section 6.1 describes the outcome as a
-                # lottery, but the deterministic-full reading is what every
-                # known reproduction of Scholz Table 2 uses.
-                proposed_pos = challenger_pos
-        elif challenger_eu > 0 and target_eu < 0:
-            if challenger_eu > abs(target_eu):
-                offer_type = "compromise"
-                # Scholz et al. (2011) eq. (35): target concedes by
-                # |target_eu| / challenger_eu of the gap to the challenger.
-                concession = abs(target_eu) / challenger_eu
-                proposed_pos = target_pos + (challenger_pos - target_pos) * concession
-            else:
-                offer_type = "capitulation"
-                proposed_pos = challenger_pos
+        co_located = math.isclose(challenger_pos, target_pos, abs_tol=1e-12)
+        if not co_located:
+            if challenger_eu > 0 and target_eu > 0:
+                if challenger_eu > target_eu:
+                    offer_type = "conflict"
+                    # Deterministic full move: target adopts challenger's
+                    # position. Scholz Section 6.1 describes the outcome as a
+                    # lottery, but the deterministic-full reading is what
+                    # every known reproduction of Scholz Table 2 uses.
+                    proposed_pos = challenger_pos
+            elif challenger_eu > 0 and target_eu < 0:
+                if challenger_eu > abs(target_eu):
+                    offer_type = "compromise"
+                    # Scholz et al. (2011) eq. (35): target concedes by
+                    # |target_eu| / challenger_eu of the gap to the challenger.
+                    concession = abs(target_eu) / challenger_eu
+                    proposed_pos = (
+                        target_pos + (challenger_pos - target_pos) * concession
+                    )
+                else:
+                    offer_type = "capitulation"
+                    proposed_pos = challenger_pos
         proposed_pos = max(self.issue_min, min(self.issue_max, proposed_pos))
 
         return {
