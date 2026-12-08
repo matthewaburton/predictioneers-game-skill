@@ -171,7 +171,7 @@ After `make build`, you have a portable archive at
 ### Claude.ai (web app or desktop chat app)
 
 The web app at [claude.ai](https://claude.ai) and the Claude desktop chat app
-(macOS/Windows) share the same Skills UI.
+(macOS/Windows) share the same Plugins page.
 
 1. **Enable code execution.** On Free, Pro, Max, and Ultra plans:
    **Settings → Capabilities → Code execution and file creation** (called
@@ -179,11 +179,21 @@ The web app at [claude.ai](https://claude.ai) and the Claude desktop chat app
    Enterprise plans, an owner checks that code execution and Skills are both
    enabled under **Organization settings → Plugins & skills → Policy** (on by
    default for Team).
-2. Open **Customize → Skills**.
-3. Click **+**, then **Create skill**, then **Upload a skill**, and select
-   `dist/predictioneers-game.skill` (a ZIP archive), or the file you
+2. Open **Plugins** in the sidebar (or go to claude.ai/plugins), click
+   **Add**, then **Upload plugin**.
+3. Select `dist/predictioneers-game.skill`, or the `.skill` file you
    downloaded from a [GitHub release](https://github.com/matthewaburton/predictioneers-game-skill/releases).
-4. Toggle the skill on. It's now available in any new chat.
+   It uploads as it is: no need to unzip it or rename it to `.zip`. The
+   preview shows the skill's name and the start of its description; click
+   **Upload**.
+4. Make sure the skill is turned on. It's now available in any new chat.
+
+If your account shows **Customize** rather than **Plugins**, use **Customize
+→ Skills**, then **+**, **Create skill** and **Upload a skill**.
+
+To update to a new release, delete the old copy first, since claude.ai has no
+in-place update and two skills can't share a name: turn it off, click **…**
+next to the toggle, then **Delete**. Then upload the new file.
 
 What changed in each release, and what to check when updating, is in
 [CHANGELOG.md](CHANGELOG.md).
@@ -199,8 +209,8 @@ gh attestation verify predictioneers-game-v0.7.0.skill \
 
 These steps follow Anthropic's [Use skills in
 Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
-help article as of November 2026. Menu names change; if these don't match what
-you see, follow the article.
+help article and the upload page as of December 2026. Menu names change; if
+these don't match what you see, follow the article.
 
 Trigger it by asking a question that fits the skill's description. For example,
 *"How does a contested merger between two regional hospital systems play out?
