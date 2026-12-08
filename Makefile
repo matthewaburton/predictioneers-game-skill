@@ -11,6 +11,7 @@ SKILL_ARCHIVE := dist/predictioneers-game.skill
         sample \
         test \
         fmt fmt\:check lint typecheck check \
+        release\:check \
         clean \
         versions
 
@@ -90,6 +91,13 @@ typecheck: ## Run basedpyright and ty
 	$(UV) run ty check
 
 check: fmt\:check lint typecheck test build sample ## Run all quality checks, build the skill archive, and render the sample
+
+#------------------------------------------------------------------------------
+# Release
+#------------------------------------------------------------------------------
+
+release\:check: ## Check a release is ready: clean tree, a dated CHANGELOG.md section for the version, nothing under Unreleased (TAG=vX.Y.Z also checks the tag)
+	$(UV) run python scripts/release_check.py $(if $(TAG),--tag $(TAG)) $(if $(NOTES),--notes-to $(NOTES))
 
 #------------------------------------------------------------------------------
 # Clean

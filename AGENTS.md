@@ -16,6 +16,7 @@ This project uses `uv` and a Makefile. `make help` lists targets.
 - `make build` — produce `dist/predictioneers-game.skill`
 - `make sample` — produce `dist/sample/{model.json, presentation.html}` from the committed factional-crisis fixture (`scripts/build_sample.py`)
 - `make versions` — print versions of `uv`, `python`, `ruff`, `basedpyright`, `ty`, and `pytest`
+- `make release:check` — check a commit is ready to release: a clean tree, a dated `CHANGELOG.md` section for the `pyproject.toml` version, and nothing under Unreleased; `TAG=vX.Y.Z` also checks the tag (see Releases)
 - `make clean` — remove `dist/` (the built `.skill` archive and the generated sample, if any)
 
 `uv sync` also installs two console scripts (declared in `pyproject.toml`): `predictioneers-run`, the same entry point as the archive's `scripts/run_model.py`, and `predictioneers-render`, the same as `scripts/generate_presentation.py`:
@@ -106,4 +107,23 @@ Typical workflow:
 - Ruff config in `pyproject.toml` selects E,F,I,UP,B,SIM,C4,PIE,RUF,PTH,RET,ARG (with `ARG001` ignored for protocol-style unused args).
 - Tests live in `tests/` (shared inputs under `tests/fixtures/`), run from `src/` via `pythonpath = ["src"]` in pytest config.
 - `dist/` is gitignored and recreated by the build. The built `.skill` archive is reproducible (fixed `ZIP_TIMESTAMP`, deterministic modes).
-- CI (`.github/workflows/ci.yml`) runs `make check` on Python 3.12 for pushes to `main` and for pull requests, then runs the built archive's scripts on Python 3.11; a second job runs the tests on 3.13 and 3.14. Pushing a `v*` tag runs `.github/workflows/release.yml`, which checks the tag against the `pyproject.toml` version, runs `make check`, and publishes the archive with a `.sha256` file and a build-provenance attestation. Workflow actions are pinned to commit SHAs (version in a trailing comment); `.github/dependabot.yml` proposes action and uv updates weekly.
+- CI (`.github/workflows/ci.yml`) runs `make check` on Python 3.12 for pushes to `main` and for pull requests, then runs the built archive's scripts on Python 3.11; a second job runs the tests on 3.13 and 3.14. Pushing a `v*` tag runs `.github/workflows/release.yml`, which runs `make release:check` against the tag, runs `make check`, and publishes the archive with a `.sha256` file, a build-provenance attestation and the version's `CHANGELOG.md` section as the release notes. Workflow actions are pinned to commit SHAs (version in a trailing comment); `.github/dependabot.yml` proposes action and uv updates weekly.
+
+## Releases
+
+Semantic versions. The version is `[project].version` in `pyproject.toml`, and `CHANGELOG.md` has a dated section for each release.
+
+- **Minor**, while the version is 0.x: anything that can make a spec, content file or `model.json` that worked fail (a new required field, a stricter check, a gate that stops where the renderer went on); anything that renames or removes part of the engine API, a command-line option or a content field; and anything that can change the forecast for the same inputs (engine math, a tie rule, a detector that blocks). Additions are minor too. From 1.0, a change that can make a working input fail, or a rename or removal, is major.
+- **Patch:** fixes and docs that can do none of those.
+
+Any change a skill user can see gets an entry under `## [Unreleased]` in `CHANGELOG.md`, in the same commit, under Added, Changed, Fixed or Removed. A change that can make a working input fail or change a forecast also goes in the release's **Updating** list, which says what changes and how to check an analysis against the new version before switching. A change only this repository sees, such as a test, a script or CI, needs an entry only when it changes how the skill is released.
+
+To cut a release:
+
+1. Set `[project].version` in `pyproject.toml` and run `uv lock`.
+2. Rename `## [Unreleased]` to `## [x.y.z] - YYYY-MM-DD`, with the day of the release, and open a new, empty `## [Unreleased]` above it.
+3. Run `make check` and commit.
+4. Run `make release:check`, which wants a clean tree, a dated section for the version and nothing left under Unreleased.
+5. Tag `vx.y.z` on main. Pushing the tag is the user's step.
+
+The release workflow then runs `make release:check TAG=vx.y.z` and `make check`, and publishes the archive, its `.sha256`, a build-provenance attestation and the version's `CHANGELOG.md` section as the release notes. If it fails, nothing is published: fix the problem on main, then move the tag, which the user does.

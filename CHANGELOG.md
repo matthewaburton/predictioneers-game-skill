@@ -1,0 +1,68 @@
+# Changelog
+
+Every release of the predictioneers-game skill, newest first. The version policy is in `AGENTS.md` ("Releases"): while the version is 0.x, anything that can make a spec, content file or `model.json` that worked fail, that renames or removes part of the engine API, a command-line option or a content field, or that can change the forecast for the same inputs, is a minor release.
+
+## [Unreleased]
+
+## [0.7.0] - 2026-12-08
+
+A correctness and usability overhaul: forecasts no longer depend on floating-point noise or actor order, every run says how far its median can be trusted, and the report works by keyboard, screen reader, phone and print. A `model.json` from 0.6.x must be re-exported, some content files that rendered now fail validation, and some forecasts change.
+
+### Updating
+
+These are what can make an analysis that worked under 0.6.1 fail, or come out differently:
+
+- **A `model.json` from 0.6.x no longer renders.** The renderer requires the run diagnostics 0.7.0 writes for the baseline and every scenario (`degeneracy_warnings`, `cautions`, `median_stability`, `median_pivot`, `tie_rule_check`) and for every Q-sweep row, and exits 20 without them. Re-export it with `scripts/run_model.py` or `export_model()`.
+- **The same inputs can give a different forecast.** Two actors at one position, or two Condorcet candidates with tied margins, used to be decided by floating-point noise, so actor order could change the result. In a seeded fuzz of round-number models about 8% of final medians changed. The EEC-9 benchmark and the sample are unchanged.
+- **Content that rendered can now fail validation (exit 20).** Every required field is checked, with its type: a list written as a block of text (`caveats: |`), a `confidence_pct` that isn't an integer from 0 to 100, a fact card missing a key, or a scenario-map key that matches no scenario in the model is rejected, with every problem listed at once.
+- **Which runs block has changed.** Total convergence and low polarization no longer block when the actors started apart: they render with a caution, because a consensus can be the forecast. Actors that start at one position now block as `NO_DISAGREEMENT`. Post-convergence oscillation still blocks.
+- **Reports show new cautions.** An unstable median, a knife-edge median, or a forecast that depends on the open no-challenge tie rule (common below Q = 1) now appears on the page next to the forecast.
+- **Engine API changes.** `export_for_presentation()` and `print_results()` are removed; use `export_model()`. Scenario names may not be `baseline` in any letter case, actor and scenario names must be unique and carry no surrounding whitespace, actor colors must be 6-digit hex (`#rrggbb`), and `export_model()` refuses results or a Q sweep computed before the model changed. `ever_moved` now means that some round did not converge.
+- **Python.** The archive's scripts need Python 3.11 or later, and now stop with exit 60 below it.
+
+To try it first, run your spec through 0.7.0's `scripts/run_model.py` into a new `model.json`, compare its summary with your 0.6.x results, and render your existing content against it. Fix what validation lists, and re-check every number the prose quotes, before replacing the old copy.
+
+### Added
+
+- **A model runner, `scripts/run_model.py`** (also `predictioneers-run`). It validates a spec file, runs the Q sweep, the baseline and each scenario, writes `model.json`, and prints a JSON summary of every diagnostic, with an orientation check on the mirrored axis and alliance probabilities for `--pair`. It needs only the standard library. `assets/example-spec.json` is a complete example.
+- **Run diagnostics and cautions.** `median_stability` (does the median hold if the run continues?), `median_pivot` (how close is it to moving, and which 5-point changes move it?) and `tie_rule_check` (what does the other reading of the open tie rule give?), with the `UNSTABLE_MEDIAN`, `KNIFE_EDGE_MEDIAN` and `TIE_RULE_SENSITIVE` cautions. Each Q-sweep row carries its run's own warnings, cautions and stability, and the page names a neighbor that is degenerate or unsettled.
+- **Everything needed to re-run each scenario in the export:** its `changes` and `median_positions`, and the `engine_version` that wrote the file.
+- **In the report:** an actor table in Act III that works without JavaScript and prints, a screen-reader table for the Q chart, reader notes for each caution, and a notice that the skill is unofficial and not affiliated with Bruce Bueno de Mesquita.
+- **Renderer warnings** for a content key the schema doesn't define (with the likely intended key) and for a stated range that excludes the model's final median.
+- **Guidance in `SKILL.md`:** a scope check before Step 1, a resolution date and observable bands for every forecast, a range built from named model outputs, a rule for decisions the user defers, and a responsible-use principle.
+- **A release process:** this changelog, `make release:check`, CI on every pull request, and a release workflow that publishes the archive with a SHA-256 checksum, a build-provenance attestation and the version's changelog section as its notes.
+
+### Changed
+
+- **The engine is the only degeneracy detector.** The renderer gathers the engine's warnings and cautions and re-derives nothing, and it validates both files before the degeneracy gate, so exit 50 always means valid inputs and a degenerate model.
+- **Runs are about 200 times faster, with identical results.** A 20-actor run took 48 s and now takes 0.2 s.
+- **The report is accessible.** Muted text meets WCAG AA contrast on screen and in print, controls announce their state, Escape closes the tooltip, the Q chart stays legible on a phone, printing uses dark text on white without splitting cards, and the page respects reduced motion. Fonts load without blocking the page.
+- **Dependencies.** The scripts carry inline metadata for `uv run`, load pyyaml only for YAML files, and exit 60 with install instructions when jinja2 is missing. The cap below Python 3.13 is gone.
+- **`SKILL.md` is organized around the runner**, with a progress checklist, and the sample analysis has a dated question, mapped bands, and a 45-60 range that covers the open tie rule and the median actor's position range.
+
+### Fixed
+
+- **Floating-point noise decided offers and median ties**, so actor insertion order could change the forecast (see Updating).
+- **Report scripts:** pinning a tooltip threw an error; an actor ending at 0 was drawn at its starting position; an actor name containing `</script` broke the page; without JavaScript, or after any script error, most of the text stayed invisible; a headless print could drop the title.
+- **Inputs:** a scenario named `baseline` could replace the baseline forecast, duplicate names silently replaced data, a stale Q sweep was exported, and malformed files crashed or exited with the wrong code instead of exiting 20 with a reason.
+- **Docs:** the stated bounds for alliance probabilities, advice that more actors cause total convergence, and the methodology record wherever it disagreed with the code or the paper.
+
+### Removed
+
+- `export_for_presentation()` and `print_results()`.
+- Advice to merge actors to clear a warning, and to install packages with `pip install --user`.
+
+## [0.6.1] - 2026-11-28
+
+Documentation only.
+
+### Changed
+
+- The report is described as a single file, not as self-contained.
+- The failure-mode list is the same across the docs and the command-line help, and `AGENTS.md` points to the failure-mode table.
+- Consulting claims are attributed to the book.
+- Claude.ai install steps are updated, and wording that would go stale is removed.
+
+## [0.6.0] - 2026-05-22
+
+The first release: the expected-utility engine (a reconstruction of Scholz, Calbert and Smith 2011), the agent workflow in `SKILL.md`, and the single-file interactive report.

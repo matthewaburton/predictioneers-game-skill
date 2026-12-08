@@ -1,5 +1,10 @@
 name: Release
 
+# A pushed tag vX.Y.Z releases version X.Y.Z: make release:check checks the
+# tag, pyproject.toml's version and CHANGELOG.md against each other, make
+# check runs the full gate, and the archive is published with its SHA-256,
+# a build-provenance attestation and the version's CHANGELOG.md section as
+# the release notes. AGENTS.md ("Releases") says how to cut a release.
 on:
   push:
     tags:
@@ -36,15 +41,10 @@ jobs:
       - name: Install dependencies
         run: uv sync
 
-      - name: Validate tag matches pyproject version
-        run: |
-          tag="${GITHUB_REF_NAME}"
-          tag_version="${tag#v}"
-          pyproject_version="$(uv run python -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])')"
-          if [ "$tag_version" != "$pyproject_version" ]; then
-            echo "::error::Tag ${tag} (version ${tag_version}) does not match pyproject.toml version ${pyproject_version}"
-            exit 1
-          fi
+      # Also writes the version's CHANGELOG.md section, the release notes,
+      # outside the checkout, so the tree stays clean for the check.
+      - name: Check the tag, version and CHANGELOG.md agree
+        run: make release:check TAG="${GITHUB_REF_NAME}" NOTES="${RUNNER_TEMP}/notes.md"
 
       - name: Run full check gate
         run: make check
@@ -56,6 +56,7 @@ jobs:
           cp dist/predictioneers-game.skill "release/${name}"
           (cd release && sha256sum "${name}" > "${name}.sha256")
           cat "release/${name}.sha256"
+          cp "${RUNNER_TEMP}/notes.md" release/notes.md
 
       - name: Upload release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -91,5 +92,5 @@ jobs:
           files: |
             release/predictioneers-game-${{ github.ref_name }}.skill
             release/predictioneers-game-${{ github.ref_name }}.skill.sha256
-          generate_release_notes: true
+          body_path: release/notes.md
           fail_on_unmatched_files: true
