@@ -1082,8 +1082,9 @@ class BDMModel:
                 # position) -- weighted by their respective EU magnitudes --
                 # is smallest. jmckib reverse-engineered this from Scholz's
                 # original code and notes it produces a "bizarre" round-4
-                # Belgium-Netherlands compromise on the EEC-9 case, but it
-                # is what reproduces the paper's published Table 2.
+                # compromise for Belgium on the EEC-9 case (jmckib names the
+                # Netherlands; this engine's challenger is Germany, also at
+                # 4.0), but it is what reproduces the paper's Table 2.
                 def compromise_key(
                     offer: Offer, tp: float = target_pos
                 ) -> tuple[float, str]:
@@ -1206,10 +1207,10 @@ class BDMModel:
             median_positions.append(round(self.median_position(actors), 3))
             rounds.append(diagnostics)
 
-        ever_moved = any(
-            round_result["max_shift"] > self.convergence_epsilon
-            for round_result in rounds
-        )
+        # A round moved exactly when it did not converge. Comparing the
+        # recorded max_shift instead would disagree with `converged` for a
+        # shift below its six-decimal rounding.
+        ever_moved = any(not round_result["converged"] for round_result in rounds)
         # convergence_round is the first round after which every subsequent
         # round also stayed converged. The earlier "first round whose
         # max_shift fell below epsilon" reading misreports transient dips

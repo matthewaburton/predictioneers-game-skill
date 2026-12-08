@@ -5,27 +5,36 @@ on:
     tags:
       - "v*"
 
-permissions:
-  contents: write
+# Each job asks for what it needs; nothing is granted by default.
+permissions: {}
+
+env:
+  # Fail instead of rewriting uv.lock when it is out of date.
+  UV_LOCKED: "1"
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
+      # No cache: a release build should not restore anything another
+      # workflow run wrote.
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
-          enable-cache: true
+          enable-cache: false
 
       - name: Install Python 3.12
         run: uv python install 3.12
 
       - name: Install dependencies
-        run: uv sync --frozen
+        run: uv sync
 
       - name: Validate tag matches pyproject version
         run: |
@@ -40,11 +49,47 @@ jobs:
       - name: Run full check gate
         run: make check
 
-      - name: Stage versioned artifact
-        run: cp dist/predictioneers-game.skill "dist/predictioneers-game-${GITHUB_REF_NAME}.skill"
+      - name: Stage versioned artifact and checksum
+        run: |
+          mkdir -p release
+          name="predictioneers-game-${GITHUB_REF_NAME}.skill"
+          cp dist/predictioneers-game.skill "release/${name}"
+          (cd release && sha256sum "${name}" > "${name}.sha256")
+          cat "release/${name}.sha256"
+
+      - name: Upload release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release and upload its files
+      id-token: write # sign the provenance attestation
+      attestations: write # store the attestation
+    steps:
+      - name: Download release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/predictioneers-game-${{ github.ref_name }}.skill
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          files: dist/predictioneers-game-${{ github.ref_name }}.skill
+          files: |
+            release/predictioneers-game-${{ github.ref_name }}.skill
+            release/predictioneers-game-${{ github.ref_name }}.skill.sha256
           generate_release_notes: true
+          fail_on_unmatched_files: true

@@ -1,4 +1,6 @@
-"""Build dist/predictioneers-game.skill from source tree.
+"""Build predictioneers-game.skill from the source tree.
+
+Usage: ``python scripts/build_skill.py [--out-dir DIR]`` (default ``dist/``).
 
 The archive layout matches what Claude Desktop / Claude.ai expect after
 import:
@@ -17,22 +19,23 @@ by one path. Adding a new runtime file therefore requires updating both
 the copy logic in ``build_staging()`` and ``EXPECTED_MANIFEST``.
 
 Version stamping:
-  ``src/predictioneers_game/__init__.py`` ships a committed placeholder
-  (``__version__ = "0.0.0+placeholder"``). At build time this script
-  reads the base version from ``pyproject.toml``, appends the short git
-  SHA and an optional ``.dirty`` marker, temporarily rewrites
-  ``__init__.py`` so installed-package consumers see the same version,
-  and writes ``VERSION`` and ``scripts/_version.py`` into the archive.
-  The original ``__init__.py`` contents are restored in a ``finally``
-  block so a clean source tree is never left mutated.
+  The build reads the base version from ``pyproject.toml``, appends the
+  short git SHA and an optional ``.dirty`` marker, and writes the result
+  to ``VERSION`` and ``scripts/_version.py`` inside the archive. It never
+  writes to the source tree: it stages in a temporary directory and
+  writes the archive to a temporary file that replaces the output in one
+  step, so concurrent builds cannot leave ``src/`` stamped and a failed
+  build leaves the previous archive in place.
 """
 
 from __future__ import annotations
 
-import re
+import argparse
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 import zipfile
 from pathlib import Path
@@ -40,14 +43,11 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILL_SRC = REPO_ROOT / "skill"
 PKG_SRC = REPO_ROOT / "src" / "predictioneers_game"
-PKG_INIT = PKG_SRC / "__init__.py"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 DIST_DIR = REPO_ROOT / "dist"
-OUTPUT_ARCHIVE = DIST_DIR / "predictioneers-game.skill"
+ARCHIVE_NAME = "predictioneers-game.skill"
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 ZIP_FILE_MODE = 0o644
-
-VERSION_LINE_RE = re.compile(r'^__version__ = ".*"$', re.MULTILINE)
 
 # Paths inside the .skill archive (must match SKILL.md references)
 EXPECTED_MANIFEST = frozenset(
@@ -134,18 +134,6 @@ def compose_version(base: str, sha: str, dirty: bool) -> str:
     return f"{base}+{suffix}"
 
 
-def rewrite_init_version(new_version: str) -> str:
-    """Replace the __version__ line in __init__.py; return the original bytes."""
-    original = PKG_INIT.read_text(encoding="utf-8")
-    replaced, n = VERSION_LINE_RE.subn(
-        f'__version__ = "{new_version}"', original, count=1
-    )
-    if n != 1:
-        raise RuntimeError(f"Could not find __version__ line in {PKG_INIT} to rewrite")
-    PKG_INIT.write_text(replaced, encoding="utf-8")
-    return original
-
-
 def build_staging(staging: Path, version: str) -> None:
     """Populate staging directory with archive layout."""
     if staging.exists():
@@ -183,12 +171,24 @@ def create_archive(staging: Path, output: Path) -> None:
     Uses explicit ``ZipInfo`` entries with a fixed ``ZIP_TIMESTAMP`` and
     explicit Unix mode bits so that two builds of the same source tree
     produce identical archive bytes. This is what
-    ``test_build_skill_is_reproducible`` guards.
+    ``test_build_skill_is_reproducible`` guards. The zip is written to a
+    temporary file beside ``output`` and moved into place only once it is
+    complete, so a failed build never removes the previous archive.
     """
     output.parent.mkdir(parents=True, exist_ok=True)
-    if output.exists():
-        output.unlink()
+    fd, partial_name = tempfile.mkstemp(
+        prefix=f".{output.name}.", suffix=".partial", dir=output.parent
+    )
+    os.close(fd)
+    partial = Path(partial_name)
+    try:
+        _write_zip(staging, partial)
+        partial.replace(output)
+    finally:
+        partial.unlink(missing_ok=True)
 
+
+def _write_zip(staging: Path, output: Path) -> None:
     with zipfile.ZipFile(
         output,
         "w",
@@ -218,7 +218,10 @@ def validate_archive(archive: Path) -> None:
     """Verify archive contains exactly the expected runtime paths."""
     with zipfile.ZipFile(archive, "r") as zf:
         names = frozenset(zf.namelist())
+    _check_manifest(names)
 
+
+def _check_manifest(names: frozenset[str]) -> None:
     missing = EXPECTED_MANIFEST - names
     if missing:
         raise RuntimeError(f"Archive missing paths: {sorted(missing)}")
@@ -228,27 +231,48 @@ def validate_archive(archive: Path) -> None:
         raise RuntimeError(f"Archive has unexpected paths: {sorted(extra)}")
 
 
-def main() -> int:
-    """Stage, archive, and validate; write the .skill to ``OUTPUT_ARCHIVE``."""
+def build(out_dir: Path) -> tuple[Path, str]:
+    """Build and validate the archive in ``out_dir``; return (path, version)."""
     base_version = read_base_version()
     sha, dirty = resolve_git_state()
     version = compose_version(base_version, sha, dirty)
+    output = out_dir / ARCHIVE_NAME
 
-    staging = DIST_DIR / ".skill-staging"
-    original_init = rewrite_init_version(version)
-    try:
-        try:
-            build_staging(staging, version)
-            create_archive(staging, OUTPUT_ARCHIVE)
-            validate_archive(OUTPUT_ARCHIVE)
-        finally:
-            if staging.exists():
-                shutil.rmtree(staging)
-    finally:
-        PKG_INIT.write_text(original_init, encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix="skill-staging-") as tmp:
+        staging = Path(tmp) / "skill"
+        build_staging(staging, version)
+        validate_staging(staging)
+        create_archive(staging, output)
+    validate_archive(output)
+    return output, version
 
-    size_kb = OUTPUT_ARCHIVE.stat().st_size / 1024
-    print(f"Built {OUTPUT_ARCHIVE} ({size_kb:.1f} KB)")
+
+def validate_staging(staging: Path) -> None:
+    """Fail before writing anything if the staged layout drifts."""
+    names = frozenset(
+        path.relative_to(staging).as_posix()
+        for path in staging.rglob("*")
+        if path.is_file()
+    )
+    _check_manifest(names)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Stage, archive, and validate; write the .skill into ``--out-dir``."""
+    parser = argparse.ArgumentParser(
+        description="Build predictioneers-game.skill from the source tree."
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=DIST_DIR,
+        help=f"Directory for {ARCHIVE_NAME} (default: dist/)",
+    )
+    args = parser.parse_args(argv)
+    output, version = build(args.out_dir)
+
+    size_kb = output.stat().st_size / 1024
+    print(f"Built {output} ({size_kb:.1f} KB)")
     print(f"Version: {version}")
     print(f"Manifest: {len(EXPECTED_MANIFEST)} files")
     return 0
