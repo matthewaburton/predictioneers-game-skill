@@ -78,6 +78,7 @@ Named ambiguity decisions:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 import re
@@ -85,6 +86,9 @@ import warnings
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _package_version
+from pathlib import Path
 from typing import Any, Literal, TypedDict
 
 OfferType = Literal["conflict", "compromise", "capitulation", "stalemate"]
@@ -229,6 +233,79 @@ _MISSING_Q = _MissingStatusQuoProbability()
 # (e.g. '#4a7fb5' -> '#4a7fb555'), so only the #rrggbb form is valid.
 HEX_COLOR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
 
+# Key under which run_all_scenarios() stores the baseline run. It is also
+# the baseline's key in the exported ``scenarios`` map, so no scenario may
+# use it.
+BASELINE_KEY = "baseline"
+
+
+def _check_name(name: str, kind: str) -> None:
+    """Reject empty names and names with leading or trailing whitespace.
+
+    Content files refer to actors and scenarios by exact name, so a stray
+    space would make a key that silently matches nothing.
+    """
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(f"{kind} name must not be empty.")
+    if name != name.strip():
+        raise ValueError(
+            f"{kind} name {name!r} has leading or trailing whitespace. "
+            "Remove it so the name matches content-file keys exactly."
+        )
+
+
+def _check_not_baseline_key(name: str) -> None:
+    """Reject scenario names that would collide with the baseline run."""
+    if name.strip().casefold() == BASELINE_KEY:
+        raise ValueError(
+            f"Scenario name {name!r} is reserved: {BASELINE_KEY!r} is the key "
+            "for the baseline run, so a scenario with that name would replace "
+            "the baseline forecast. Choose another name."
+        )
+
+
+def _resolve_engine_version() -> str:
+    """Return the skill version, for recording in exported model JSON.
+
+    Mirrors ``generate_presentation._resolve_skill_version()``. The engine
+    does not import the renderer, so the lookup is repeated here:
+
+    1. Skill archive layout: ``SKILL_VERSION`` from the sibling
+       ``scripts/_version.py`` that the build writes.
+    2. Installed package metadata for ``predictioneers-game``.
+    3. ``predictioneers_game.__version__``.
+    4. ``"unknown"``.
+    """
+    module_path = Path(__file__).resolve()
+    if module_path.parent.name == "scripts":
+        version_path = module_path.parent / "_version.py"
+        if version_path.is_file():
+            spec = importlib.util.spec_from_file_location(
+                "_predictioneers_engine_version", version_path
+            )
+            if spec is not None and spec.loader is not None:
+                module = importlib.util.module_from_spec(spec)
+                try:
+                    spec.loader.exec_module(module)
+                    version = getattr(module, "SKILL_VERSION", None)
+                    if isinstance(version, str):
+                        return version
+                except (OSError, SyntaxError):
+                    pass
+    try:
+        return _package_version("predictioneers-game")
+    except PackageNotFoundError:
+        pass
+    try:
+        import predictioneers_game
+
+        version = getattr(predictioneers_game, "__version__", None)
+        if isinstance(version, str):
+            return version
+    except ImportError:
+        pass
+    return "unknown"
+
 
 class BDMModel:
     """Bueno de Mesquita expected utility model, Scholz reconstruction."""
@@ -286,6 +363,7 @@ class BDMModel:
         self.issue_max = float(issue_max)
         self.convergence_epsilon = float(convergence_epsilon)
         self._q_sensitivity_results: list[QSensitivityResult] | None = None
+        self._q_sensitivity_fingerprint: tuple[Any, ...] | None = None
 
     @property
     def issue_range(self) -> float:
@@ -313,11 +391,16 @@ class BDMModel:
     ) -> None:
         """Add an actor to the model after validating its inputs.
 
+        Names must be unique and have no leading or trailing whitespace.
         Position must lie within the issue bounds, capability and salience
         within 0-100, and color must be a 6-digit hex string (#rrggbb).
         """
-        if not name.strip():
-            raise ValueError("Actor name must not be empty.")
+        _check_name(name, "Actor")
+        if name in self.actors:
+            raise ValueError(
+                f"An actor named {name!r} already exists. Actor names must be "
+                "unique; build a new model to change an actor's parameters."
+            )
         if not isinstance(color, str) or not HEX_COLOR_PATTERN.fullmatch(color):
             raise ValueError(
                 f"Color for {name!r} must be a 6-digit hex string such as "
@@ -1102,6 +1185,12 @@ class BDMModel:
 
         Each delta is added to the model's Q and clamped to [0, 1]; values
         equal to the baseline Q are skipped. Scenarios are not swept.
+
+        The rows are kept for ``export_model()`` along with a fingerprint
+        of the actors, Q, issue bounds, epsilon and ``num_rounds``. Export
+        refuses rows whose fingerprint no longer matches, so changing the
+        model after the sweep means running the sweep again. Creating
+        scenarios afterwards is fine, because the sweep ignores them.
         """
         baseline_q = self.status_quo_probability
         candidates = sorted(
@@ -1134,7 +1223,24 @@ class BDMModel:
         finally:
             self.status_quo_probability = baseline_q
         self._q_sensitivity_results = sensitivity
+        self._q_sensitivity_fingerprint = self._state_fingerprint(num_rounds)
         return sensitivity
+
+    def _state_fingerprint(self, num_rounds: int) -> tuple[Any, ...]:
+        """Return the inputs that determine a baseline run's output."""
+        return (
+            tuple(
+                sorted(
+                    (name, data["pos"], data["cap"], data["sal"])
+                    for name, data in self.actors.items()
+                )
+            ),
+            self.status_quo_probability,
+            self.issue_min,
+            self.issue_max,
+            self.convergence_epsilon,
+            num_rounds,
+        )
 
     def _validate_scenario_changes(self, changes: dict[str, dict[str, Any]]) -> None:
         """Reject unknown actors, unknown params, non-finite or out-of-range values.
@@ -1194,9 +1300,19 @@ class BDMModel:
         changes: dict[str, dict[str, Any]],
         description: str = "",
     ) -> ScenarioDict:
-        """Create a sensitivity scenario."""
-        if not name.strip():
-            raise ValueError("Scenario name must not be empty.")
+        """Create a sensitivity scenario.
+
+        Names must be unique, have no leading or trailing whitespace, and
+        must not be ``"baseline"`` in any letter case: that key holds the
+        baseline run in ``run_all_scenarios()`` and in the export.
+        """
+        _check_name(name, "Scenario")
+        _check_not_baseline_key(name)
+        if name in self.scenarios:
+            raise ValueError(
+                f"A scenario named {name!r} already exists. Scenario names "
+                "must be unique."
+            )
         self._validate_scenario_changes(changes)
         scenario: ScenarioDict = {
             "name": name,
@@ -1232,9 +1348,16 @@ class BDMModel:
     def run_all_scenarios(
         self, num_rounds: int = 8
     ) -> dict[str, RunResults | ScenarioRunResults]:
-        """Run baseline and all defined scenarios."""
+        """Run baseline and all defined scenarios.
+
+        The baseline run is stored under ``BASELINE_KEY``. Scenario names
+        are checked again here because ``self.scenarios`` is a plain dict
+        that callers can fill without going through ``create_scenario()``.
+        """
+        for name in self.scenarios:
+            _check_not_baseline_key(name)
         all_results: dict[str, RunResults | ScenarioRunResults] = {
-            "baseline": self.run(num_rounds=num_rounds)
+            BASELINE_KEY: self.run(num_rounds=num_rounds)
         }
         for name, scenario in self.scenarios.items():
             all_results[name] = self.run_scenario(scenario, num_rounds=num_rounds)
@@ -1352,13 +1475,71 @@ class BDMModel:
     # Export
     # =================================================================
 
+    def _check_results_match_state(self, baseline: RunResults) -> None:
+        """Raise if ``baseline`` was not produced from the current state.
+
+        A run never changes capability or salience, so ``final_actors``
+        still holds the inputs for those; round 0 of ``position_history``
+        holds the starting positions, rounded as ``run()`` rounds them.
+        """
+        final_actors = baseline["final_actors"]
+        history = baseline["position_history"]
+        stale = (
+            baseline["run_config"] != self.run_config()
+            or set(final_actors) != set(self.actors)
+            or set(history) != set(self.actors)
+            or any(
+                final_actors[name]["cap"] != data["cap"]
+                or final_actors[name]["sal"] != data["sal"]
+                or history[name][0] != round(data["pos"], 3)
+                for name, data in self.actors.items()
+            )
+        )
+        if stale:
+            raise ValueError(
+                "all_results does not match this model's current actors or "
+                "run configuration, so the export would contradict itself. "
+                "Call run_all_scenarios() again before export_model()."
+            )
+
     def export_model(
         self,
         all_results: dict[str, RunResults | ScenarioRunResults],
         indent: int | None = 2,
     ) -> str:
-        """Export model results as JSON for the presentation generator."""
-        baseline = all_results["baseline"]
+        """Export model results as JSON for the presentation generator.
+
+        ``all_results`` must be what ``run_all_scenarios()`` returned for
+        this model in its current state. Export raises ``ValueError`` when
+        the actors or run configuration have changed since that run, or
+        when a cached ``run_q_sensitivity()`` sweep was computed for a
+        different state or round count, because either would write a
+        model.json that disagrees with itself.
+
+        Each scenario entry records its parameter ``changes`` and its
+        ``median_positions`` trajectory, so the export holds everything
+        needed to re-run every scenario. ``engine_version`` records the
+        skill version at export time.
+        """
+        if BASELINE_KEY not in all_results:
+            raise ValueError(
+                f"all_results has no {BASELINE_KEY!r} entry. Pass the dict "
+                "returned by run_all_scenarios()."
+            )
+        baseline = all_results[BASELINE_KEY]
+        self._check_results_match_state(baseline)
+        if (
+            self._q_sensitivity_results is not None
+            and self._q_sensitivity_fingerprint
+            != self._state_fingerprint(len(baseline["rounds"]))
+        ):
+            raise ValueError(
+                "The Q-sensitivity sweep was computed for a different model "
+                "state: the actors, Q, issue bounds, convergence epsilon or "
+                "round count changed after run_q_sensitivity(). Call "
+                "run_q_sensitivity() again, with the same num_rounds as "
+                "run_all_scenarios(), before export_model()."
+            )
         actors_list = [
             {
                 "name": name,
@@ -1377,11 +1558,17 @@ class BDMModel:
                 aname: round(result["final_actors"][aname]["pos"], 3)
                 for aname in self.actors
             }
+            changes = {
+                aname: {param: float(value) for param, value in params.items()}
+                for aname, params in result.get("scenario_changes", {}).items()
+            }
             scenarios_export[key] = {
                 "title": result.get("scenario_name", "Baseline"),
                 "description": result.get("scenario_description", ""),
+                "changes": changes,
                 "prediction": result["final_median_position"],
                 "median": result["final_median_position"],
+                "median_positions": result["median_positions"],
                 "mean": result["final_weighted_mean"],
                 "actors": key_actors,
                 "converged": result["converged"],
@@ -1394,6 +1581,7 @@ class BDMModel:
         export: dict[str, Any] = {
             "methodology": self.methodology,
             "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "engine_version": _resolve_engine_version(),
             "run_config": baseline["run_config"],
             "actors": actors_list,
             "position_history": baseline["position_history"],

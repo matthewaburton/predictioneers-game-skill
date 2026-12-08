@@ -4,10 +4,21 @@ This document describes the YAML/JSON schema expected by `scripts/generate_prese
 
 The generator consumes two files:
 
-1. **Model JSON** — produced by `BDMModel.export_model(all_results)`. Contains the numerical results (actors, parameters, position history, median/Condorcet trajectory, scenarios, diagnostic weighted means, Q rationale, convergence diagnostics, polarization index, and optional Q sensitivity).
+1. **Model JSON** — produced by `BDMModel.export_model(all_results)`. Contains the numerical results (actors, parameters, position history, median/Condorcet trajectory, scenarios, diagnostic weighted means, Q rationale, convergence diagnostics, polarization index, and optional Q sensitivity). Each scenario entry also records its parameter `changes` and its `median_positions` trajectory, and `engine_version` records the skill version at export, so the file holds everything needed to re-run the baseline and every scenario.
 2. **Content YAML** — written by Claude after the analysis is complete. Contains all human-written prose, fact cards, and narrative framing.
 
-The split is intentional. The model is mechanical and deterministic; the content is editorial. Keeping them separate means re-running the model with different parameters never requires rewriting prose, and vice versa.
+The split is intentional. The model is mechanical and deterministic; the content is editorial. Keeping them separate keeps prose out of the math, but it does not keep prose current: the prediction range, items and bottom line, round narratives, key finding, and scenario descriptions and caveats usually quote model numbers. **After every re-run, re-check every number the prose quotes.** The renderer warns, without failing, when `prediction.range_low`–`range_high` excludes the model's final median; it cannot check numbers inside prose.
+
+## Validation
+
+The renderer validates both files before anything else, including the degeneracy check, and exits with code 20 if either fails. It lists every problem at once, with a dotted path such as `prediction.caveats` or `situation.fact_cards[2]`, so one pass fixes them all.
+
+- Every section and field below is **required** unless it is marked *Optional*. An optional field left empty in YAML (for example `tab_labels:` with nothing under it) loads as null and counts as absent.
+- Text fields must be strings. Quote values that YAML would read as a number, date or boolean (`range: "50"`, `date: "2026-04-30"`).
+- List fields (`paragraphs`, `items`, `caveats`, `closing_paragraphs`, `round_narratives`) must be YAML lists of strings, one `- ` item per entry. A block of text (`caveats: |`) is rejected.
+- Keys in `scenarios_section.tab_labels`, `descriptions` and `scenario_caveats` must be scenario keys from the model JSON. A key that matches none is rejected, with a suggestion when it looks like a typo or a tab label, because a stale key usually means stale prose.
+
+`model.json` is checked the same way, against the shape `export_model()` writes. Re-export it rather than editing it by hand.
 
 ---
 
@@ -68,7 +79,7 @@ spectrum:
 
 ```yaml
 situation:
-  heading: "The Situation"   # Section heading (usually just "The Situation")
+  heading: "The Situation"   # Section heading; required, with no default (usually "The Situation")
   paragraphs:
     - "First paragraph (rendered as .lead — larger and lighter)."
     - "Second paragraph."
@@ -83,7 +94,7 @@ situation:
 **Notes:**
 - The first paragraph is automatically styled as a `.lead` (larger, brighter).
 - `fact_cards`: aim for exactly 6 cards. Fewer is fine but looks sparse; more breaks the grid.
-- `number` can be a digit, fraction (`"⅓"`), or short phrase (`"17pp"`, `"9,000+"`).
+- `number` can be a digit, fraction (`"⅓"`), or short phrase (`"17pp"`, `"9,000+"`). A bare YAML number (`number: 30`) also works. Every card needs `number`, `label` and `description`.
 
 ---
 
@@ -142,7 +153,7 @@ dynamics_section:
 ```
 
 **Notes:**
-- `round_narratives` length must equal the number of median-position entries (typically 9: initial + 8 rounds).
+- `round_narratives` is a list of strings whose length must equal the number of median-position entries (typically 9: initial + 8 rounds).
 - If omitted, generic text is generated automatically. Hand-written narratives are strongly preferred — they're where the storytelling happens.
 - The last paragraph in `closing_paragraphs` is automatically styled as muted italic. Use it for caveats about the convergence number's precision.
 - Q value/rationale, `ever_moved`, `convergence_round`, and `polarization_index` are displayed from model JSON in Act IV. Do not add parallel content YAML fields for them.
@@ -175,7 +186,8 @@ scenarios_section:
 - Scenario convergence diagnostics and optional Q sensitivity also come from model JSON.
 - `tab_labels` lets you use shorter button labels than full scenario names.
 - `descriptions` overrides are rarely needed — usually it's cleaner to write the scenario description into `BDMModel.create_scenario(description=...)`.
-- `scenario_caveats` keys must match the **full scenario name** as it appears in `model["scenarios"]` (i.e. the `name=` argument to `BDMModel.create_scenario`), not the abbreviated `tab_labels` value. When present, the caveat renders below the active scenario's description card.
+- Keys in all three maps must match the **full scenario name** as it appears in `model["scenarios"]` (i.e. the `name=` argument to `BDMModel.create_scenario`), not the abbreviated `tab_labels` value. The renderer exits with code 20 on a key that matches no scenario. When present, a caveat renders below the active scenario's description card.
+- The `baseline` key always means the built-in baseline run. `create_scenario()` rejects `"baseline"` in any letter case, so a scenario can never replace the baseline forecast. Scenario and actor names must also be unique and have no leading or trailing whitespace.
 
 ---
 
@@ -190,7 +202,7 @@ prediction:
   items:                                          # 3-6 bullet points
     - "First key prediction."
     - "Second key prediction."
-  confidence_pct: 62                              # Integer 0-100
+  confidence_pct: 62                              # Integer 0-100 (not 0.62 or "62%")
   confidence_note: "One-sentence explanation of the confidence level."
   bottom_line: |
     The single most important takeaway. Rendered in a gold-bordered callout.

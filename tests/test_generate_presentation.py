@@ -12,6 +12,7 @@ import pytest
 
 from predictioneers_game import BDMModel
 from predictioneers_game.generate_presentation import (
+    CONTENT_REQUIRED_FIELDS,
     EXIT_DEGENERATE,
     EXIT_INPUT_VALIDATION,
     EXIT_MISSING_CONTENT,
@@ -22,6 +23,7 @@ from predictioneers_game.generate_presentation import (
     _resolve_skill_version,
     _script_json,
     check_degeneracy,
+    content_warnings,
     default_template_dir,
     main,
     render,
@@ -615,12 +617,12 @@ def test_main_detects_per_scenario_degeneracy(
         "prediction": 50.0,
         "median": 50.0,
         "mean": 50.0,
-        "actors": {"Alpha": 50.0, "Beta": 50.0},
+        "actors": {"Alpha": 50.0, "Beta": 50.0, "Gamma": 50.0},
         "converged": True,
         "ever_moved": True,
         "convergence_round": 1,
         "polarization_index": 0.0,
-        "degeneracy_warnings": ["TOTAL_CONVERGENCE: all 2 actors share position."],
+        "degeneracy_warnings": ["TOTAL_CONVERGENCE: all 3 actors share position."],
     }
     model_path.write_text(json.dumps(model), encoding="utf-8")
 
@@ -649,8 +651,11 @@ def test_main_backstop_total_convergence(
     model.pop("degeneracy_warnings", None)
     for scen in model["scenarios"].values():
         scen.pop("degeneracy_warnings", None)
+    # Keep round 0: validation checks it against each actor's pos.
     for actor_name, history in list(model["position_history"].items()):
-        model["position_history"][actor_name] = [50.0] * len(history)
+        model["position_history"][actor_name] = [history[0]] + [50.0] * (
+            len(history) - 1
+        )
     for scen in model["scenarios"].values():
         scen["actors"] = dict.fromkeys(scen["actors"], 50.0)
     model_path.write_text(json.dumps(model), encoding="utf-8")
@@ -698,6 +703,327 @@ def test_main_backstop_low_polarization(
     assert exit_code == EXIT_DEGENERATE
     err = capsys.readouterr().err
     assert "LOW_POLARIZATION" in err
+
+
+def _set_path(data: dict[str, Any], dotted: str, value: Any) -> None:
+    *parents, leaf = dotted.split(".")
+    for key in parents:
+        data = data[key]
+    data[leaf] = value
+
+
+def _write_json(path: Path, data: dict[str, Any]) -> Path:
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("section", "field"),
+    [
+        (section, field)
+        for section, fields in CONTENT_REQUIRED_FIELDS.items()
+        for field in fields
+    ],
+)
+def test_validate_content_reports_each_missing_required_field(
+    section: str, field: str
+) -> None:
+    """Every field the template reads fails validation (exit 20), not rendering."""
+    content = _load_minimal_content()
+    del content[section][field]
+    with pytest.raises(ValueError, match=rf"{section} missing keys: .*'{field}'"):
+        validate_content(content)
+
+
+def test_validate_content_reports_every_problem_at_once() -> None:
+    content = _load_minimal_content()
+    del content["spectrum"]["low_short"]
+    del content["actors_section"]["intro"]
+    content["prediction"]["caveats"] = "one block of text"
+    with pytest.raises(ValueError) as excinfo:
+        validate_content(content)
+    message = str(excinfo.value)
+    assert "spectrum missing keys: ['low_short']" in message
+    assert "actors_section missing keys: ['intro']" in message
+    assert "prediction.caveats must be a list of strings" in message
+
+
+def test_validate_content_points_out_a_misspelled_key() -> None:
+    content = _load_minimal_content()
+    content["prediction"]["caveat"] = content["prediction"].pop("caveats")
+    with pytest.raises(ValueError, match="'caveat' looks like a misspelling of"):
+        validate_content(content)
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "expected"),
+    [
+        ("prediction.caveats", "a block\nof text", r"caveats must be a list of str"),
+        ("prediction.items", "one item", r"items must be a list of strings"),
+        ("situation.paragraphs", {"a": "b"}, r"got mapping"),
+        ("framework.paragraphs", ["ok", 3], r"framework\.paragraphs\[1\] must be"),
+        ("dynamics_section.closing_paragraphs", "x", r"closing_paragraphs must be"),
+        ("dynamics_section.round_narratives", "ab", r"round_narratives must be a"),
+        ("situation.heading", None, r"situation\.heading must be a string, got null"),
+        ("metadata.title", 2026, r"title must be a string, got integer\. Quote it"),
+        ("prediction.confidence_pct", 0.55, r"integer from 0 to 100"),
+        ("prediction.confidence_pct", "65%", r"integer from 0 to 100"),
+        ("prediction.confidence_pct", True, r"integer from 0 to 100"),
+        ("prediction.confidence_pct", 140, r"integer from 0 to 100"),
+        ("situation.fact_cards", "six cards", r"fact_cards must be a list of cards"),
+        (
+            "situation.fact_cards",
+            [{"number": "1", "label": "Only a label"}],
+            r"fact_cards\[0\] missing keys: \['description'\]",
+        ),
+        ("spectrum", "left to right", r"spectrum must be a mapping"),
+        ("scenarios_section.tab_labels", ["Base"], r"tab_labels must be a dict"),
+        ("scenarios_section.descriptions", {"baseline": 1}, r"descriptions must map"),
+        ("metadata.footer_note", ["a", "b"], r"footer_note must be a string"),
+    ],
+)
+def test_validate_content_rejects_wrong_types(
+    path: str, value: Any, expected: str
+) -> None:
+    """Strings in list fields used to render one item per character, exit 0."""
+    content = _load_minimal_content()
+    _set_path(content, path, value)
+    with pytest.raises(ValueError, match=expected):
+        validate_content(content)
+
+
+def test_validate_content_accepts_unquoted_fact_card_numbers() -> None:
+    content = _load_minimal_content()
+    content["situation"]["fact_cards"][0]["number"] = 30
+    content["situation"]["fact_cards"][1]["number"] = 2.5
+    validate_content(content)
+
+
+def test_render_treats_empty_optional_yaml_keys_as_absent(tmp_path: Path) -> None:
+    """``tab_labels:`` with nothing under it loads as null and used to crash."""
+    model_path = _minimal_model_json(tmp_path)
+    text = (FIXTURES / "minimal_content.yaml").read_text(encoding="utf-8")
+    text = text.replace(
+        'scenarios_section:\n  intro: "Only the baseline scenario is included."\n',
+        'scenarios_section:\n  intro: "Only the baseline scenario is included."\n'
+        "  tab_labels:\n  descriptions:\n  scenario_caveats:\n",
+    )
+    text = text.replace("metadata:\n", "metadata:\n  footer_note:\n  date:\n", 1)
+    assert "  tab_labels:\n" in text
+    content_path = tmp_path / "content.yaml"
+    content_path.write_text(text, encoding="utf-8")
+
+    html = render(model_path, content_path)
+
+    assert "Minimal <em>BDM</em> Analysis" in html
+
+
+@pytest.mark.parametrize(
+    ("map_name", "mapping", "expected"),
+    [
+        ("scenario_caveats", {"basline": "x"}, r"did you mean 'baseline'"),
+        ("descriptions", {"Ghost": "x"}, r"'Ghost', which is not a scenario"),
+        ("tab_labels", {"Old Scenario": "Old"}, r"Model scenarios: \['baseline'\]"),
+    ],
+)
+def test_validate_content_rejects_scenario_keys_missing_from_model(
+    tmp_path: Path, map_name: str, mapping: dict[str, str], expected: str
+) -> None:
+    """A key that matches no scenario is stale prose; it used to vanish silently."""
+    model = json.loads(_minimal_model_json(tmp_path).read_text(encoding="utf-8"))
+    content = _load_minimal_content()
+    content["scenarios_section"][map_name] = mapping
+    validate_content(content)  # Without the model, only types are checked.
+    with pytest.raises(ValueError, match=expected):
+        validate_content(content, model)
+
+
+def test_validate_content_explains_a_tab_label_used_as_a_key(tmp_path: Path) -> None:
+    model = json.loads(_minimal_model_json(tmp_path).read_text(encoding="utf-8"))
+    content = _load_minimal_content()
+    content["scenarios_section"]["tab_labels"] = {"baseline": "Status Quo"}
+    content["scenarios_section"]["scenario_caveats"] = {"Status Quo": "x"}
+    with pytest.raises(ValueError, match="that is the tab label for 'baseline'"):
+        validate_content(content, model)
+
+
+def _drop_round_zero(model: dict[str, Any]) -> None:
+    model["position_history"]["Alpha"][0] = 10.0
+
+
+def _drop_scenario_actor(model: dict[str, Any]) -> None:
+    del model["scenarios"]["baseline"]["actors"]["Gamma"]
+
+
+@pytest.mark.parametrize(
+    ("mutate", "expected"),
+    [
+        pytest.param(
+            lambda m: m.update(
+                methodology="other_engine",
+                degeneracy_warnings=["TOTAL_CONVERGENCE: all at 50."],
+            ),
+            "not produced by the Scholz BdM engine",
+            id="foreign-methodology-with-warnings",
+        ),
+        pytest.param(
+            lambda m: m.update(degeneracy_warnings="TOTAL_CONVERGENCE"),
+            "degeneracy_warnings must be a list of strings",
+            id="string-warnings",
+        ),
+        pytest.param(
+            lambda m: m.update(position_history=[]),
+            "position_history must be a mapping",
+            id="history-as-list",
+        ),
+        pytest.param(
+            lambda m: m["scenarios"].update(baseline="final"),
+            r"scenarios\['baseline'\] must be a mapping",
+            id="scenario-not-mapping",
+        ),
+        pytest.param(
+            lambda m: m.update(polarization_index="high"),
+            "polarization_index must be a number",
+            id="polarization-text",
+        ),
+        pytest.param(
+            _drop_round_zero, "come from different runs", id="history-from-other-run"
+        ),
+        pytest.param(
+            _drop_scenario_actor, r"missing \['Gamma'\]", id="scenario-missing-actor"
+        ),
+        pytest.param(
+            lambda m: m["actors"].append(dict(m["actors"][0])),
+            "'Alpha' appears more than once",
+            id="duplicate-actor",
+        ),
+    ],
+)
+def test_main_validates_model_before_degeneracy_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mutate: Any,
+    expected: str,
+) -> None:
+    """Malformed models exit 20 with a reason, never 50 or a traceback."""
+    model = json.loads(_minimal_model_json(tmp_path).read_text(encoding="utf-8"))
+    mutate(model)
+    model_path = _write_json(tmp_path / "model.json", model)
+
+    exit_code = _run_main(
+        monkeypatch,
+        [model_path, FIXTURES / "minimal_content.yaml", "-o", tmp_path / "out.html"],
+    )
+
+    assert exit_code == EXIT_INPUT_VALIDATION
+    err = capsys.readouterr().err
+    assert re.search(expected, err), err
+    assert "Degenerate" not in err
+
+
+def test_main_validates_content_before_degeneracy_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import yaml
+
+    model = json.loads(_minimal_model_json(tmp_path).read_text(encoding="utf-8"))
+    model["degeneracy_warnings"] = ["TOTAL_CONVERGENCE: all actors at 50.0."]
+    model_path = _write_json(tmp_path / "model.json", model)
+    content = _load_minimal_content()
+    del content["framework"]["disclaimer"]
+    content_path = tmp_path / "content.yaml"
+    content_path.write_text(yaml.dump(content), encoding="utf-8")
+
+    exit_code = _run_main(monkeypatch, [model_path, content_path])
+
+    assert exit_code == EXIT_INPUT_VALIDATION
+
+
+def test_main_reports_a_directory_as_a_missing_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    content_path = FIXTURES / "minimal_content.yaml"
+
+    assert _run_main(monkeypatch, [tmp_path, content_path]) == EXIT_MISSING_MODEL
+    assert _run_main(monkeypatch, [model_path, tmp_path]) == EXIT_MISSING_CONTENT
+
+
+def test_content_warnings_flag_a_range_that_excludes_the_final_median(
+    tmp_path: Path,
+) -> None:
+    model = json.loads(_minimal_model_json(tmp_path).read_text(encoding="utf-8"))
+    content = _load_minimal_content()
+    final_median = model["median_positions"][-1]
+    content["prediction"]["range_low"] = final_median
+    content["prediction"]["range_high"] = final_median
+    assert content_warnings(model, content) == []
+
+    content["prediction"]["range_low"] = final_median + 1
+    content["prediction"]["range_high"] = min(final_median + 10, 100)
+    (warning,) = content_warnings(model, content)
+    assert "excludes the model's final median" in warning
+
+
+def test_main_warns_but_renders_when_the_range_excludes_the_median(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import yaml
+
+    model_path = _minimal_model_json(tmp_path)
+    final_median = json.loads(model_path.read_text(encoding="utf-8"))[
+        "median_positions"
+    ][-1]
+    content = _load_minimal_content()
+    content["prediction"]["range_low"] = 0.0 if final_median > 5 else 90.0
+    content["prediction"]["range_high"] = 1.0 if final_median > 5 else 100.0
+    content_path = tmp_path / "content.yaml"
+    content_path.write_text(yaml.dump(content), encoding="utf-8")
+    output_path = tmp_path / "presentation.html"
+
+    exit_code = _run_main(monkeypatch, [model_path, content_path, "-o", output_path])
+
+    assert exit_code == EXIT_OK
+    assert output_path.is_file()
+    assert "excludes the model's final median" in capsys.readouterr().err
+
+
+def test_main_success_prints_no_range_warning(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    assert 45.0 <= model["median_positions"][-1] <= 55.0  # fixture's stated range
+
+    exit_code = _run_main(
+        monkeypatch,
+        [model_path, FIXTURES / "minimal_content.yaml", "-o", tmp_path / "out.html"],
+    )
+
+    assert exit_code == EXIT_OK
+    assert "WARNING" not in capsys.readouterr().err
+
+
+def test_validate_model_accepts_engine_export_with_new_scenario_fields() -> None:
+    model = BDMModel(status_quo_probability=0.6, q_rationale="Export fields")
+    model.add_actor("Alpha", position=80, capability=60, salience=80, color="#4a7fb5")
+    model.add_actor("Beta", position=20, capability=50, salience=70, color="#2d6060")
+    model.add_actor("Gamma", position=50, capability=55, salience=60, color="#a87232")
+    model.create_scenario("Beta Moderates", changes={"Beta": {"position": 40}})
+    model.run_q_sensitivity(num_rounds=2)
+    exported = json.loads(model.export_model(model.run_all_scenarios(num_rounds=2)))
+
+    validate_model(exported)
+
+    assert exported["scenarios"]["Beta Moderates"]["changes"] == {
+        "Beta": {"position": 40.0}
+    }
+    assert isinstance(exported["engine_version"], str)
 
 
 def test_built_skill_manifest() -> None:

@@ -709,6 +709,7 @@ def test_export_model_schema() -> None:
     assert set(exported.keys()) == {
         "methodology",
         "generated_at",
+        "engine_version",
         "run_config",
         "actors",
         "position_history",
@@ -733,6 +734,11 @@ def test_export_model_schema() -> None:
     assert "prediction" in exported["scenarios"]["baseline"]
     assert "ever_moved" in exported["scenarios"]["baseline"]
     assert "convergence_round" in exported["scenarios"]["baseline"]
+    assert exported["scenarios"]["baseline"]["changes"] == {}
+    assert (
+        exported["scenarios"]["baseline"]["median_positions"]
+        == exported["median_positions"]
+    )
 
 
 def test_export_model_generated_at_is_iso8601_utc() -> None:
@@ -771,6 +777,9 @@ def test_export_model_includes_non_baseline_scenario_diagnostics() -> None:
     assert "convergence_round" in scenario
     assert 0.0 <= scenario["polarization_index"] <= 1.0
     assert isinstance(scenario["degeneracy_warnings"], list)
+    assert scenario["changes"] == {"Beta": {"position": 40.0}}
+    assert len(scenario["median_positions"]) == 3
+    assert scenario["median_positions"][-1] == scenario["median"]
 
 
 def test_create_scenario_accepts_valid_changes() -> None:
@@ -840,6 +849,185 @@ def test_create_scenario_rejects_empty_name() -> None:
     model = _two_actor_model()
     with pytest.raises(ValueError, match="name must not be empty"):
         model.create_scenario("   ", changes={"Beta": {"position": 40}})
+
+
+def test_add_actor_rejects_duplicate_name() -> None:
+    model = _two_actor_model()
+    with pytest.raises(ValueError, match="'Alpha' already exists"):
+        model.add_actor("Alpha", position=10, capability=10, salience=10)
+    assert model.actors["Alpha"]["pos"] == 80
+
+
+@pytest.mark.parametrize("name", [" Gamma", "Gamma ", "Gamma\n"])
+def test_actor_and_scenario_names_reject_surrounding_whitespace(name: str) -> None:
+    model = _two_actor_model()
+    with pytest.raises(ValueError, match="leading or trailing whitespace"):
+        model.add_actor(name, position=50, capability=50, salience=50)
+    with pytest.raises(ValueError, match="leading or trailing whitespace"):
+        model.create_scenario(name, changes={"Beta": {"position": 40}})
+
+
+@pytest.mark.parametrize("name", ["baseline", "Baseline", "BASELINE"])
+def test_create_scenario_rejects_reserved_baseline_name(name: str) -> None:
+    model = _two_actor_model()
+    with pytest.raises(ValueError, match="reserved"):
+        model.create_scenario(name, changes={"Beta": {"position": 40}})
+    assert model.scenarios == {}
+
+
+def test_create_scenario_rejects_duplicate_name() -> None:
+    model = _two_actor_model()
+    model.create_scenario("Shift Beta", changes={"Beta": {"position": 40}})
+    with pytest.raises(ValueError, match="'Shift Beta' already exists"):
+        model.create_scenario("Shift Beta", changes={"Beta": {"position": 60}})
+    assert model.scenarios["Shift Beta"]["changes"] == {"Beta": {"position": 40}}
+
+
+def test_run_all_scenarios_rejects_baseline_key_set_directly() -> None:
+    """A scenario put straight into the public dict must not replace the baseline."""
+    model = _two_actor_model()
+    model.scenarios["baseline"] = {
+        "name": "baseline",
+        "description": "",
+        "changes": {"Beta": {"position": 40}},
+    }
+    with pytest.raises(ValueError, match="reserved"):
+        model.run_all_scenarios(num_rounds=2)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        pytest.param(
+            lambda m: m.add_actor("Gamma", position=50, capability=50, salience=50),
+            id="actor-added",
+        ),
+        pytest.param(
+            lambda m: m.actors["Alpha"].update(cap=10.0), id="capability-edited"
+        ),
+        pytest.param(lambda m: m.actors["Beta"].update(pos=30.0), id="position-edited"),
+        pytest.param(
+            lambda m: setattr(m, "status_quo_probability", 0.5), id="q-changed"
+        ),
+        pytest.param(
+            lambda m: setattr(m, "q_rationale", "Rewritten"), id="rationale-changed"
+        ),
+    ],
+)
+def test_export_model_rejects_results_from_an_earlier_state(mutate: Any) -> None:
+    model = _two_actor_model()
+    all_results = model.run_all_scenarios(num_rounds=2)
+    mutate(model)
+    with pytest.raises(ValueError, match="does not match this model's current"):
+        model.export_model(all_results)
+
+
+def test_export_model_rejects_results_without_baseline() -> None:
+    model = _two_actor_model()
+    with pytest.raises(ValueError, match="no 'baseline' entry"):
+        model.export_model({})
+
+
+@pytest.mark.parametrize(
+    ("mutate", "sweep_rounds"),
+    [
+        pytest.param(
+            lambda m: m.add_actor("Gamma", position=50, capability=50, salience=50),
+            2,
+            id="actor-added",
+        ),
+        pytest.param(
+            lambda m: setattr(m, "status_quo_probability", 0.5), 2, id="q-changed"
+        ),
+        pytest.param(lambda _model: None, 3, id="round-count-differs"),
+    ],
+)
+def test_export_model_rejects_stale_q_sensitivity(
+    mutate: Any, sweep_rounds: int
+) -> None:
+    model = _two_actor_model()
+    model.run_q_sensitivity(num_rounds=sweep_rounds)
+    mutate(model)
+    all_results = model.run_all_scenarios(num_rounds=2)
+    with pytest.raises(ValueError, match="Q-sensitivity sweep was computed"):
+        model.export_model(all_results)
+
+
+def test_export_model_keeps_q_sensitivity_when_scenarios_follow_the_sweep() -> None:
+    """SKILL.md Step 6 runs the sweep first and adds scenarios afterwards."""
+    model = _two_actor_model()
+    model.run_q_sensitivity(num_rounds=2)
+    model.create_scenario("Shift Beta", changes={"Beta": {"position": 40}})
+    exported = json.loads(model.export_model(model.run_all_scenarios(num_rounds=2)))
+    assert [row["q"] for row in exported["q_sensitivity"]] == [0.5, 0.9]
+
+
+def test_export_model_records_the_skill_version() -> None:
+    from predictioneers_game.generate_presentation import _resolve_skill_version
+
+    model = _two_actor_model()
+    exported = json.loads(model.export_model(model.run_all_scenarios(num_rounds=1)))
+    assert exported["engine_version"] == _resolve_skill_version()
+
+
+def _rebuild_from_export(exported: dict[str, Any]) -> BDMModel:
+    config = exported["run_config"]
+    model = BDMModel(
+        status_quo_probability=config["status_quo_probability"],
+        q_rationale=config["q_rationale"],
+        issue_min=config["issue_min"],
+        issue_max=config["issue_max"],
+        convergence_epsilon=config["convergence_epsilon"],
+    )
+    for actor in exported["actors"]:
+        model.add_actor(
+            actor["name"],
+            position=actor["pos"],
+            capability=actor["cap"],
+            salience=actor["sal"],
+            color=actor["color"],
+            rationale=actor["rationale"],
+        )
+    for key, scenario in exported["scenarios"].items():
+        if key != "baseline":
+            model.create_scenario(
+                key, changes=scenario["changes"], description=scenario["description"]
+            )
+    return model
+
+
+def test_export_holds_everything_needed_to_rerun_every_scenario() -> None:
+    """The report says its model.json download reproduces the run."""
+    model = BDMModel(status_quo_probability=0.6, q_rationale="Round-trip test")
+    for name, pos, cap, sal in [
+        ("A", 10, 80, 60),
+        ("B", 35, 40, 90),
+        ("C", 55, 60, 50),
+        ("D", 75, 50, 70),
+        ("E", 95, 70, 40),
+    ]:
+        model.add_actor(name, position=pos, capability=cap, salience=sal)
+    model.create_scenario("B Surges", changes={"B": {"capability": 90}})
+    model.create_scenario(
+        "E Moderates", changes={"E": {"position": 60, "salience": 80}}
+    )
+    exported = json.loads(model.export_model(model.run_all_scenarios(num_rounds=8)))
+
+    rebuilt = _rebuild_from_export(exported)
+    rerun = json.loads(
+        rebuilt.export_model(
+            rebuilt.run_all_scenarios(num_rounds=len(exported["rounds"]))
+        )
+    )
+
+    assert rerun["position_history"] == exported["position_history"]
+    assert rerun["scenarios"].keys() == exported["scenarios"].keys()
+    for key, scenario in exported["scenarios"].items():
+        assert (
+            rerun["scenarios"][key]["median_positions"] == scenario["median_positions"]
+        )
+        assert rerun["scenarios"][key]["actors"] == scenario["actors"]
+    assert any(s["ever_moved"] for s in exported["scenarios"].values())
 
 
 def test_run_scenario_validates_dict_literal() -> None:

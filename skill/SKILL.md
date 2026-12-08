@@ -181,6 +181,8 @@ Design 3-5 scenarios that test the most important uncertainties. Each scenario s
 
 First run Q sensitivity, then run actor-parameter scenarios. `model.run_q_sensitivity()` re-runs the baseline actors (not the scenarios) at Q - 0.2 and Q + 0.2, clamped to `[0, 1]`; compare the median trajectory, final weighted mean, `ever_moved`, and `convergence_round`. Two neighboring values cannot show that a forecast is independent of Q, and the median can move non-monotonically as Q changes. Before writing that a result is "not Q-dependent" or "structural", sweep a grid, for example `model.run_q_sensitivity(deltas=tuple(q - model.status_quo_probability for q in (0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)))`. The key insight is usually about which variables matter most — and which don't.
 
+`export_model()` refuses a Q sweep that no longer matches the model: if you change an actor, Q or the round count after the sweep, run the sweep again with the same `num_rounds` as `run_all_scenarios()`. Adding scenarios after the sweep is fine. Scenario names must be unique, and `"baseline"` is reserved for the baseline run.
+
 **Standard scenario types to consider:**
 - Escalation (a major actor increases capability or salience)
 - Collapse (a major actor's capability drops dramatically)
@@ -243,12 +245,12 @@ Generate a single-file HTML data journalism piece by running `scripts/generate_p
    - **Optional but recommended:** `dynamics_section.key_finding_caveat` and `scenarios_section.scenario_caveats` (keyed by full scenario name) carry inline analyst commentary on what would invalidate each claim. These read as first-class trust signals; the terminal `prediction.caveats` list is the consolidated reference.
    - **Do not skip the caveats.** Always include at minimum: parameter uncertainty, static-capability assumption, missing escalation thresholds, perishability of findings.
 
-3. **Run the generator.** Prerequisites: the renderer needs `pyyaml` and `jinja2`. If running directly from the skill archive in a fresh Python environment, install with `pip install pyyaml jinja2`. The generator exits with code 60 if a dependency is missing, and with code 50 if the model is degenerate: any `degeneracy_warnings`, or a `polarization_index` below 0.05 (`LOW_POLARIZATION`, a renderer-only check). Don't edit the model just to get past this gate. If you believe a flagged run reflects a genuine consensus, stop and tell the user.
+3. **Run the generator.** Prerequisites: the renderer needs `pyyaml` and `jinja2`. If running directly from the skill archive in a fresh Python environment, install with `pip install pyyaml jinja2`. The generator exits with code 60 if a dependency is missing, with code 20 if either file fails validation (fix every listed problem, then re-run), and with code 50 if the model is degenerate: any `degeneracy_warnings`, or a `polarization_index` below 0.05 (`LOW_POLARIZATION`, a renderer-only check). Don't edit the model just to get past this gate. If you believe a flagged run reflects a genuine consensus, stop and tell the user.
    ```bash
    python3 scripts/generate_presentation.py model.json content.yaml -o presentation.html
    ```
 
-4. **Verify the output.** Open the HTML and check that all five acts populate correctly, the round stepper animates, scenario tabs switch, and actor tooltips fire on hover (click to pin). Confirm the provenance footer at the bottom of the page shows skill version, timestamp, Q value, citation block, and a working `model.json` download. Use the browser's Print Preview to confirm the print stylesheet produces a clean white-background snapshot of the current view.
+4. **Verify the output.** If you re-ran the model after drafting `content.yaml`, re-check every number the prose quotes (prediction range and items, bottom line, round narratives, key finding, scenario descriptions and caveats) against the new `model.json`. The renderer warns when the prediction range excludes the final median, but it cannot read numbers inside prose. Open the HTML and check that all five acts populate correctly, the round stepper animates, scenario tabs switch, and actor tooltips fire on hover (click to pin). Confirm the provenance footer at the bottom of the page shows skill version, timestamp, Q value, citation block, and a working `model.json` download. Use the browser's Print Preview to confirm the print stylesheet produces a clean white-background snapshot of the current view.
 
 **Voice and tone for the content YAML:**
 - Authoritative without being academic. Match long-form data journalism (Reuters Graphics, The Pudding, NYT Upshot).
@@ -271,7 +273,7 @@ The analysis is complete only when all of the following are true:
 - The master question, spectrum anchors, Q value and rationale, actor list, and final point estimates have been confirmed with the user or explicitly committed when the user defers.
 - Baseline and sensitivity runs are complete, including Q sensitivity and 3-5 actor-parameter scenarios.
 - `model.json` was written from `BDMModel.export_model(all_results)`, not hand-authored.
-- `content.yaml` follows `references/content-schema.md` and includes all required caveats.
+- `content.yaml` follows `references/content-schema.md`, includes all required caveats, and every number its prose quotes matches the final `model.json`.
 - `presentation.html` was generated by `scripts/generate_presentation.py` without errors.
 - The HTML was checked for all five acts, populated round narratives, working round stepper, working scenario tabs, and actor hover/tap tooltips.
 - The final chat response includes the predicted outcome range, confidence, key drivers, caveats, and paths to `model.json`, `content.yaml`, and `presentation.html`.

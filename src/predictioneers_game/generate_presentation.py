@@ -42,14 +42,16 @@ from __future__ import annotations
 
 import argparse
 import base64
+import difflib
 import importlib.util
 import json
+import math
 import re
 import sys
 from datetime import datetime
 from importlib.resources import files as resource_files
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard, cast
 
 METHODOLOGY_LABEL = "Scholz, Calbert & Smith (2011) BDM reconstruction"
 
@@ -78,6 +80,105 @@ EXIT_RENDER_ERROR = 30
 EXIT_OUTPUT_ERROR = 40
 EXIT_DEGENERATE = 50
 EXIT_MISSING_DEPENDENCY = 60
+
+# Content schema, mirroring references/content-schema.md. Each required
+# section maps its required fields to a kind:
+#   "text"        a string (HTML allowed where the schema says so)
+#   "text_list"   a list of strings
+#   "number"      a finite int or float
+#   "percent"     an int from 0 to 100
+#   "fact_cards"  a list of {number, label, description} mappings
+CONTENT_REQUIRED_FIELDS: dict[str, dict[str, str]] = {
+    "metadata": {
+        "title": "text",
+        "title_html": "text",
+        "subtitle": "text",
+        "eyebrow": "text",
+        "meta_line": "text",
+        "attribution": "text",
+    },
+    "spectrum": {
+        "low_label": "text",
+        "high_label": "text",
+        "low_short": "text",
+        "high_short": "text",
+    },
+    "situation": {
+        "heading": "text",
+        "paragraphs": "text_list",
+        "fact_cards": "fact_cards",
+    },
+    "framework": {
+        "paragraphs": "text_list",
+        "master_question": "text",
+        "spectrum_explanation": "text",
+        "disclaimer": "text",
+    },
+    "actors_section": {"intro": "text"},
+    "dynamics_section": {
+        "intro": "text",
+        "key_finding": "text",
+        "closing_paragraphs": "text_list",
+    },
+    "scenarios_section": {"intro": "text"},
+    "prediction": {
+        "range": "text",
+        "range_low": "number",
+        "range_high": "number",
+        "range_label": "text",
+        "items": "text_list",
+        "confidence_pct": "percent",
+        "confidence_note": "text",
+        "bottom_line": "text",
+        "caveats": "text_list",
+    },
+}
+# Optional fields; a null value counts as absent.
+CONTENT_OPTIONAL_FIELDS: dict[str, dict[str, str]] = {
+    "metadata": {"date": "text", "footer_note": "text"},
+    "dynamics_section": {"key_finding_caveat": "text", "round_narratives": "text_list"},
+}
+# Optional scenarios_section maps whose keys must be model scenario keys.
+SCENARIO_TEXT_MAPS = ("tab_labels", "descriptions", "scenario_caveats")
+
+
+def _type_label(value: Any) -> str:
+    """Name a value's type the way a YAML or JSON author would."""
+    if value is None:
+        return "null"
+    return {
+        "str": "string",
+        "int": "integer",
+        "float": "number",
+        "bool": "boolean",
+        "list": "list",
+        "dict": "mapping",
+    }.get(type(value).__name__, type(value).__name__)
+
+
+def _is_number(value: Any) -> TypeGuard[float]:
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _is_number_list(value: Any) -> bool:
+    return isinstance(value, list) and all(_is_number(item) for item in value)
+
+
+def _is_text_list(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _is_round_or_none(value: Any) -> bool:
+    return value is None or (isinstance(value, int) and not isinstance(value, bool))
+
+
+def _close_match_hint(key: str, candidates: list[str]) -> str:
+    matches = difflib.get_close_matches(key, candidates, n=1)
+    return f" (did you mean {matches[0]!r}?)" if matches else ""
 
 
 def _resolve_skill_version() -> str:
@@ -175,9 +276,11 @@ def load_yaml_or_json(path: Path) -> dict[str, Any]:
 def validate_model(model: dict[str, Any]) -> None:
     """Verify ``model`` has the structure produced by ``BDMModel.export_model()``.
 
-    Called by ``render()`` before rendering so schema drift fails fast
-    with a readable error rather than as an opaque ``StrictUndefined``
-    Jinja traceback later on. Also enforces ``issue_min=0.0`` /
+    ``main()`` calls this before the degeneracy gate, and ``render()``
+    before rendering, so a malformed file fails with exit 20 and a readable
+    list of problems instead of a traceback, a misleading exit 50, or an
+    opaque ``StrictUndefined`` error. Every field the gate or the template
+    reads is type-checked. Also enforces ``issue_min=0.0`` /
     ``issue_max=100.0``: the template hardcodes a 0-100 spectrum, so
     custom-bound engine outputs (e.g. Scholz EEC-9 reproductions on
     a 4..10 emissions scale) cannot be rendered.
@@ -201,138 +304,517 @@ def validate_model(model: dict[str, Any]) -> None:
             f"Model JSON missing required keys: {sorted(missing)}. "
             "Was this produced by BDMModel.export_model()?"
         )
-    if not model["actors"]:
-        raise ValueError("Model JSON contains no actors.")
-    for actor in model["actors"]:
-        color = actor.get("color")
-        if not isinstance(color, str) or not HEX_COLOR_PATTERN.fullmatch(color):
-            raise ValueError(
-                f"Actor {actor.get('name')!r} color must be a 6-digit hex "
-                f"string such as '#4a7fb5', got {color!r}."
-            )
-    if not model["weighted_means"]:
-        raise ValueError("Model JSON contains no weighted_means.")
-    if not model["median_positions"]:
-        raise ValueError("Model JSON contains no median_positions.")
     if model["methodology"] != "scholz_2011_bdm_reconstruction":
         raise ValueError("Model JSON was not produced by the Scholz BdM engine.")
-    run_config = model["run_config"]
+
+    problems: list[str] = []
+    _check_run_config(model["run_config"], problems)
+    actors = _check_actors(model["actors"], problems)
+
+    medians = model["median_positions"]
+    means = model["weighted_means"]
+    if not _is_number_list(medians) or not medians:
+        problems.append("Model JSON contains no median_positions, or a non-number.")
+        medians = None
+    if not _is_number_list(means) or not means:
+        problems.append("Model JSON contains no weighted_means, or a non-number.")
+    elif medians is not None and len(means) != len(medians):
+        problems.append(
+            f"weighted_means has {len(means)} entries but median_positions "
+            f"has {len(medians)}."
+        )
+    rounds = model["rounds"]
+    if not isinstance(rounds, list):
+        problems.append(f"rounds must be a list, got {_type_label(rounds)}.")
+    elif medians is not None and len(rounds) != len(medians) - 1:
+        problems.append(
+            f"rounds has {len(rounds)} entries; expected {len(medians) - 1} "
+            "(one fewer than median_positions)."
+        )
+    if actors is not None:
+        _check_position_history(model["position_history"], actors, medians, problems)
+    _check_run_diagnostics(model, "", problems)
+    _check_scenarios(
+        model["scenarios"],
+        None if actors is None else [actor["name"] for actor in actors],
+        problems,
+    )
+    _check_q_sensitivity(model.get("q_sensitivity"), problems)
+
+    engine_version = model.get("engine_version")
+    if engine_version is not None and not isinstance(engine_version, str):
+        problems.append(
+            f"engine_version must be a string, got {_type_label(engine_version)}."
+        )
+    if "generated_at" in model:
+        generated_at = model["generated_at"]
+        if not isinstance(generated_at, str):
+            problems.append(
+                f"Model JSON generated_at must be a string, "
+                f"got {_type_label(generated_at)}."
+            )
+        else:
+            try:
+                datetime.fromisoformat(generated_at)
+            except ValueError:
+                problems.append(
+                    f"Model JSON generated_at is not a valid ISO 8601 string: "
+                    f"{generated_at!r}"
+                )
+
+    if problems:
+        raise ValueError(
+            "Model JSON failed validation. Re-export it with "
+            "BDMModel.export_model() rather than editing it by hand:\n  - "
+            + "\n  - ".join(problems)
+        )
+
+
+def _check_run_config(run_config: Any, problems: list[str]) -> None:
+    if not isinstance(run_config, dict):
+        problems.append(f"run_config must be a mapping, got {_type_label(run_config)}.")
+        return
     if "q_rationale" not in run_config:
-        raise ValueError("Model JSON run_config missing required key: q_rationale.")
+        problems.append("Model JSON run_config missing required key: q_rationale.")
+    else:
+        rationale = run_config["q_rationale"]
+        if rationale is not None and not isinstance(rationale, str):
+            problems.append(
+                "run_config.q_rationale must be a string, "
+                f"got {_type_label(rationale)}."
+            )
+    q_value = run_config.get("status_quo_probability")
+    if not _is_number(q_value) or not 0.0 <= q_value <= 1.0:
+        problems.append(
+            "run_config.status_quo_probability must be a number from 0 to 1, "
+            f"got {q_value!r}."
+        )
     issue_min = run_config.get("issue_min")
     issue_max = run_config.get("issue_max")
     if issue_min != 0.0 or issue_max != 100.0:
-        raise ValueError(
+        problems.append(
             f"Renderer requires issue_min=0.0 and issue_max=100.0, "
             f"got issue_min={issue_min}, issue_max={issue_max}. "
             "The presentation template hardcodes a 0-100 spectrum "
             "(axis labels, actor dot positioning). Rebuild the model "
             "with default issue bounds to render."
         )
-    if "generated_at" in model:
-        generated_at = model["generated_at"]
-        if not isinstance(generated_at, str):
-            raise ValueError(
-                f"Model JSON generated_at must be a string, "
-                f"got {type(generated_at).__name__}."
+
+
+def _check_actors(actors: Any, problems: list[str]) -> list[dict[str, Any]] | None:
+    """Check the actors list; return it, or None if its names are unusable."""
+    if not isinstance(actors, list) or not actors:
+        problems.append("Model JSON contains no actors.")
+        return None
+    names: list[str] = []
+    for index, actor in enumerate(cast("list[Any]", actors)):
+        path = f"actors[{index}]"
+        if not isinstance(actor, dict):
+            problems.append(f"{path} must be a mapping, got {_type_label(actor)}.")
+            return None
+        name = actor.get("name")
+        if not isinstance(name, str) or not name:
+            problems.append(f"{path}.name must be a non-empty string.")
+            return None
+        if name in names:
+            problems.append(f"Actor name {name!r} appears more than once.")
+        names.append(name)
+        for key in ("pos", "cap", "sal"):
+            if not _is_number(actor.get(key)):
+                problems.append(
+                    f"{path}.{key} ({name}) must be a number, "
+                    f"got {_type_label(actor.get(key))}."
+                )
+        color = actor.get("color")
+        if not isinstance(color, str) or not HEX_COLOR_PATTERN.fullmatch(color):
+            problems.append(
+                f"Actor {name!r} color must be a 6-digit hex "
+                f"string such as '#4a7fb5', got {color!r}."
             )
-        try:
-            datetime.fromisoformat(generated_at)
-        except ValueError as exc:
-            raise ValueError(
-                f"Model JSON generated_at is not a valid ISO 8601 string: "
-                f"{generated_at!r}"
-            ) from exc
+        rationale = actor.get("rationale")
+        if not isinstance(rationale, str):
+            problems.append(
+                f"{path}.rationale ({name}) must be a string, "
+                f"got {_type_label(rationale)}."
+            )
+    return actors
 
 
-def validate_content(content: dict[str, Any]) -> None:
+def _check_position_history(
+    history: Any,
+    actors: list[dict[str, Any]],
+    medians: list[float] | None,
+    problems: list[str],
+) -> None:
+    if not isinstance(history, dict):
+        problems.append(
+            f"position_history must be a mapping, got {_type_label(history)}."
+        )
+        return
+    names = {actor["name"] for actor in actors}
+    if set(history) != names:
+        problems.append(
+            "position_history must have exactly one entry per actor; "
+            f"missing {sorted(names - set(history))}, "
+            f"unexpected {sorted(set(history) - names)}."
+        )
+        return
+    for actor in actors:
+        name = actor["name"]
+        trajectory = history[name]
+        path = f"position_history[{name!r}]"
+        if not _is_number_list(trajectory) or not trajectory:
+            problems.append(f"{path} must be a non-empty list of numbers.")
+            continue
+        if medians is not None and len(trajectory) != len(medians):
+            problems.append(
+                f"{path} has {len(trajectory)} entries but median_positions "
+                f"has {len(medians)}."
+            )
+        # run() records round 0 rounded to 3 decimals, so a larger gap means
+        # the history and the actors list come from different runs.
+        pos = actor.get("pos")
+        if _is_number(pos) and abs(trajectory[0] - pos) > 6e-4:
+            problems.append(
+                f"{path} starts at {trajectory[0]}, but the actor's pos is "
+                f"{pos}. The history and the actors list come from different "
+                "runs."
+            )
+
+
+def _check_run_diagnostics(
+    section: dict[str, Any], path: str, problems: list[str]
+) -> None:
+    """Check the convergence diagnostics shared by the baseline and scenarios."""
+    prefix = f"{path}." if path else ""
+    if not isinstance(section.get("ever_moved"), bool):
+        problems.append(
+            f"{prefix}ever_moved must be true or false, "
+            f"got {_type_label(section.get('ever_moved'))}."
+        )
+    if not _is_round_or_none(section.get("convergence_round")):
+        problems.append(
+            f"{prefix}convergence_round must be an integer or null, "
+            f"got {_type_label(section.get('convergence_round'))}."
+        )
+    if not _is_number(section.get("polarization_index")):
+        problems.append(
+            f"{prefix}polarization_index must be a number, "
+            f"got {_type_label(section.get('polarization_index'))}."
+        )
+    warnings_value = section.get("degeneracy_warnings")
+    if warnings_value is not None and not _is_text_list(warnings_value):
+        problems.append(
+            f"{prefix}degeneracy_warnings must be a list of strings, "
+            f"got {_type_label(warnings_value)}."
+        )
+
+
+def _check_scenarios(
+    scenarios: Any, actor_names: list[str] | None, problems: list[str]
+) -> None:
+    if not isinstance(scenarios, dict) or not scenarios:
+        problems.append(
+            "scenarios must be a non-empty mapping; export_model() always "
+            "writes the baseline entry."
+        )
+        return
+    required = {
+        "prediction",
+        "mean",
+        "actors",
+        "converged",
+        "ever_moved",
+        "convergence_round",
+        "polarization_index",
+    }
+    for key, scenario in scenarios.items():
+        path = f"scenarios[{key!r}]"
+        if not isinstance(scenario, dict):
+            problems.append(f"{path} must be a mapping, got {_type_label(scenario)}.")
+            continue
+        missing = required - set(scenario)
+        if missing:
+            problems.append(f"{path} missing keys: {sorted(missing)}")
+            continue
+        for field in ("prediction", "mean"):
+            if not _is_number(scenario[field]):
+                problems.append(f"{path}.{field} must be a number.")
+        if "median" in scenario and not _is_number(scenario["median"]):
+            problems.append(f"{path}.median must be a number.")
+        if not isinstance(scenario["converged"], bool):
+            problems.append(f"{path}.converged must be true or false.")
+        _check_run_diagnostics(scenario, path, problems)
+        final_positions = scenario["actors"]
+        if not isinstance(final_positions, dict) or not all(
+            _is_number(value) for value in final_positions.values()
+        ):
+            problems.append(f"{path}.actors must map actor names to numbers.")
+        elif actor_names is not None and set(final_positions) != set(actor_names):
+            problems.append(
+                f"{path}.actors must have one entry per actor; missing "
+                f"{sorted(set(actor_names) - set(final_positions))}, unexpected "
+                f"{sorted(set(final_positions) - set(actor_names))}."
+            )
+        for field in ("title", "description"):
+            if field in scenario and not isinstance(scenario[field], str):
+                problems.append(f"{path}.{field} must be a string.")
+        if "changes" in scenario and not isinstance(scenario["changes"], dict):
+            problems.append(f"{path}.changes must be a mapping.")
+        if "median_positions" in scenario and not _is_number_list(
+            scenario["median_positions"]
+        ):
+            problems.append(f"{path}.median_positions must be a list of numbers.")
+
+
+def _check_q_sensitivity(rows: Any, problems: list[str]) -> None:
+    if rows is None:
+        return
+    if not isinstance(rows, list):
+        problems.append(f"q_sensitivity must be a list, got {_type_label(rows)}.")
+        return
+    for index, row in enumerate(cast("list[Any]", rows)):
+        path = f"q_sensitivity[{index}]"
+        if not isinstance(row, dict):
+            problems.append(f"{path} must be a mapping, got {_type_label(row)}.")
+            continue
+        for field in ("q", "final_median_position"):
+            if not _is_number(row.get(field)):
+                problems.append(f"{path}.{field} must be a number.")
+        if not isinstance(row.get("ever_moved"), bool):
+            problems.append(f"{path}.ever_moved must be true or false.")
+        if not _is_round_or_none(row.get("convergence_round")):
+            problems.append(f"{path}.convergence_round must be an integer or null.")
+
+
+def validate_content(
+    content: dict[str, Any], model: dict[str, Any] | None = None
+) -> None:
     """Verify ``content`` matches the schema in ``references/content-schema.md``.
 
-    Called by ``render()`` before rendering for the same fail-fast reason
-    as ``validate_model()``. When adding a required section to the
-    content schema, update this function and the schema doc together.
+    Every required section must be a mapping, and every field in
+    ``CONTENT_REQUIRED_FIELDS`` must be present with the right type.
+    Optional fields are type-checked when present and not null. All
+    problems are reported together, with dotted paths, so one pass fixes
+    them.
+
+    When ``model`` is given (``render()`` and ``main()`` always pass it),
+    the content is also checked against it: keys in ``tab_labels``,
+    ``descriptions`` and ``scenario_caveats`` must be model scenario keys,
+    and ``round_narratives`` must have one entry per median position.
+
+    When adding a section or field to the content schema, update the
+    tables at the top of this module and the schema doc together.
     """
-    required_top = {
-        "metadata",
-        "spectrum",
-        "situation",
-        "framework",
-        "actors_section",
-        "dynamics_section",
-        "scenarios_section",
-        "prediction",
-    }
-    missing = required_top - set(content.keys())
-    if missing:
+    missing_top = set(CONTENT_REQUIRED_FIELDS) - set(content.keys())
+    if missing_top:
         raise ValueError(
-            f"Content file missing required top-level keys: {sorted(missing)}"
+            f"Content file missing required top-level keys: {sorted(missing_top)}"
         )
 
-    md_required = {
-        "title",
-        "title_html",
-        "subtitle",
-        "eyebrow",
-        "meta_line",
-        "attribution",
-    }
-    md_missing = md_required - set(content["metadata"].keys())
-    if md_missing:
-        raise ValueError(f"metadata missing keys: {sorted(md_missing)}")
-
-    pred_required = {
-        "range",
-        "range_low",
-        "range_high",
-        "range_label",
-        "items",
-        "confidence_pct",
-        "confidence_note",
-        "bottom_line",
-        "caveats",
-    }
-    prediction = content["prediction"]
-    pred_missing = pred_required - set(prediction.keys())
-    if pred_missing:
-        raise ValueError(f"prediction missing keys: {sorted(pred_missing)}")
-
-    for key in ("range_low", "range_high"):
-        value = prediction[key]
-        if not isinstance(value, (int, float)) or isinstance(value, bool):
-            raise ValueError(
-                f"prediction.{key} must be numeric (0-100), got {type(value).__name__}."
+    problems: list[str] = []
+    for section_name, fields in CONTENT_REQUIRED_FIELDS.items():
+        section = content[section_name]
+        if not isinstance(section, dict):
+            problems.append(
+                f"{section_name} must be a mapping, got {_type_label(section)}."
             )
-        if not 0.0 <= float(value) <= 100.0:
-            raise ValueError(
-                f"prediction.{key}={value} is outside the [0, 100] spectrum."
-            )
-    if float(prediction["range_low"]) > float(prediction["range_high"]):
-        raise ValueError(
-            f"prediction.range_low ({prediction['range_low']}) must be "
-            f"<= prediction.range_high ({prediction['range_high']})."
-        )
+            continue
+        optional = CONTENT_OPTIONAL_FIELDS.get(section_name, {})
+        missing = sorted(set(fields) - set(section))
+        if missing:
+            unknown = [
+                key
+                for key in section
+                if isinstance(key, str) and key not in fields and key not in optional
+            ]
+            message = f"{section_name} missing keys: {missing}"
+            for field in missing:
+                found = difflib.get_close_matches(field, unknown, n=1)
+                if found:
+                    message += f" ({found[0]!r} looks like a misspelling of {field!r})"
+            problems.append(message)
+        for field, kind in fields.items():
+            if field in section:
+                _check_content_field(
+                    section[field], kind, f"{section_name}.{field}", problems
+                )
+        for field, kind in optional.items():
+            if section.get(field) is not None:
+                _check_content_field(
+                    section[field], kind, f"{section_name}.{field}", problems
+                )
+
+    _check_prediction_range(content["prediction"], problems)
+    _check_scenario_maps(content["scenarios_section"], model, problems)
 
     dynamics = content["dynamics_section"]
-    key_finding_caveat = dynamics.get("key_finding_caveat")
-    if key_finding_caveat is not None and not isinstance(key_finding_caveat, str):
+    if model is not None and isinstance(dynamics, dict):
+        narratives = dynamics.get("round_narratives")
+        num_rounds = len(model["median_positions"])
+        if _is_text_list(narratives) and narratives and len(narratives) != num_rounds:
+            problems.append(
+                f"Number of round_narratives ({len(narratives)}) does not "
+                f"match number of rounds in model ({num_rounds}): one for the "
+                "initial positions plus one per round."
+            )
+
+    if problems:
         raise ValueError(
-            f"dynamics_section.key_finding_caveat must be a string, "
-            f"got {type(key_finding_caveat).__name__}."
+            "Content file failed validation:\n  - " + "\n  - ".join(problems)
         )
 
-    scenario_caveats = content["scenarios_section"].get("scenario_caveats")
-    if scenario_caveats is not None:
-        if not isinstance(scenario_caveats, dict):
-            raise ValueError(
-                f"scenarios_section.scenario_caveats must be a dict, "
-                f"got {type(scenario_caveats).__name__}."
+
+def _check_content_field(value: Any, kind: str, path: str, problems: list[str]) -> None:
+    """Append a problem if ``value`` is not of the schema ``kind``."""
+    if kind == "text":
+        if not isinstance(value, str):
+            hint = (
+                " Quote it in YAML."
+                if value is not None and not isinstance(value, list | dict)
+                else ""
             )
-        for key, value in scenario_caveats.items():
-            if not isinstance(key, str) or not isinstance(value, str):
-                raise ValueError(
-                    "scenarios_section.scenario_caveats must map string "
-                    "scenario names to string caveat text."
+            problems.append(f"{path} must be a string, got {_type_label(value)}.{hint}")
+    elif kind == "text_list":
+        if not isinstance(value, list):
+            hint = (
+                " Write each entry as a YAML list item starting with '- '."
+                if isinstance(value, str)
+                else ""
+            )
+            problems.append(
+                f"{path} must be a list of strings, got {_type_label(value)}.{hint}"
+            )
+        else:
+            for index, item in enumerate(value):
+                if not isinstance(item, str):
+                    problems.append(
+                        f"{path}[{index}] must be a string, got {_type_label(item)}."
+                    )
+    elif kind == "number":
+        if not _is_number(value):
+            problems.append(
+                f"{path} must be numeric (0-100), got {_type_label(value)}."
+            )
+    elif kind == "percent":
+        if (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or not 0 <= value <= 100
+        ):
+            problems.append(
+                f"{path} must be an integer from 0 to 100 (for example 65, "
+                f"not 0.65 or '65%'), got {value!r}."
+            )
+    elif kind == "fact_cards":
+        if not isinstance(value, list):
+            problems.append(
+                f"{path} must be a list of cards, got {_type_label(value)}."
+            )
+            return
+        for index, card in enumerate(cast("list[Any]", value)):
+            card_path = f"{path}[{index}]"
+            if not isinstance(card, dict):
+                problems.append(
+                    f"{card_path} must be a mapping with number, label and "
+                    f"description, got {_type_label(card)}."
                 )
+                continue
+            missing = sorted({"number", "label", "description"} - set(card))
+            if missing:
+                problems.append(f"{card_path} missing keys: {missing}")
+            if "number" in card and not (
+                isinstance(card["number"], str) or _is_number(card["number"])
+            ):
+                problems.append(
+                    f"{card_path}.number must be a string or number, "
+                    f"got {_type_label(card['number'])}."
+                )
+            for field in ("label", "description"):
+                if field in card:
+                    _check_content_field(
+                        card[field], "text", f"{card_path}.{field}", problems
+                    )
+    else:  # pragma: no cover - guards the tables above
+        raise AssertionError(f"Unknown content field kind {kind!r} for {path}.")
+
+
+def _check_prediction_range(prediction: Any, problems: list[str]) -> None:
+    if not isinstance(prediction, dict):
+        return
+    low = prediction.get("range_low")
+    high = prediction.get("range_high")
+    if not (_is_number(low) and _is_number(high)):
+        return
+    for key, value in (("range_low", low), ("range_high", high)):
+        if not 0.0 <= float(value) <= 100.0:
+            problems.append(
+                f"prediction.{key}={value} is outside the [0, 100] spectrum."
+            )
+    if float(low) > float(high):
+        problems.append(
+            f"prediction.range_low ({low}) must be <= prediction.range_high ({high})."
+        )
+
+
+def _check_scenario_maps(
+    scenarios_section: Any, model: dict[str, Any] | None, problems: list[str]
+) -> None:
+    """Check tab_labels, descriptions and scenario_caveats."""
+    if not isinstance(scenarios_section, dict):
+        return
+    scenario_keys = list(model["scenarios"]) if model is not None else None
+    tab_labels = scenarios_section.get("tab_labels")
+    for map_name in SCENARIO_TEXT_MAPS:
+        value = scenarios_section.get(map_name)
+        if value is None:
+            continue
+        path = f"scenarios_section.{map_name}"
+        if not isinstance(value, dict):
+            problems.append(f"{path} must be a dict, got {_type_label(value)}.")
+            continue
+        if not all(isinstance(k, str) and isinstance(v, str) for k, v in value.items()):
+            problems.append(f"{path} must map string scenario names to string text.")
+            continue
+        if scenario_keys is None:
+            continue
+        for key in value:
+            if key in scenario_keys:
+                continue
+            hint = _close_match_hint(key, scenario_keys)
+            if not hint and isinstance(tab_labels, dict):
+                owners = [name for name, label in tab_labels.items() if label == key]
+                if owners:
+                    hint = (
+                        f" (that is the tab label for {owners[0]!r}; keys are "
+                        "full scenario names)"
+                    )
+            problems.append(
+                f"{path} has key {key!r}, which is not a scenario in the "
+                f"model{hint}. Model scenarios: {scenario_keys}."
+            )
+
+
+def content_warnings(model: dict[str, Any], content: dict[str, Any]) -> list[str]:
+    """Return non-fatal mismatches between validated content and model.
+
+    Prose is written by hand, so it goes stale if the model is re-run
+    after it was drafted. Only the machine-readable band can be checked:
+    a stated range that excludes the model's own final median is almost
+    always stale or mistyped. Scenario medians outside the band are
+    expected, so they are not flagged.
+    """
+    prediction = content["prediction"]
+    low = float(prediction["range_low"])
+    high = float(prediction["range_high"])
+    final_median = float(model["median_positions"][-1])
+    if low - 1e-9 <= final_median <= high + 1e-9:
+        return []
+    return [
+        f"prediction range {low:g}-{high:g} excludes the model's final "
+        f"median ({final_median:g}). If the model was re-run after the prose "
+        "was written, re-check every number the prose quotes."
+    ]
 
 
 def build_scenarios_for_template(
@@ -340,15 +822,16 @@ def build_scenarios_for_template(
 ) -> dict[str, dict[str, Any]]:
     """Merge scenario data from model with prose overrides from content.
 
-    Scenario caveats are keyed by the full scenario name (matching the
-    ``model["scenarios"]`` dict key), not the abbreviated ``tab_label``.
-    Unknown caveat keys are silently dropped so a stale content YAML
-    referencing a removed scenario does not break rendering.
+    Tab labels, descriptions and caveats are keyed by the full scenario
+    name (the ``model["scenarios"]`` dict key), not the abbreviated
+    ``tab_label``. ``validate_content()`` rejects keys that match no
+    scenario, because a stale key means stale prose. An empty mapping in
+    YAML loads as null and counts as absent.
     """
     scenarios: dict[str, dict[str, Any]] = {}
-    tab_labels = content["scenarios_section"].get("tab_labels", {})
-    description_overrides = content["scenarios_section"].get("descriptions", {})
-    scenario_caveats = content["scenarios_section"].get("scenario_caveats", {}) or {}
+    tab_labels = content["scenarios_section"].get("tab_labels") or {}
+    description_overrides = content["scenarios_section"].get("descriptions") or {}
+    scenario_caveats = content["scenarios_section"].get("scenario_caveats") or {}
 
     for key, sdata in model["scenarios"].items():
         scenarios[key] = {
@@ -474,22 +957,36 @@ def render(
     template_dir: Path | None = None,
     template_name: str = DEFAULT_TEMPLATE_NAME,
 ) -> str:
-    """Load inputs, validate, render the template, return the HTML string.
+    """Load and validate both inputs, then render; return the HTML string.
 
-    The Jinja environment is configured with ``StrictUndefined`` and
-    ``autoescape=False`` -- see the module docstring for the rationale.
-    Content may either supply its own ``dynamics_section.round_narratives``
-    list, or omit it and accept the generic fallback generated below; in
-    either case the list must have exactly ``num_rounds`` entries
-    (including the initial state at index 0), otherwise a ``ValueError``
-    is raised.
+    Raises ``ValueError`` when either input fails ``validate_model()`` or
+    ``validate_content()``, including a ``round_narratives`` list whose
+    length does not match the model's rounds.
     """
     model = load_yaml_or_json(model_path)
     content = load_yaml_or_json(content_path)
-
     validate_model(model)
-    validate_content(content)
+    validate_content(content, model)
+    return render_validated(
+        model, content, template_dir=template_dir, template_name=template_name
+    )
 
+
+def render_validated(
+    model: dict[str, Any],
+    content: dict[str, Any],
+    template_dir: Path | None = None,
+    template_name: str = DEFAULT_TEMPLATE_NAME,
+) -> str:
+    """Render inputs that already passed ``validate_model()`` and
+    ``validate_content(content, model)``; return the HTML string.
+
+    The Jinja environment is configured with ``StrictUndefined`` and
+    ``autoescape=False`` -- see the module docstring for the rationale.
+    Content may supply its own ``dynamics_section.round_narratives`` list
+    (validation has checked its length), or omit it and accept the generic
+    fallback generated below.
+    """
     tdir = template_dir or default_template_dir()
 
     # ``num_rounds`` here is ``actual_simulated_rounds + 1`` because
@@ -650,22 +1147,28 @@ def main() -> int:
 
     tdir = args.template_dir or default_template_dir()
 
-    if not args.model.exists():
+    if not args.model.is_file():
         print(f"ERROR: Model file not found: {args.model}", file=sys.stderr)
         return EXIT_MISSING_MODEL
-    if not args.content.exists():
+    if not args.content.is_file():
         print(f"ERROR: Content file not found: {args.content}", file=sys.stderr)
         return EXIT_MISSING_CONTENT
-    if not (tdir / args.template_name).exists():
+    if not (tdir / args.template_name).is_file():
         print(
             f"ERROR: Template not found: {tdir / args.template_name}",
             file=sys.stderr,
         )
         return EXIT_MISSING_TEMPLATE
 
+    # Validate both inputs before the degeneracy gate, so exit 50 only
+    # ever means "valid inputs, degenerate model" and a malformed file
+    # cannot crash the gate or be misreported as degenerate.
     try:
         model_data = load_yaml_or_json(args.model)
-    except (json.JSONDecodeError, yaml.YAMLError, ValueError) as e:
+        content_data = load_yaml_or_json(args.content)
+        validate_model(model_data)
+        validate_content(content_data, model_data)
+    except (yaml.YAMLError, ValueError, OSError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return EXIT_INPUT_VALIDATION
 
@@ -685,21 +1188,25 @@ def main() -> int:
             print(
                 "\nRefusing to render. The presentation would publish "
                 "results that are not valid strategic predictions.\n"
-                "Re-run the model with consolidation guidance from "
-                "SKILL.md Step 2.\n"
+                "See the Common Gotchas in SKILL.md for what each warning "
+                "means and what to check. Don't edit the model just to "
+                "clear a warning.\n"
                 "To override (not recommended), pass --allow-degenerate.\n",
                 file=sys.stderr,
             )
             return EXIT_DEGENERATE
 
+    for warning_text in content_warnings(model_data, content_data):
+        print(f"WARNING: {warning_text}", file=sys.stderr)
+
     try:
-        html = render(
-            args.model,
-            args.content,
+        html = render_validated(
+            model_data,
+            content_data,
             template_dir=tdir,
             template_name=args.template_name,
         )
-    except (ValueError, KeyError, json.JSONDecodeError, yaml.YAMLError) as e:
+    except (ValueError, KeyError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return EXIT_INPUT_VALIDATION
     except TemplateError as e:
