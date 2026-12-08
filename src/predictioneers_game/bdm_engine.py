@@ -195,6 +195,7 @@ class RunResults(TypedDict):
     degeneracy_warnings: list[str]
     median_stability: MedianStability
     median_pivot: MedianPivot
+    tie_rule_check: TieRuleCheck
     cautions: list[str]
 
 
@@ -257,6 +258,34 @@ class MedianPivot(TypedDict):
     flips: list[MedianFlip]
 
 
+class TieRuleCheck(TypedDict):
+    """The run's median under the other reading of the no-challenge tie.
+
+    Scholz's no-challenge cases leave the tie ``|x_i - mu| == |x_i - x_j|``
+    open, and every challenge against an actor at the median is one. The
+    engine reads it as ``T = 1``; this check re-runs the same starting
+    positions with ``T = 0`` for the same rounds, then as many again on a
+    copy, as ``MedianStability`` does, because the strict reading often
+    has not settled by the last exported round. ``strict_min`` and
+    ``strict_max`` cover its median from the last exported round on, and
+    ``strict_stable`` applies the ``median_stability`` test to that span.
+    ``max_difference`` is the largest gap between the forecast and the
+    span, and ``sensitive`` is true when it exceeds ``TIE_RULE_TOLERANCE``
+    of the issue range, so an unsettled strict run that merely stops near
+    the forecast still counts. ``applies`` is false at ``Q = 1``, where
+    ``T`` has no effect; the strict values are then the run's own.
+    """
+
+    applies: bool
+    strict_final_median: float
+    strict_median_positions: list[float]
+    strict_min: float
+    strict_max: float
+    strict_stable: bool
+    max_difference: float
+    sensitive: bool
+
+
 class QSensitivityResult(TypedDict):
     """Compact comparison row for a neighboring Q run."""
 
@@ -293,9 +322,10 @@ HEX_COLOR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
 BASELINE_KEY = "baseline"
 
 # Detection thresholds. Tolerances are fractions of the issue range, so they
-# mean the same thing on any scale. Degeneracy warnings (the first two)
-# block rendering; cautions (the last two) are shown but do not block.
-#: All final positions within this share of the range count as one position.
+# mean the same thing on any scale. The first two apply to the starting
+# positions (NO_DISAGREEMENT, which blocks rendering) and to the final ones
+# (TOTAL_CONVERGENCE and LOW_POLARIZATION, cautions that do not block).
+#: All positions within this share of the range count as one position.
 TOTAL_CONVERGENCE_TOLERANCE = 0.001
 #: polarization_index below this is LOW_POLARIZATION.
 LOW_POLARIZATION_THRESHOLD = 0.05
@@ -305,6 +335,10 @@ UNSTABLE_MEDIAN_TOLERANCE = 0.05
 #: Size, in points, of the one-actor capability or salience change tested
 #: for KNIFE_EDGE_MEDIAN.
 KNIFE_EDGE_PARAMETER_STEP = 5.0
+#: When the strict reading of the no-challenge tie puts the median more
+#: than this share of the range from the forecast, at the last exported
+#: round or in the extra rounds after it, the run is TIE_RULE_SENSITIVE.
+TIE_RULE_TOLERANCE = 0.05
 
 
 def _check_name(name: str, kind: str) -> None:
@@ -432,6 +466,9 @@ class BDMModel:
         self.convergence_epsilon = float(convergence_epsilon)
         self._q_sensitivity_results: list[QSensitivityResult] | None = None
         self._q_sensitivity_fingerprint: tuple[Any, ...] | None = None
+        # Only _tie_rule_check() sets this, and only for its own re-run: the
+        # strict reading is a diagnostic, never an option for a forecast.
+        self._strict_no_challenge_tie = False
 
     @property
     def issue_range(self) -> float:
@@ -674,6 +711,10 @@ class BDMModel:
             U_sq = 2 - 4 * (0.5 ** r_i)
             T    = 1 if |x_i - mu| <= |x_i - x_j| else 0
 
+        Scholz's cases don't cover the tie; ``<=`` resolves it to ``T = 1``
+        (methodology ledger, "No-challenge T at ties"). ``run()`` measures
+        how much the forecast depends on that with ``_tie_rule_check()``.
+
         U_s/U_f are `i`'s utilities for success/failure of a challenge
         against `j`. U_b/U_w are utilities for being on the better/worse
         side of a no-challenge median update. U_sq is the status-quo
@@ -684,7 +725,12 @@ class BDMModel:
         j_pos = actors[target]["pos"]
         distance = abs(i_pos - j_pos) / self.issue_range
         better_distance = (abs(i_pos - median) + abs(i_pos - j_pos)) / self.issue_range
-        t_better = 1 if abs(i_pos - median) <= abs(i_pos - j_pos) else 0
+        median_distance = abs(i_pos - median)
+        target_distance = abs(i_pos - j_pos)
+        if self._strict_no_challenge_tie:
+            t_better = 1 if median_distance < target_distance else 0
+        else:
+            t_better = 1 if median_distance <= target_distance else 0
 
         success = 2.0 - 4.0 * self._distance_base(0.5 - 0.5 * distance) ** risk
         failure = 2.0 - 4.0 * self._distance_base(0.5 + 0.5 * distance) ** risk
@@ -1192,20 +1238,9 @@ class BDMModel:
         actors = deepcopy(actors_override or self.actors)
         self._validate_actor_map(actors)
         initial_actors = deepcopy(actors)
-
-        names = list(actors)
-        position_history = {name: [round(actors[name]["pos"], 3)] for name in names}
-        weighted_means = [round(self.weighted_mean(actors), 3)]
-        median_positions = [round(self.median_position(actors), 3)]
-        rounds: list[RoundDiagnostics] = []
-
-        for round_num in range(1, num_rounds + 1):
-            actors, diagnostics = self._run_round(actors, round_num)
-            for name in names:
-                position_history[name].append(round(actors[name]["pos"], 3))
-            weighted_means.append(round(self.weighted_mean(actors), 3))
-            median_positions.append(round(self.median_position(actors), 3))
-            rounds.append(diagnostics)
+        actors, position_history, weighted_means, median_positions, rounds = (
+            self._simulate(actors, num_rounds)
+        )
 
         # A round moved exactly when it did not converge. Comparing the
         # recorded max_shift instead would disagree with `converged` for a
@@ -1228,7 +1263,15 @@ class BDMModel:
             actors, num_rounds, median_positions[-1]
         )
         median_pivot = self._median_pivot(initial_actors, actors)
-        cautions = self._cautions(median_positions[-1], median_stability, median_pivot)
+        tie_rule_check = self._tie_rule_check(
+            initial_actors, num_rounds, median_positions
+        )
+        cautions = [
+            *self._convergence_cautions(actors, initial_actors),
+            *self._cautions(
+                median_positions[-1], median_stability, median_pivot, tie_rule_check
+            ),
+        ]
         for warning_text in [*degeneracy_warnings, *cautions]:
             warnings.warn(warning_text, UserWarning, stacklevel=2)
         return {
@@ -1251,7 +1294,90 @@ class BDMModel:
             "degeneracy_warnings": degeneracy_warnings,
             "median_stability": median_stability,
             "median_pivot": median_pivot,
+            "tie_rule_check": tie_rule_check,
             "cautions": cautions,
+        }
+
+    def _simulate(
+        self, actors: dict[str, ActorData], num_rounds: int
+    ) -> tuple[
+        dict[str, ActorData],
+        dict[str, list[float]],
+        list[float],
+        list[float],
+        list[RoundDiagnostics],
+    ]:
+        """Play ``num_rounds`` rounds from ``actors`` and record the path.
+
+        Returns the final actors, each actor's position history, the
+        weighted mean and median by round (round 0 first), and the rounds'
+        diagnostics. ``run()`` adds the run-level diagnostics on top.
+        """
+        names = list(actors)
+        position_history = {name: [round(actors[name]["pos"], 3)] for name in names}
+        weighted_means = [round(self.weighted_mean(actors), 3)]
+        median_positions = [round(self.median_position(actors), 3)]
+        rounds: list[RoundDiagnostics] = []
+        for round_num in range(1, num_rounds + 1):
+            actors, diagnostics = self._run_round(actors, round_num)
+            for name in names:
+                position_history[name].append(round(actors[name]["pos"], 3))
+            weighted_means.append(round(self.weighted_mean(actors), 3))
+            median_positions.append(round(self.median_position(actors), 3))
+            rounds.append(diagnostics)
+        return actors, position_history, weighted_means, median_positions, rounds
+
+    def _tie_rule_check(
+        self,
+        initial_actors: dict[str, ActorData],
+        num_rounds: int,
+        median_positions: list[float],
+    ) -> TieRuleCheck:
+        """Re-run the same start with the no-challenge tie read strictly.
+
+        Scholz's cases leave open whether a challenger scores an uncoerced
+        move by a target at the median as a success (``T = 1``, the
+        engine's reading) or a failure (``T = 0``). Every challenge against
+        the median actor is such a tie, so below ``Q = 1`` the reading can
+        decide the forecast: on random 5-12 actor casts at ``Q = 0.5`` it
+        moved the final median by more than 5 points in about two thirds of
+        cases (methodology ledger). No benchmark settles it, so each run
+        reports both medians rather than trusting one.
+        """
+        forecast = median_positions[-1]
+        if self.status_quo_probability >= 1.0:
+            return {
+                "applies": False,
+                "strict_final_median": forecast,
+                "strict_median_positions": list(median_positions),
+                "strict_min": forecast,
+                "strict_max": forecast,
+                "strict_stable": True,
+                "max_difference": 0.0,
+                "sensitive": False,
+            }
+        self._strict_no_challenge_tie = True
+        try:
+            strict_actors, _, _, strict_medians, _ = self._simulate(
+                deepcopy(initial_actors), num_rounds
+            )
+            # The strict reading often keeps moving, so its last exported
+            # median alone can be wherever it happened to stop.
+            span = self._median_stability(strict_actors, num_rounds, strict_medians[-1])
+        finally:
+            self._strict_no_challenge_tie = False
+        max_difference = round(
+            max(abs(span["min"] - forecast), abs(span["max"] - forecast)), 3
+        )
+        return {
+            "applies": True,
+            "strict_final_median": strict_medians[-1],
+            "strict_median_positions": strict_medians,
+            "strict_min": span["min"],
+            "strict_max": span["max"],
+            "strict_stable": span["stable"],
+            "max_difference": max_difference,
+            "sensitive": max_difference > TIE_RULE_TOLERANCE * self.issue_range,
         }
 
     def _median_stability(
@@ -1366,6 +1492,7 @@ class BDMModel:
         forecast: float,
         stability: MedianStability,
         pivot: MedianPivot,
+        tie_check: TieRuleCheck,
     ) -> list[str]:
         """Return non-blocking warnings about how much to trust the median."""
         cautions: list[str] = []
@@ -1391,6 +1518,28 @@ class BDMModel:
                 f"at the starting or final positions ({listed}). Run a "
                 "scenario at that value to see where the outcome settles, "
                 "and report the threshold, not a single value."
+            )
+        if tie_check["sensitive"]:
+            medians = tie_check["strict_median_positions"]
+            path = ", ".join(f"{m:g}" for m in medians)
+            if tie_check["strict_stable"]:
+                settles = ""
+            else:
+                extra = len(medians) - 1
+                settles = (
+                    f", and it doesn't settle: {extra} more round"
+                    f"{'' if extra == 1 else 's'} move it between "
+                    f"{tie_check['strict_min']:g} and {tie_check['strict_max']:g}"
+                )
+            cautions.append(
+                f"TIE_RULE_SENSITIVE: the final median is {forecast:g}, but "
+                "under the other reading of the no-challenge tie, which "
+                "Scholz et al. leave open (whether a challenger scores an "
+                "uncoerced move by a target at the median as a success or a "
+                f"failure), it is {tie_check['strict_final_median']:g} "
+                f"(medians by round: {path}){settles}. No benchmark below "
+                "Q = 1 settles which reading is right: report both readings "
+                "and treat the outcome as depending on this modeling choice."
             )
         return cautions
 
@@ -1615,6 +1764,68 @@ class BDMModel:
         weighted_std = math.sqrt(variance)
         return round(min(1.0, weighted_std / max_std), 3)
 
+    def _agreement(
+        self, actors: dict[str, ActorData]
+    ) -> tuple[Literal["total", "low"], float] | None:
+        """Say whether ``actors`` share one position or barely disagree.
+
+        Returns ``("total", shared_position)`` when every position lies
+        within ``TOTAL_CONVERGENCE_TOLERANCE`` of the range of the others,
+        ``("low", polarization_index)`` when polarization is below
+        ``LOW_POLARIZATION_THRESHOLD``, and ``None`` otherwise. A single
+        actor, or a cast with no effective power (``polarization_index()``
+        returns 0.0 as a sentinel then), is never low.
+        """
+        if len(actors) < 2:
+            return None
+        positions = [data["pos"] for data in actors.values()]
+        if max(positions) - min(positions) <= (
+            TOTAL_CONVERGENCE_TOLERANCE * self.issue_range
+        ):
+            return ("total", sum(positions) / len(positions))
+        if any(self.effective_power(data) > 0 for data in actors.values()):
+            polarization = self.polarization_index(actors)
+            if polarization < LOW_POLARIZATION_THRESHOLD:
+                return ("low", polarization)
+        return None
+
+    def _convergence_cautions(
+        self,
+        actors: dict[str, ActorData],
+        initial_actors: dict[str, ActorData],
+    ) -> list[str]:
+        """Caution when actors who started apart end (nearly) together.
+
+        Convergence from real disagreement can be a consensus forecast
+        around a dominant actor, or an artifact of a bloc that faces no
+        modeled opposition. Only the analyst can tell which, so it is a
+        caution, not a block. A start without disagreement is
+        ``NO_DISAGREEMENT`` in ``_detect_degeneracy()`` instead.
+        """
+        if self._agreement(initial_actors) is not None:
+            return []
+        end = self._agreement(actors)
+        if end is None:
+            return []
+        kind, value = end
+        if kind == "total":
+            return [
+                f"TOTAL_CONVERGENCE: all {len(actors)} actors, who started "
+                f"apart, end at position {value:.1f}. This may be a real "
+                "consensus or an artifact of a bloc that faces no modeled "
+                "opposition. Check for an omitted actor with leverage, and say "
+                "which it is when reporting the forecast; don't change the "
+                "actor list just to clear this caution."
+            ]
+        return [
+            f"LOW_POLARIZATION: final positions span only {value:.3f} of the "
+            f"maximum weighted spread (threshold {LOW_POLARIZATION_THRESHOLD:g}), "
+            "though the actors started apart. Either they really converge or "
+            "an actor with leverage on another side is missing. Check the "
+            "actor list and say which it is; don't change it just to clear "
+            "this caution."
+        ]
+
     def _detect_degeneracy(
         self,
         actors: dict[str, ActorData],
@@ -1626,52 +1837,30 @@ class BDMModel:
         Empty list means the run is not flagged. Used by run() to populate
         the degeneracy_warnings field on RunResults and to emit UserWarnings.
         The engine is the only detector: the renderer blocks on exactly
-        these warnings.
+        these warnings. ``initial_actors`` defaults to ``actors``, so a
+        caller with one position set asks whether it holds any
+        disagreement.
         """
         warnings_out: list[str] = []
-        names = list(actors.keys())
-        tolerance = TOTAL_CONVERGENCE_TOLERANCE * self.issue_range
-
-        final_positions = [actors[n]["pos"] for n in names]
-        spread = max(final_positions) - min(final_positions)
-        if len(names) > 1 and spread <= tolerance:
-            shared = sum(final_positions) / len(final_positions)
-            initial = [] if initial_actors is None else list(initial_actors.values())
-            if (
-                initial
-                and max(a["pos"] for a in initial) - min(a["pos"] for a in initial)
-                <= tolerance
-            ):
+        start = self._agreement(actors if initial_actors is None else initial_actors)
+        if start is not None:
+            kind, value = start
+            count = len(actors)
+            if kind == "total":
                 warnings_out.append(
-                    f"TOTAL_CONVERGENCE: all {len(names)} actors start at "
-                    f"position {shared:.1f}, so there is no disagreement for "
-                    "the model to resolve. Check the positions; if the actors "
-                    "really agree, there is nothing to forecast."
+                    f"NO_DISAGREEMENT: all {count} actors start at position "
+                    f"{value:.1f}, so there is no disagreement for the model to "
+                    "resolve. Check the positions; if the actors really agree, "
+                    "there is nothing to forecast."
                 )
             else:
                 warnings_out.append(
-                    f"TOTAL_CONVERGENCE: all {len(names)} actors share final "
-                    f"position {shared:.1f}. This may be a real consensus "
-                    "or an artifact of a bloc that faces no modeled opposition. "
-                    "Check for an omitted actor with leverage before treating it "
-                    "as a forecast; don't change the actor list just to clear "
-                    "this warning."
-                )
-        elif len(names) > 1 and any(
-            self.effective_power(data) > 0 for data in actors.values()
-        ):
-            # polarization_index() returns 0.0 as a sentinel when total
-            # effective power is zero, so that case is skipped above.
-            polarization = self.polarization_index(actors)
-            if polarization < LOW_POLARIZATION_THRESHOLD:
-                warnings_out.append(
-                    f"LOW_POLARIZATION: final positions span only "
-                    f"{polarization:.3f} of the maximum weighted spread "
-                    f"(threshold {LOW_POLARIZATION_THRESHOLD:g}). Either the "
-                    "actors already nearly agree, so there is little to "
-                    "forecast, or an actor with leverage on another side is "
-                    "missing. Check the actor list; don't change it just to "
-                    "clear this warning."
+                    f"NO_DISAGREEMENT: the starting positions span only "
+                    f"{value:.3f} of the maximum weighted spread (threshold "
+                    f"{LOW_POLARIZATION_THRESHOLD:g}), so there is little "
+                    "disagreement for the model to resolve. Check the "
+                    "positions; if the actors really nearly agree, there is "
+                    "little to forecast."
                 )
 
         if rounds:
@@ -1830,6 +2019,7 @@ class BDMModel:
                 "degeneracy_warnings": result.get("degeneracy_warnings", []),
                 "median_stability": result["median_stability"],
                 "median_pivot": result["median_pivot"],
+                "tie_rule_check": result["tie_rule_check"],
                 "cautions": result["cautions"],
             }
 
@@ -1850,6 +2040,7 @@ class BDMModel:
             "degeneracy_warnings": baseline.get("degeneracy_warnings", []),
             "median_stability": baseline["median_stability"],
             "median_pivot": baseline["median_pivot"],
+            "tie_rule_check": baseline["tie_rule_check"],
             "cautions": baseline["cautions"],
             "scenarios": scenarios_export,
         }

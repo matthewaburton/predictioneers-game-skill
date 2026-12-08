@@ -92,7 +92,7 @@ dynamics_section:
     forecast.
   closing_paragraphs:
     - "Three persistent clusters are the defining feature of this baseline: a loyalist bloc at 5, an institutional center at 45/50, and a rebel bloc at 95. Hard factions on both flanks pull their moderate counterparts all the way to the bloc extreme rather than to a negotiated middle. SoftRebels alone at 60 is the only actor not swallowed into a bloc extreme. A polarization index of 0.76 reflects this near-maximal split."
-    - "Read the convergence number with care. The median's stability at 50.0 reflects the structural weight of the institutional arbiter rather than an emergent agreement among the actors: the arbiter holds the balance of power, and neither side of it reaches half. Shift enough power across that line and the median moves, whether through a loss of legitimacy the model does not endogenize or through outside pressure, which the External Intervention scenario below tests."
+    - "Read the convergence number with care. The median's stability at 50.0 reflects the structural weight of the institutional arbiter rather than an emergent agreement among the actors: the arbiter holds the balance of power, and neither side of it reaches half. Shift enough power across that line and the median moves, whether through a loss of legitimacy the model does not endogenize or through outside pressure, which the External Intervention scenario below tests. The hold also rests on how the engine reads a tie that the model's source paper leaves open: under the other reading the median swings between 45 and 60 for three rounds and then holds at 60 (see the model cautions)."
 
 scenarios_section:
   intro: "Three scenarios test the robustness of the baseline. Each perturbs exactly one parameter while holding everything else constant. The point is not to enumerate every possibility but to identify which structural moves shift the outcome materially."
@@ -102,29 +102,32 @@ scenarios_section:
     "External Intervention": "External Intervention"
   scenario_caveats:
     "External Intervention": "This result is a threshold, not a forecast of 60. The outcome stays at 50 while the spoiler's capability is 49.6 or less and jumps to 60 at 49.7 or more, so the scenario's value of 50 sits just past the line. Capability +15 is a stand-in for a coordinated diplomatic-plus-economic push; whether real pressure clears the line matters more than its exact size."
-    "Loyalist Defection": "The model treats SoftLoyalists moving from 25 to 40 as exogenous. In practice that move is triggered by signals (polling, capital flight, peer pressure) the model does not represent — the scenario's interest is in what happens after the move, not in predicting whether it occurs."
+    "Loyalist Defection": "The model treats SoftLoyalists moving from 25 to 40 as exogenous. In practice that move is triggered by signals (polling, capital flight, peer pressure) the model does not represent — the scenario's interest is in what happens after the move, not in predicting whether it occurs. Like the baseline, it ends at 60 under the other reading of the model's open tie."
 
 prediction:
   range: "50–60"
   range_low: 50.0
   range_high: 60.0
-  range_label: "The baseline holds at 50. External pressure that lifts the spoiler's capability from 35 to 49.7 or more tips the outcome to 60; short of that, it stays at 50."
+  range_label: "The baseline holds at 50 under the engine's reading of a rule the model's source paper leaves open, and ends at 60 under the other. External pressure that lifts the spoiler's capability from 35 to 49.7 or more also tips the outcome to 60; short of that, the engine's reading stays at 50."
   items:
     - "The baseline outcome holds at 50.0 if the institutional arbiter retains legitimacy. The active blocs polarize sharply (loyalist bloc to 5, rebel bloc to 95) but the arbiter anchors the median at 50."
+    - "The 50 depends on a modeling choice. The source paper does not say how an actor scores leaving alone a rival who already sits at the median; under the engine's reading the median never leaves 50, and under the other it settles at 60. Nothing published settles which reading is right, so the forecast range spans both."
     - "A soft-loyalist defection (SoftLoyalists shifting from 25 to 40) does not move the median (still 50.0), but the now-larger loyalist bloc pulls the CabinetModerate all the way down to 5 in addition to swallowing SoftLoyalists. The InstitutionalArbiter still anchors the median; the weighted mean drops to 49.4 as the loyalist bloc gains numerical weight."
     - "External pressure moves the outcome only past a threshold. Raising the ExternalSpoiler's capability from 35 leaves the median at 50 up to 49.6; from 49.7 it is 60. The jump happens at the starting positions, before any bargaining: enough power then sits above 50 to move the weighted median from the arbiter to SoftRebels. During bargaining the CabinetModerate and InstitutionalArbiter are pulled down to the loyalist bloc at 5, which leaves the loyalist side just short of half the power, so 60 holds by 0.03% of it. A 5-point change to the capability or salience of any one of the ten actors tips it, and every such change we re-ran settled back at 50. Treat 60 as the far side of a tipping point, not a stable second forecast."
     - "The median stays at 50.0 at both neighboring Q values tested, Q=0.3 (more fragile equilibrium) and Q=0.7 (more sticky equilibrium). Two values cannot show that the forecast is independent of Q; a finer sweep would be needed before calling it structural."
   confidence_pct: 55
-  confidence_note: "The analyst's judgment, not a model output: moderate confidence. The 50 result holds under the loyalist-defection scenario and at Q=0.3 and 0.7, but it sits about 15 capability points from a tipping point: external pressure that lifts the spoiler's capability to 49.7 moves the outcome to 60."
+  confidence_note: "The analyst's judgment, not a model output: moderate confidence that the outcome falls between 50 and 60. The 50 result holds under the loyalist-defection scenario and at Q=0.3 and 0.7, but the other reading of the model's open tie gives 60, and 50 sits about 15 capability points from a tipping point: external pressure that lifts the spoiler's capability to 49.7 moves the outcome to 60."
   bottom_line: |
-    The crisis most likely settles at 50 on the spectrum while the institutional arbiter
-    retains legitimacy. The result has a known breaking point: external pressure that lifts
-    the spoiler's capability from 35 to about 50 tips the outcome to 60, and on the far side
-    of that line the result is fragile. Polarization is sharp throughout (0.76+ in every
+    The crisis most likely settles between 50 and 60 on the spectrum while the institutional
+    arbiter retains legitimacy: 50 under the engine's reading of a rule the model's source
+    paper leaves open, 60 under the other. Within the engine's reading the result has a known
+    breaking point: external pressure that lifts the spoiler's capability from 35 to about 50
+    tips the outcome to 60, and on the far side of that line the result is fragile. Polarization is sharp throughout (0.76+ in every
     scenario).
   caveats:
     - "Parameter estimates are illustrative analytical judgments authored for the sample, not measurements from a real situation."
     - "Capability is held constant across rounds. In a real crisis, capability can degrade rapidly (capital flight, security-service defections, sanctions enforcement) or escalate suddenly (foreign intervention)."
     - "The model does not endogenize loss of institutional legitimacy. If the arbiter is openly defied mid-crisis, the structural median anchor is lost and the model's central finding evaporates."
     - "No escalation thresholds are modeled. Violence, mass mobilization, and external military intervention are not represented as discrete states."
+    - "Below a status-quo probability of 1 the model depends on a rule its source paper leaves open, and the two readings give 50 and 60 here. This open reconstruction has no published benchmark for that part of the model."
     - "The sample is a teaching artifact. Numerical outputs are perishable and must not be cited as a forecast of any real situation."

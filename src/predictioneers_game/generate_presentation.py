@@ -180,6 +180,7 @@ RUN_DIAGNOSTIC_KEYS = (
     "cautions",
     "median_stability",
     "median_pivot",
+    "tie_rule_check",
 )
 DEGENERATE_CITATION_LINE = (
     "DEGENERATE RUN: rendered despite degeneracy warnings; not a valid forecast"
@@ -573,6 +574,7 @@ def _check_run_diagnostics(
             )
     _check_median_stability(section.get("median_stability"), prefix, problems)
     _check_median_pivot(section.get("median_pivot"), prefix, problems)
+    _check_tie_rule_check(section.get("tie_rule_check"), prefix, problems)
 
 
 def _check_median_stability(value: Any, prefix: str, problems: list[str]) -> None:
@@ -619,6 +621,24 @@ def _check_median_pivot(value: Any, prefix: str, problems: list[str]) -> None:
                 "of 'capability' or 'salience', and number value, "
                 "start_median and end_median."
             )
+
+
+def _check_tie_rule_check(value: Any, prefix: str, problems: list[str]) -> None:
+    path = f"{prefix}tie_rule_check"
+    if not isinstance(value, dict):
+        problems.append(f"{path} must be a mapping, got {_type_label(value)}.")
+        return
+    for field in ("applies", "strict_stable", "sensitive"):
+        if not isinstance(value.get(field), bool):
+            problems.append(f"{path}.{field} must be true or false.")
+    for field in ("strict_final_median", "strict_min", "strict_max", "max_difference"):
+        if not _is_number(value.get(field)):
+            problems.append(f"{path}.{field} must be a number.")
+    medians = value.get("strict_median_positions")
+    if not isinstance(medians, list) or not all(
+        _is_number(m) for m in cast("list[Any]", medians)
+    ):
+        problems.append(f"{path}.strict_median_positions must be a list of numbers.")
 
 
 def _check_scenarios(
@@ -1053,8 +1073,8 @@ def check_degeneracy(model_data: dict[str, Any]) -> list[str]:
     """Return the engine's degeneracy warnings for every run, labeled.
 
     The engine is the only detector. ``export_model()`` writes each run's
-    TOTAL_CONVERGENCE, POST_CONVERGENCE_OSCILLATION and LOW_POLARIZATION
-    warnings to ``degeneracy_warnings``, and ``validate_model()`` requires
+    NO_DISAGREEMENT and POST_CONVERGENCE_OSCILLATION warnings to
+    ``degeneracy_warnings``, and ``validate_model()`` requires
     the field, so this only gathers them; it never re-derives a check.
     Call it on a model that passed ``validate_model()``.
     """
@@ -1064,7 +1084,8 @@ def check_degeneracy(model_data: dict[str, Any]) -> list[str]:
 def collect_cautions(model_data: dict[str, Any]) -> list[str]:
     """Return the engine's non-blocking cautions for every run, labeled.
 
-    UNSTABLE_MEDIAN and KNIFE_EDGE_MEDIAN say how far to trust a median;
+    TOTAL_CONVERGENCE, LOW_POLARIZATION, UNSTABLE_MEDIAN,
+    KNIFE_EDGE_MEDIAN and TIE_RULE_SENSITIVE say how far to trust a median;
     they never stop a render. Call it on a model that passed
     ``validate_model()``.
     """
@@ -1077,9 +1098,38 @@ def reader_cautions(run: dict[str, Any]) -> list[dict[str, str]]:
     The engine's caution strings are addressed to the analyst ("report the
     range"). These notes say the same thing to a reader, built from the
     structured fields the engine tested, so the page shows a caution
-    exactly when the engine raised one.
+    exactly when the engine raised one. The two convergence cautions have
+    no structured field of their own, so they are read from the engine's
+    caution codes.
     """
     notes: list[dict[str, str]] = []
+    codes = {caution.split(":", 1)[0] for caution in run["cautions"]}
+    position = run["median_pivot"]["position"]
+    if "TOTAL_CONVERGENCE" in codes:
+        notes.append(
+            {
+                "label": "Total convergence",
+                "text": (
+                    f"Every actor ends at {position:.1f}. That can be a real "
+                    "consensus, or a bloc that met no opposition in the model "
+                    "because an actor who would resist is missing; the model "
+                    "can't tell which, so the analysis has to."
+                ),
+            }
+        )
+    if "LOW_POLARIZATION" in codes:
+        notes.append(
+            {
+                "label": "Near agreement",
+                "text": (
+                    "The actors end close to agreement (polarization "
+                    f"{run['polarization_index']:.3f}). That can be a real "
+                    "convergence, or a sign that an actor with leverage on "
+                    "another side is missing; the model can't tell which, so "
+                    "the analysis has to."
+                ),
+            }
+        )
     stability = run["median_stability"]
     if not stability["stable"]:
         extra = stability["extra_rounds"]
@@ -1120,6 +1170,28 @@ def reader_cautions(run: dict[str, Any]) -> list[dict[str, str]]:
                     "Where the outcome then settles takes a new run of the "
                     "model, so read the result as a threshold, not a stable "
                     "point."
+                ),
+            }
+        )
+    tie = run["tie_rule_check"]
+    if tie["sensitive"]:
+        # An unsettled strict run has no single answer to quote.
+        if tie["strict_stable"]:
+            other = f"the other gives {tie['strict_final_median']:.1f}"
+        else:
+            other = (
+                "under the other the median doesn't settle, moving between "
+                f"{tie['strict_min']:.1f} and {tie['strict_max']:.1f}"
+            )
+        notes.append(
+            {
+                "label": "Depends on a modeling choice",
+                "text": (
+                    "The paper this model follows leaves one case open: how an "
+                    "actor values leaving alone a rival who already holds the "
+                    "median position. This page uses one reading, which gives "
+                    f"{position:.1f}; {other}. Nothing published settles which "
+                    "is right, so read the outcome as spanning both readings."
                 ),
             }
         )
@@ -1323,8 +1395,8 @@ def main() -> int:
         action="store_true",
         help=(
             "Render the presentation even if the model JSON contains "
-            "degeneracy warnings (TOTAL_CONVERGENCE, "
-            "POST_CONVERGENCE_OSCILLATION, LOW_POLARIZATION). The page and "
+            "degeneracy warnings (NO_DISAGREEMENT, "
+            "POST_CONVERGENCE_OSCILLATION). The page and "
             "its citation then say the run is degenerate. Not recommended; "
             "see the Common Gotchas in SKILL.md for what each warning means."
         ),

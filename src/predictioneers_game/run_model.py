@@ -328,6 +328,7 @@ def _run_summary(result: RunResults) -> dict[str, Any]:
         "degeneracy_warnings": result["degeneracy_warnings"],
         "cautions": result["cautions"],
         "median_stability": _round_trip(result["median_stability"]),
+        "tie_rule_check": _round_trip(result["tie_rule_check"]),
         "median_pivot": {
             "slack_share": pivot["slack_share"],
             "flips": [
