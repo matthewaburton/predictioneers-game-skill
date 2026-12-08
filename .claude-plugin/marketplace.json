@@ -9,7 +9,7 @@
     {
       "name": "predictioneers-game",
       "description": "Forecast how a multi-actor strategic situation ends with an unofficial reconstruction of Bueno de Mesquita's expected utility model, and present it as an interactive report.",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "author": {
         "name": "Matthew A. Burton"
       },
@@ -25,8 +25,8 @@
       ],
       "source": {
         "source": "archive",
-        "url": "https://github.com/matthewaburton/predictioneers-game-skill/releases/download/v0.7.0/predictioneers-game-v0.7.0.skill",
-        "sha256": "a1c841587bd8f6f3e46a446262194fd7d42465bc910a26eee5f005e039ace6cc"
+        "url": "https://github.com/matthewaburton/predictioneers-game-skill/releases/download/v0.7.1/predictioneers-game-v0.7.1.skill",
+        "sha256": "3bad034d6314fe14211fb6dc274c6fc15bce4608ea4d3ec7e78c384b65dad4ed"
       }
     }
   ]
