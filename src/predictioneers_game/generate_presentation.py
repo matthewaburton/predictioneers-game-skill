@@ -996,6 +996,45 @@ def build_actors_for_template(model: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def build_actor_table(model: dict[str, Any]) -> list[dict[str, Any]]:
+    """Actors by starting position, with their share of effective power.
+
+    The page's actor table: the text alternative to the hover tooltips,
+    readable by keyboard, screen reader, without JavaScript and in print.
+    """
+    actors = build_actors_for_template(model)
+    total = sum(a["cap"] * a["sal"] for a in actors)
+    rows = [
+        {**a, "share": a["cap"] * a["sal"] / total * 100.0 if total else 0.0}
+        for a in actors
+    ]
+    return sorted(rows, key=lambda a: a["pos"])
+
+
+def build_q_table(model: dict[str, Any]) -> list[dict[str, Any]]:
+    """The Q sweep plus the baseline, by Q: the Q chart's data table."""
+    rows: list[dict[str, Any]] = [
+        {
+            "q": row["q"],
+            "median": row["final_median_position"],
+            "mean": row.get("final_weighted_mean"),
+            "convergence_round": row.get("convergence_round"),
+            "baseline": False,
+        }
+        for row in model.get("q_sensitivity", [])
+    ]
+    rows.append(
+        {
+            "q": float(model["run_config"]["status_quo_probability"]),
+            "median": model["median_positions"][-1],
+            "mean": model["weighted_means"][-1],
+            "convergence_round": model["convergence_round"],
+            "baseline": True,
+        }
+    )
+    return sorted(rows, key=lambda row: row["q"])
+
+
 def _labeled_run_messages(model_data: dict[str, Any], field: str) -> list[str]:
     """Collect one per-run message list, each line labeled with its run.
 
@@ -1200,6 +1239,8 @@ def render_validated(
         "model_cautions": reader_cautions(model),
         "median_stability": model["median_stability"],
         "q_sensitivity": model.get("q_sensitivity", []),
+        "q_table": build_q_table(model),
+        "actor_table": build_actor_table(model),
         "initial_mean": model["weighted_means"][0],
         "initial_median": model["median_positions"][0],
         "final_median": model["median_positions"][-1],

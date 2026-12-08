@@ -26,7 +26,7 @@
     --bg-card-hover: #181c27;
     --text-primary: #e8e5de;
     --text-secondary: #9a9690;
-    --text-muted: #4e4d49;
+    --text-muted: #8a877f;
     --accent-gold: #c9a84c;
     --accent-gold-dim: #8a6f32;
     --accent-gold-glow: rgba(201,168,76,0.15);
@@ -320,10 +320,11 @@
     z-index: 999;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.15s;
+    visibility: hidden;
+    transition: opacity 0.15s, visibility 0.15s;
     box-shadow: 0 16px 48px rgba(0,0,0,0.6);
   }
-  .tooltip.visible { opacity: 1; }
+  .tooltip.visible { opacity: 1; visibility: visible; }
   .tooltip-name {
     font-family: 'Playfair Display', serif;
     font-size: 16px;
@@ -587,6 +588,56 @@
   }
   .bottom-line p { color: var(--text-primary); font-size: 17px; margin: 0; line-height: 1.65; }
 
+  /* SCREEN-READER-ONLY TEXT */
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* ACTOR TABLE: the text alternative to the actor tooltips */
+  .actor-table-wrap { margin-top: 28px; }
+  .actor-table-wrap summary {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent-gold);
+    cursor: pointer;
+    padding: 8px 0;
+  }
+  .actor-table-wrap summary:focus-visible { outline: 2px solid var(--accent-gold); outline-offset: 4px; }
+  .actor-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+  .actor-table th, .actor-table td {
+    text-align: left;
+    padding: 8px 10px 4px 0;
+    vertical-align: top;
+    color: var(--text-primary);
+  }
+  .actor-table thead th {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    font-weight: 400;
+    border-bottom: 1px solid var(--border-medium);
+  }
+  .actor-table td.num { font-family: 'JetBrains Mono', monospace; font-size: 12px; white-space: nowrap; }
+  .actor-table tbody th { font-weight: 600; white-space: nowrap; }
+  .actor-table .actor-table-rationale td {
+    color: var(--text-secondary);
+    font-size: 13px;
+    padding: 0 0 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
   /* CAVEATS */
   .caveats { margin: 24px 0; padding: 20px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 2px; }
   .caveats-label {
@@ -601,7 +652,7 @@
   .caveats ul { list-style: none; }
   .caveats li {
     font-size: 13px;
-    color: var(--text-muted);
+    color: var(--text-secondary);
     padding: 6px 0;
     padding-left: 18px;
     position: relative;
@@ -620,7 +671,7 @@
 
   /* FOOTER */
   footer { padding: 48px 0; border-top: 1px solid var(--border-subtle); }
-  .footer-note { font-size: 13px; color: var(--text-muted); margin: 0; }
+  .footer-note { font-size: 13px; color: var(--text-secondary); margin: 0; }
 
   /* ANIMATIONS */
   @keyframes fadeUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
@@ -767,7 +818,7 @@
   }
   .q-chart-caption {
     font-size: 13px;
-    color: var(--text-muted);
+    color: var(--text-secondary);
     font-style: italic;
     margin: 0;
   }
@@ -938,6 +989,14 @@
   }
   @media print {
     @page { margin: 0.7in; }
+    /* Every token-colored text reads on white paper. */
+    :root {
+      --text-primary: #111111;
+      --text-secondary: #333333;
+      --text-muted: #555555;
+      --accent-gold: #8a6f32;
+    }
+    *, *::before, *::after { transition: none !important; }
     html, body { background: #fff !important; color: #111 !important; }
     body { font-size: 11pt; line-height: 1.5; }
     body, h1, h2, h3 { font-family: Georgia, 'Times New Roman', serif !important; }
@@ -1004,10 +1063,32 @@
     .prediction-axis-median, .key-median { background: #111 !important; }
     .prediction-axis-spread, .key-spread { background: #555 !important; }
     .key-band { background: rgba(138,111,50,0.18) !important; border-color: #8a6f32 !important; }
-    section { border-bottom: 1px solid #ccc !important; page-break-inside: avoid; }
+    section { border-bottom: 1px solid #ccc !important; }
+    /* Keep boxes whole, but let long sections flow across pages. */
+    .fact-card, .fw-card, .scenario-card, .prediction-box, .bottom-line,
+    .callout, .round-narrative, .citation-block, .model-cautions,
+    .degenerate-banner, .q-chart-wrap, .wm-display, .actor-table tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .actor-table th, .actor-table td { border-color: #ccc !important; }
+    .actor-table-wrap summary { list-style: none; }
     .hero { border-bottom: 2px solid #8a6f32 !important; }
     footer { border-top: 1px solid #ccc !important; padding: 24px 0 !important; }
     .print-note { display: block; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+    .hero-eyebrow, .hero h1, .hero-subtitle, .hero-meta, .hero-scroll,
+    .js .fade-in {
+      opacity: 1 !important;
+      transform: none !important;
+    }
   }
 
   /* RESPONSIVE */
@@ -1048,6 +1129,7 @@
 </noscript>
 
 <!-- HERO -->
+<main id="main">
 <section class="hero">
   <div class="container">
     <div class="hero-eyebrow">{{ metadata.eyebrow }}{% if metadata.date %} · {{ metadata.date }}{% endif %}</div>
@@ -1114,7 +1196,7 @@
       <p>{{ framework.master_question }}</p>
     </div>
     <p class="fade-in">{{ framework.spectrum_explanation | safe }}</p>
-    <p class="fade-in" style="font-size:14px; color:var(--text-muted); font-style:italic;">{{ framework.disclaimer }}</p>
+    <p class="fade-in" style="font-size:14px; color:var(--text-secondary); font-style:italic;">{{ framework.disclaimer }}</p>
   </div>
 </section>
 
@@ -1131,7 +1213,7 @@
         <span class="spectrum-label right">100 →<br>{{ spectrum.high_label | safe }}</span>
       </div>
       <div class="spectrum-track"></div>
-      <div class="actor-rows" id="actorRows"></div>
+      <div class="actor-rows" id="actorRows" aria-hidden="true"></div>
       <div class="wm-display">
         <span class="wm-label">Naive Weighted Mean<br>(before iterative dynamics)</span>
         <div class="wm-bar-wrap">
@@ -1142,6 +1224,39 @@
         <span class="wm-value">{{ "%.1f"|format(initial_mean) }}</span>
       </div>
     </div>
+    {#- Actor names and rationales are analyst text in model.json, so they
+        are escaped: autoescape is off for the hand-written prose. #}
+    <details class="actor-table-wrap fade-in">
+      <summary>Actor estimates and rationales</summary>
+      <table class="actor-table">
+        <caption class="sr-only">Each actor's starting position on the 0-100 spectrum, capability, salience, share of effective power, and the analyst's rationale, ordered by position</caption>
+        <thead>
+          <tr>
+            <th scope="col" id="actor-col-name">Actor</th>
+            <th scope="col">Position</th>
+            <th scope="col">Capability</th>
+            <th scope="col">Salience</th>
+            <th scope="col">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for actor in actor_table %}
+          <tr>
+            <th scope="row" id="actor-row-{{ loop.index }}">{{ actor.name | e }}</th>
+            <td class="num">{{ "%g"|format(actor.pos) }}</td>
+            <td class="num">{{ "%g"|format(actor.cap) }}</td>
+            <td class="num">{{ "%g"|format(actor.sal) }}</td>
+            <td class="num">{{ "%.1f"|format(actor.share) }}%</td>
+          </tr>
+          {% if actor.rationale %}
+          <tr class="actor-table-rationale">
+            <td colspan="5" headers="actor-row-{{ loop.index }}">{{ actor.rationale | e }}</td>
+          </tr>
+          {% endif %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
   </div>
 </section>
 
@@ -1181,6 +1296,7 @@
     {% endif %}
     <div class="fade-in">
       <div class="round-controls" id="roundControls"></div>
+      <p class="sr-only" id="dynamicsStatus" aria-live="polite"></p>
       <div class="actor-rows" id="dynamicsRows"></div>
       <div class="wm-display">
         <span class="wm-label">Median/Condorcet Outcome<br>after this round</span>
@@ -1203,7 +1319,7 @@
     </div>
     {% endif %}
     {% for para in dynamics_section.closing_paragraphs %}
-    <p class="fade-in"{% if loop.last %} style="font-size:14px; color:var(--text-muted); font-style:italic;"{% endif %}>{{ para | safe }}</p>
+    <p class="fade-in"{% if loop.last %} style="font-size:14px; color:var(--text-secondary); font-style:italic;"{% endif %}>{{ para | safe }}</p>
     {% endfor %}
   </div>
 </section>
@@ -1217,6 +1333,7 @@
     <p class="fade-in">{{ scenarios_section.intro }}</p>
     <div class="fade-in">
       <div class="scenario-tabs" id="scenarioTabs"></div>
+      <p class="sr-only" id="scenarioStatus" aria-live="polite"></p>
       <div class="scenario-card" id="scenarioCard">
         <span class="scenario-title" id="scenarioTitle"></span>
         <p class="scenario-desc" id="scenarioDesc"></p>
@@ -1245,7 +1362,26 @@
       <div class="section-eyebrow">Q Sensitivity</div>
       <h3 class="q-chart-heading">How robust is the forecast to the analyst's Q choice?</h3>
       <svg class="q-chart" id="qChart" viewBox="0 0 1000 260" role="img"
-           aria-label="Q-sensitivity microchart: final median position by status-quo probability"></svg>
+           aria-label="Q-sensitivity microchart: final median position by status-quo probability"
+           aria-describedby="qChartTable"></svg>
+      <div class="sr-only">
+      <table id="qChartTable">
+        <caption>Final median and weighted mean at each status-quo probability</caption>
+        <thead>
+          <tr><th scope="col">Q</th><th scope="col">Final median</th><th scope="col">Weighted mean</th><th scope="col">Settled from round</th></tr>
+        </thead>
+        <tbody>
+          {% for row in q_table %}
+          <tr>
+            <th scope="row">{{ "%.2f"|format(row.q) }}{% if row.baseline %} (baseline){% endif %}</th>
+            <td>{{ "%.1f"|format(row.median) }}</td>
+            <td>{% if row.mean is number %}{{ "%.1f"|format(row.mean) }}{% else %}not recorded{% endif %}</td>
+            <td>{{ row.convergence_round if row.convergence_round is not none else "never settled" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
       <p class="q-chart-caption">Each dot is the model's final median at that Q. The larger marker is the baseline Q used for the main forecast. The shaded band is the analyst's predicted range.</p>
     </div>
     {% endif %}
@@ -1294,7 +1430,7 @@
       </div>
       <span class="confidence-pct">{{ prediction.confidence_pct }}%</span>
     </div>
-    <p class="fade-in" style="font-size:13px; color:var(--text-muted); font-style:italic; margin-top:8px;">{{ prediction.confidence_note }}</p>
+    <p class="fade-in" style="font-size:13px; color:var(--text-secondary); font-style:italic; margin-top:8px;">{{ prediction.confidence_note }}</p>
     <div class="bottom-line fade-in">
       <span class="bottom-line-label">Bottom Line</span>
       <p>{{ prediction.bottom_line | safe }}</p>
@@ -1322,6 +1458,7 @@
     <a class="download-link" download="model.json" href="data:application/json;base64,{{ provenance.model_b64 }}">Download model.json</a>
   </div>
 </section>
+</main>
 
 {% if metadata.footer_note %}
 <!-- FOOTER -->
@@ -1477,6 +1614,11 @@ function unpinTooltip() {
   tooltip.classList.remove('visible');
 }
 tooltipClose.addEventListener('click', e => { e.stopPropagation(); unpinTooltip(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (pinnedKey) unpinTooltip();
+  else hideTooltip();
+});
 document.addEventListener('click', e => {
   if (!pinnedKey) return;
   // Round buttons are excluded so a pinned actor survives stepping rounds.
@@ -1563,7 +1705,10 @@ function buildDynamicsRows(round) {
   });
 }
 
-function updateDynamics(round) {
+function roundName(round) {
+  return round === 0 ? 'Initial positions' : 'Round ' + round;
+}
+function updateDynamics(round, announce = true) {
   currentRound = round;
   buildDynamicsRows(round);
   const wm = medianPositions[round];
@@ -1572,7 +1717,12 @@ function updateDynamics(round) {
   document.getElementById('roundNarrative').innerHTML = `<p>${roundNarratives[round]}</p>`;
   document.querySelectorAll('.round-btn:not(.play-btn)').forEach((btn, i) => {
     btn.classList.toggle('active', i === round);
+    btn.setAttribute('aria-pressed', i === round ? 'true' : 'false');
   });
+  if (announce) {
+    document.getElementById('dynamicsStatus').textContent =
+      roundName(round) + ': median ' + wm.toFixed(1);
+  }
 }
 
 function buildRoundControls() {
@@ -1582,12 +1732,16 @@ function buildRoundControls() {
   for (let i = 1; i < numRounds; i++) labels.push('R' + i);
   labels.forEach((label, i) => {
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.className = 'round-btn' + (i === 0 ? ' active' : '');
     btn.textContent = label;
+    btn.setAttribute('aria-label', roundName(i));
+    btn.setAttribute('aria-pressed', i === 0 ? 'true' : 'false');
     btn.addEventListener('click', () => { if (!playing) updateDynamics(i); });
     container.appendChild(btn);
   });
   const playBtn = document.createElement('button');
+  playBtn.type = 'button';
   playBtn.className = 'round-btn play-btn';
   playBtn.textContent = '▶ Play';
   playBtn.addEventListener('click', () => {
@@ -1596,7 +1750,8 @@ function buildRoundControls() {
     playBtn.disabled = true;
     playBtn.textContent = 'Playing...';
     let r = 0;
-    updateDynamics(r);
+    // Announce once at the end, not every 750 ms.
+    updateDynamics(r, false);
     const interval = setInterval(() => {
       r++;
       if (r >= numRounds) {
@@ -1604,9 +1759,10 @@ function buildRoundControls() {
         playing = false;
         playBtn.disabled = false;
         playBtn.textContent = '▶ Play';
+        updateDynamics(numRounds - 1);
         return;
       }
-      updateDynamics(r);
+      updateDynamics(r, false);
     }, 750);
   });
   container.appendChild(playBtn);
@@ -1614,7 +1770,7 @@ function buildRoundControls() {
 buildRoundControls();
 buildDynamicsRows(0);
 
-function updateScenario(key) {
+function updateScenario(key, announce = true) {
   const s = scenarioData[key];
   document.getElementById('scenarioTitle').textContent = s.title;
   document.getElementById('scenarioDesc').textContent = s.desc;
@@ -1657,13 +1813,19 @@ function updateScenario(key) {
   });
   document.querySelectorAll('.scenario-tab').forEach(tab => {
     tab.classList.toggle('active', tab.dataset.key === key);
+    tab.setAttribute('aria-pressed', tab.dataset.key === key ? 'true' : 'false');
   });
+  if (announce) {
+    document.getElementById('scenarioStatus').textContent =
+      s.title + ': predicted outcome ' + s.prediction.toFixed(1);
+  }
 }
 
 function buildScenarioTabs() {
   const container = document.getElementById('scenarioTabs');
   Object.keys(scenarioData).forEach(key => {
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.className = 'scenario-tab';
     btn.textContent = scenarioData[key].tab_label || scenarioData[key].title;
     btn.dataset.key = key;
@@ -1672,7 +1834,7 @@ function buildScenarioTabs() {
   });
 }
 buildScenarioTabs();
-updateScenario(Object.keys(scenarioData)[0]);
+updateScenario(Object.keys(scenarioData)[0], false);
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 function svgEl(tag, attrs) {
@@ -1685,7 +1847,11 @@ function svgEl(tag, attrs) {
 function renderQChart() {
   const chart = document.getElementById('qChart');
   if (!chart || !qSensitivity || qSensitivity.length === 0) return;
-  const VB_W = 1000, VB_H = 260;
+  const width = Math.round(chart.getBoundingClientRect().width);
+  const VB_W = width >= 320 ? width : (width > 0 ? 320 : 1000), VB_H = 260;
+  chart.setAttribute('viewBox', '0 0 ' + VB_W + ' ' + VB_H);
+  chart.replaceChildren();
+  qChartWidth = width;
   const MARGIN = { top: 28, right: 32, bottom: 44, left: 56 };
   const plotW = VB_W - MARGIN.left - MARGIN.right;
   const plotH = VB_H - MARGIN.top - MARGIN.bottom;
@@ -1834,7 +2000,20 @@ function renderQChart() {
     });
   });
 }
+let qChartWidth = 0;
 renderQChart();
+let qChartResizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(qChartResizeTimer);
+  qChartResizeTimer = setTimeout(() => {
+    const chart = document.getElementById('qChart');
+    if (!chart) return;
+    const width = Math.round(chart.getBoundingClientRect().width);
+    if (Math.abs(width - qChartWidth) < 8) return;
+    if (pinnedKey && pinnedKey.startsWith('q:')) unpinTooltip();
+    renderQChart();
+  }, 150);
+});
 
 const observer = new IntersectionObserver(entries => {
   entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
@@ -1843,8 +2022,18 @@ document.querySelectorAll('.fade-in').forEach(el => observer.observe(el));
 
 function revealAllForPrint() {
   document.querySelectorAll('.fade-in').forEach(el => el.classList.add('visible'));
+  document.querySelectorAll('details.actor-table-wrap:not([open])').forEach(d => {
+    d.dataset.openedForPrint = 'true';
+    d.open = true;
+  });
 }
 window.addEventListener('beforeprint', revealAllForPrint);
+window.addEventListener('afterprint', () => {
+  document.querySelectorAll('details[data-opened-for-print]').forEach(d => {
+    d.open = false;
+    delete d.dataset.openedForPrint;
+  });
+});
 if (window.matchMedia) {
   const mql = window.matchMedia('print');
   if (mql.addEventListener) {

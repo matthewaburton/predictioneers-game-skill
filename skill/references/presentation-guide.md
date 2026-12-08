@@ -50,12 +50,13 @@ The first major interactive element. All actors on the spectrum.
 - Actor rows: name, position dot on track, dot sized by effective influence
 - Tap/hover tooltip showing all three parameters plus rationale text
 - Naive weighted mean display below the spectrum
+- An "Actor estimates and rationales" table in a `<details>` below it: every actor's position, capability, salience, share of effective power and rationale, rendered server-side. It is the text alternative to the tooltips for keyboard and screen-reader users, it works without JavaScript, and it opens automatically for printing, so the rationales reach the PDF. The dot rows above it are marked `aria-hidden` because the table carries the same data.
 
 **Design notes:**
 - Sort actors by position (lowest to highest) for visual clarity
 - Use distinct, muted colors for each actor — avoid pure primaries
 - Dot size should range from ~8px (lowest influence) to ~20px (highest)
-- The tooltip must contain the rationale — this is where analytical credibility lives
+- The tooltip and the table must contain the rationale — this is where analytical credibility lives
 - Dots are positioned with `position: absolute; top: 50%; transform: translate(-50%, -50%)`. **Critical:** hover states that add `scale()` must preserve the centering translate or the dot will visually drop below the line. Always combine them: `transform: translate(-50%, -50%) scale(1.4)` — never `transform: scale(1.4)` alone.
 
 ### Act IV — The Dynamics
@@ -93,16 +94,18 @@ Sensitivity analysis as "what if" questions, followed by the synthesis.
 - The prediction range number should use `white-space: nowrap` and `flex-shrink: 0`
 - Confidence meter: simple horizontal bar with percentage label
 
-**Q-sensitivity microchart.** When the engine's `run_q_sensitivity()` produced rows, the page renders a hand-rolled inline SVG scatter plotting final median position (y, 0-100) against status-quo probability (x, 0-1). Sweep points render as small `--accent-gold-dim` dots; the baseline Q (the one used for the main forecast) renders as a larger `--accent-gold` dot with a "BASELINE Q = X.XX" leader label above. The analyst's predicted range (`prediction.range_low` / `prediction.range_high`) overlays as a faint horizontal band -- same visual idiom as `.prediction-axis-band` and `.scenario-bar-band` elsewhere on the page -- so a reader sees at a glance whether alternate Q values would have landed inside or outside the predicted range. Dots reuse the page's single `.tooltip` div: hover shows Q / median / weighted mean; click pins. Tooltip mode is toggled via a `data-mode` attribute on the tooltip div, with CSS hiding the actor-specific slots in Q mode and vice versa. Convergence info (round number, ever-moved) appears in the tooltip's rationale slot, not as separate chart annotations -- the chart stays visually clean.
+**Q-sensitivity microchart.** When the engine's `run_q_sensitivity()` produced rows, the page renders a hand-rolled inline SVG scatter plotting final median position (y, 0-100) against status-quo probability (x, 0-1). Sweep points render as small `--accent-gold-dim` dots; the baseline Q (the one used for the main forecast) renders as a larger `--accent-gold` dot with a "BASELINE Q = X.XX" leader label above. The analyst's predicted range (`prediction.range_low` / `prediction.range_high`) overlays as a faint horizontal band -- same visual idiom as `.prediction-axis-band` and `.scenario-bar-band` elsewhere on the page -- so a reader sees at a glance whether alternate Q values would have landed inside or outside the predicted range. Dots reuse the page's single `.tooltip` div: hover shows Q / median / weighted mean; click pins. Tooltip mode is toggled via a `data-mode` attribute on the tooltip div, with CSS hiding the actor-specific slots in Q mode and vice versa. Convergence info (round number, ever-moved) appears in the tooltip's rationale slot, not as separate chart annotations -- the chart stays visually clean. The SVG's viewBox is set to its rendered width (and redrawn on resize), so one SVG unit is one CSS pixel and the labels stay legible on a phone. A visually hidden table of the same values (`#qChartTable`), linked with `aria-describedby`, is the chart's text alternative.
 
 ## 3. Interactive Elements
 
 Four interactive elements; more would distract.
 
-1. **Actor tooltips** (Act III) — hover reveals detail; **click pins** the tooltip so it stays open while the reader inspects rationale text. Click outside or use the X to dismiss. The pin survives round-stepper clicks (the tooltip persists while positions update underneath).
+1. **Actor tooltips** (Act III) — hover reveals detail; **click pins** the tooltip so it stays open while the reader inspects rationale text. Click outside, press Escape, or use the X to dismiss. A hidden tooltip has `visibility: hidden`, so its close button is never an invisible tab stop. The pin survives round-stepper clicks (the tooltip persists while positions update underneath).
 2. **Round stepper** (Act IV) — manual stepping + auto-play.
 3. **Scenario tabs** (Act V) — toggle between scenarios. Tab switch also swaps the inline scenario caveat block (if the analyst authored one for that scenario).
 4. **Citation copy** (Provenance footer) — copies the citation block; uses the async clipboard API with a `document.execCommand('copy')` fallback for `file://` origins where the clipboard API is rejected.
+
+**Accessibility.** The acts sit inside a `<main>` landmark. Round buttons carry an `aria-label` ("Round 3") and `aria-pressed`; scenario tabs carry `aria-pressed`. One visually hidden `aria-live="polite"` line per control announces the new state after a reader's own action ("Round 3: median 54.2"; the scenario and its predicted outcome); auto-play announces only where it stops. Every text token passes WCAG AA (4.5:1) on every background, which `tests/test_generate_presentation.py` checks, and `prefers-reduced-motion` turns off the fade-ups, transitions, smooth scrolling and the pulsing scroll arrow.
 
 JavaScript is required to render the interactive sections (actor rows, dynamics stepper, scenario comparison, Q-sensitivity chart). When JS is unavailable, the template shows a `<noscript>` notice instead of leaving the panels blank. All server-rendered prose stays readable without JS: the fade-in animation is opt-in through a `js` class that a `<head>` script adds, and that script removes the class again if any later script error fires, so a broken script cannot leave the text at opacity 0. The provenance footer and citation block also render server-side — only the Copy button is JS-dependent.
 
@@ -122,7 +125,7 @@ JavaScript is required to render the interactive sections (actor rows, dynamics 
 --bg-card: #13161f;          /* Card/panel background */
 --text-primary: #e8e5de;    /* Headlines, key text */
 --text-secondary: #9a9690;  /* Body text */
---text-muted: #4e4d49;      /* Labels, captions */
+--text-muted: #8a877f;      /* Labels; prose uses --text-secondary */
 --accent-gold: #c9a84c;     /* Key data, callout borders, active states */
 --accent-gold-dim: #8a6f32; /* Dimmer accent for borders, links */
 --accent-gold-glow: rgba(201,168,76,0.15);  /* Hover/active fills */
@@ -247,4 +250,4 @@ The terminal `prediction.caveats` list remains as the consolidated reference ind
 
 The `Download model.json` link is encoded as a `data:application/json;base64,…` URI, so the model data travels inside the single HTML file. It holds the actor inputs, Q, issue bounds and each scenario's `changes`, which is everything needed to re-run the baseline and every scenario; the blurb says so, and it also says the prose is the analyst's reading of the run, because prose is written by hand and is not checked against the numbers. The Copy button uses the clipboard API with a `file://`-safe fallback.
 
-**Print stylesheet** — `@media print` switches to white background and a system serif (Georgia) so the analysis archives cleanly to PDF. A `<div class="print-note">` at the top of the body shows skill version + timestamp inline. The `beforeprint` event walks every `.fade-in` element and adds `.visible` so content below the fold (which the IntersectionObserver would otherwise leave hidden) prints correctly. The print view captures whatever round/scenario is currently displayed on screen — the reader selects the view, then prints. The Copy button, round buttons, scenario tabs, tooltip, and noise overlay are all hidden in print.
+**Print stylesheet** — `@media print` switches to white background and a system serif (Georgia) so the analysis archives cleanly to PDF. A `<div class="print-note">` at the top of the body shows skill version + timestamp inline. The `beforeprint` event walks every `.fade-in` element and adds `.visible` so content below the fold (which the IntersectionObserver would otherwise leave hidden) prints correctly. The print view captures whatever round/scenario is currently displayed on screen — the reader selects the view, then prints. The Copy button, round buttons, scenario tabs, tooltip, and noise overlay are all hidden in print. The print block redefines the text and gold tokens (`--text-primary: #111111`, `--text-secondary: #333333`, `--text-muted: #555555`, `--accent-gold: #8a6f32`) so every token-colored element reads on white, and it keeps cards and boxes whole (`break-inside: avoid`) while letting long sections flow across pages.
