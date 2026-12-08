@@ -1298,6 +1298,21 @@ def test_run_q_sensitivity_is_ordered_and_exported() -> None:
     assert exported["q_sensitivity"] == sensitivity
 
 
+def test_q_sensitivity_rows_carry_each_runs_diagnostics() -> None:
+    # A neighbor feeds the forecast range, so it must say when its own run is
+    # degenerate or unsettled; the row's fields are that run's own.
+    model = _active_crisis_model(q=0.5)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        sensitivity = model.run_q_sensitivity(num_rounds=3)
+        for row in sensitivity:
+            direct = _active_crisis_model(q=row["q"]).run(num_rounds=3)
+            assert row["degeneracy_warnings"] == direct["degeneracy_warnings"]
+            assert row["cautions"] == direct["cautions"]
+            assert row["median_stability"] == direct["median_stability"]
+            assert row["polarization_index"] == direct["polarization_index"]
+
+
 def test_run_q_sensitivity_clamps_dedupes_and_restores_q() -> None:
     model = _active_crisis_model(q=0.95)
     sensitivity = model.run_q_sensitivity(

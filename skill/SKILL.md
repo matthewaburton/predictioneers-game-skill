@@ -54,6 +54,7 @@ Frame the situation as a single policy dimension: a 0-to-100 spectrum with concr
 - Positions 0 and 100 must be concrete, observable outcomes, and intermediate positions must be meaningful.
 - Define 3-5 waypoints (e.g. 25, 50, 75) describing what each looks like in practice.
 - **Space waypoints by distance, not rank.** Utilities and compromise moves come from numeric distance, so a 10-point gap should mean roughly the same stakes anywhere on the axis. Equal spacing is a judgment to make deliberately, not a default.
+- **Let the cast span the scale.** Choose endpoints that some actor in the cast actually seeks, so positions reach close to 0 and 100. Distances are divided by the whole 0-100 range, and the only published benchmark covers a cast spanning its full scale; a cast squeezed into 40-70 is outside anything validated (`references/methodology.md`, "Range normalization").
 - **Fix the orientation and record it.** Keep the same outcome at 0 in every scenario. The engine is not mirror-symmetric, so relabelling the ends can change the forecast (Common Gotchas).
 - Scope it to the central strategic tension: not a single narrow issue, not everything at once. Subordinate dynamics show up as actor positions.
 - **Set a resolution date and map bands to events.** Agree on a calendar date by which the question resolves, and map 3-5 bands of the spectrum to events an observer could check on that date. Rounds are bargaining steps, not time: round 8 is not a date. Without a date and bands the forecast can never be scored. Put the date in the master question ("Where will X stand on the 0-100 scale on 2027-06-30?") and the bands in `spectrum_explanation`.
@@ -85,7 +86,7 @@ Ask the user for input on the list; they may know factions or hidden stakeholder
 - **Capability (0-100):** issue-specific leverage over this outcome, not generic power: the costs it can impose, the benefits it can grant, whether others must bargain with it. Use the full range: 0-20 mostly symbolic; 30-50 meaningful but constrained; 60-80 a central veto or agenda-setting actor; 90-100 can largely force or block outcomes. Count derivative power (through an ally) and cheap, disruptive tools.
 - **Salience (0-100):** how much the actor cares about this issue, given competing priorities and constraints. A powerful but distracted actor is effectively weak; 100 means existential.
 
-Work through primary actors first, then secondary ones. Present a table with ranges (e.g. "70-75"), sharpen them into point estimates with the user, and run the numbers once the user confirms the set. These are informed estimates, not measurements; say so, and say that the model's value is in structural dynamics, not decimal precision.
+Work through primary actors first, then secondary ones. Present a table with ranges (e.g. "70-75"), sharpen them into point estimates with the user, and keep each position range in the actor's rationale ("position 50, range 45-55"), because Step 7 needs it. Run the numbers once the user confirms the set. These are informed estimates, not measurements; say so, and say that the model's value is in structural dynamics, not decimal precision.
 
 ### Step 4: Write the Spec and Check the Baseline
 
@@ -97,7 +98,7 @@ python3 <skill-dir>/scripts/run_model.py spec.json -o model.json
 
 The runner needs only the standard library (a YAML spec also needs pyyaml). It lists every problem in the spec and exits 20 if there are any; otherwise it runs the Q sweep, the baseline and each scenario (8 rounds unless `num_rounds` is set), writes `model.json`, and prints a JSON summary. Read the summary: `runs` has an entry for `baseline` and each scenario.
 
-Before the dynamics, present `influence_shares` (each actor's capability × salience as a share of the total: who dominates), the starting median `runs.baseline.median_positions[0]`, and `runs.baseline.weighted_mean`, a naive baseline that is never the prediction. If they feel wildly wrong to the user, revisit the parameters.
+Before the dynamics, present `influence_shares` (each actor's capability × salience as a share of the total: who dominates), the starting median `runs.baseline.median_positions[0]`, and `runs.baseline.weighted_mean`, a naive baseline that is never the prediction. If they look wrong to the user, write down why and check the parameters against evidence, not against the answer you expect: change a value only for a reason you could put in its rationale, and say in the caveats what changed after a result was seen.
 
 ### Step 5: Read the Results and Diagnostics
 
@@ -133,7 +134,7 @@ model_json = model.export_model(results)
 
 **This step is mandatory.** Add 3-5 scenarios to the spec's `scenarios` list and re-run. Each changes 1-3 parameters, represents a plausible "what if", and has a one-sentence premise: escalation (an actor gains capability or salience), collapse (a major actor's capability drops), intervention (a secondary actor becomes primary), alliance shift (an actor changes position). Names must be unique; `baseline` is reserved.
 
-**Q sensitivity.** The runner re-runs the baseline actors at Q ± 0.2 (`q_sensitivity`). Two neighboring values cannot show that a forecast is independent of Q, and the median can move non-monotonically. Before calling a result "not Q-dependent", sweep a grid by setting `q_sensitivity_deltas` (for example, to cover Q = 0.3 through 0.9).
+**Q sensitivity.** The runner re-runs the baseline actors at Q ± 0.2 (`q_sensitivity`). Two neighboring values cannot show that a forecast is independent of Q, and the median can move non-monotonically. Before calling a result "not Q-dependent", sweep a grid by setting `q_sensitivity_deltas` (for example, to cover Q = 0.3 through 0.9). Each row carries its run's `degeneracy_warnings`, `cautions` and `median_stability`: a neighbor with a degeneracy warning or an unsettled median doesn't test robustness, so don't let it set an end of the range, and say that you left it out.
 
 **Report thresholds, not flips.** `median_pivot.flips` lists the one-actor 5-point changes that move a run's median at the starting or the final positions. They are static checks and don't say where a changed run would settle. If a scenario raises `KNIFE_EDGE_MEDIAN` (or has a small `slack_share`), bracket the pivotal parameter with scenarios a few values either side, in a copy of the spec run to a separate output (for example `-o thresholds.json`), so the report keeps its 3-5 scenarios. Report the tipping point: "if X's capability rises above about 50, the outcome moves from 50 to 60" is a finding; "in the intervention scenario the outcome is 60" is not, when a 5-point change undoes it.
 
@@ -148,6 +149,7 @@ Produce a predicted range (not a single number) with a confidence estimate, what
 - Separate what the model shows from editorial judgment, and note the model's limits: static capability, no escalation thresholds, no domestic politics, smooth concessions.
 - Don't cite accuracy rates for Bueno de Mesquita's models or base confidence on them: those figures describe his proprietary models with expert-panel inputs, come from non-peer-reviewed accounts, and don't carry over to this reconstruction or to web-researched inputs. This reconstruction has no published out-of-sample validation (`references/methodology.md`, "Evidence base").
 - Timestamp the analysis; the findings are perishable.
+- **Make it scoreable.** The final response restates the master question with its resolution date, the bands, the range, `confidence_pct`, the final median and the skill version, so the user can check the outcome against the bands after that date.
 
 Present the synthesis in chat and get the user's confirmation before Step 8. It becomes `prediction.bottom_line`, `prediction.items`, `prediction.caveats` and `dynamics_section.key_finding`.
 
@@ -166,7 +168,7 @@ The renderer combines `model.json` with your prose into a single-file HTML data 
    - **Exit 50:** a run has `degeneracy_warnings`. Don't edit the model to get past the gate; for `NO_DISAGREEMENT`, if the actors really agree, stop and tell the user there is nothing to forecast.
    - Cautions don't block: each prints as `CAUTION:` and appears on the page.
 
-3. **Verify.** If you re-ran the model after drafting, re-check every number the prose quotes against the new `model.json`. If you can run a browser (a browser tool, or headless Chromium via Playwright), check that the actor rows fill in, the round stepper and scenario tabs work, and the footer shows the version, timestamp, Q and a working `model.json` download. If you can't, say plainly that interactivity was not checked and tell the user what to look at. Never report a check you did not run.
+3. **Verify.** If you re-ran the model after drafting, re-check every number the prose quotes against the new `model.json`. If you can run a browser (a browser tool, or headless Chromium via Playwright; `references/presentation-guide.md`, "Checking a render", has a recipe), check that the actor rows fill in, the round stepper and scenario tabs work, and the footer shows the version, timestamp, Q and a working `model.json` download. If you can't, say plainly that interactivity was not checked and tell the user what to look at. Never report a check you did not run.
 
 4. **Hand over the files.** If you have a tool that presents files to the user (such as `present_files`), save `model.json`, the content file and `presentation.html` where it can serve them (on Claude.ai, `/mnt/user-data/outputs/`) and present them. Otherwise give their absolute paths.
 
@@ -180,7 +182,7 @@ The renderer combines `model.json` with your prose into a single-file HTML data 
 - **`UNSTABLE_MEDIAN`: the final median is a snapshot.** Scholz et al. found the results "do not stabilise"; more rounds move this median by over 5% of the scale. Report the `median_stability` span. Changing the round count to clear it is the same mistake as editing actors.
 - **`KNIFE_EDGE_MEDIAN`: a 5-point change to one actor moves the median.** The median is the effective-power weighted median, so it flips when either side reaches half the power. Report the threshold (Step 6).
 - **`TIE_RULE_SENSITIVE`: the forecast depends on an open tie rule.** Neither reading has a benchmark, so report both (Step 7). It is common below Q = 1 and isn't a sign of a bad actor list.
-- **Warnings block, cautions don't.** The renderer refuses runs with `degeneracy_warnings` and shows cautions next to the forecast. The other failure modes (Q-near-1 stalemate, clustered-median rigidity, uniform-risk degeneracy, orientation sensitivity) are analyst checks read from the Step 5 diagnostics; `references/methodology.md` section 7 lists every mode and who detects it.
+- **Warnings block, cautions don't.** The renderer refuses runs with `degeneracy_warnings` and shows cautions next to the forecast. The other failure modes (non-settling actors, Q-near-1 stalemate, clustered-median rigidity, uniform-risk degeneracy, orientation sensitivity) are analyst checks read from the Step 5 diagnostics; `references/methodology.md` section 7 lists every mode and who detects it.
 - **Orientation matters.** The compromise rule favors offers toward 0, so the model is not mirror-symmetric; see `orientation_check`.
 - **A median that never moves.** Many actors at one waypoint can hold the median while the weighted mean moves, and below Q = 1 the engine's tie reading makes a frozen median common: leaving the median actor alone already scores as a success, so challenging it gains less. The forecast is then the starting median. Say so rather than presenting the trajectory as movement, and check `tie_rule_check`.
 - **Round 0 is the starting state** in every trajectory.
@@ -193,7 +195,7 @@ The analysis is complete only when:
 - The content follows `references/content-schema.md`, includes the required caveats, and quotes only numbers that match the final `model.json`.
 - `presentation.html` was rendered by `scripts/generate_presentation.py` without errors and without `--allow-degenerate`, and every printed caution is reflected in the prose.
 - Interactivity was checked in a browser, or the final response says it wasn't.
-- The final response gives the range, confidence, key drivers, caveats, any calls made without review, and the files.
+- The final response gives the master question with its resolution date and bands, the range, confidence, key drivers, caveats, any calls made without review, and the files.
 
 ## Important Principles
 

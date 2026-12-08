@@ -8,6 +8,7 @@
 5. Data Integration
 6. Customization Notes
 7. Trust Layer
+8. Checking a Render
 
 ## 1. Design Philosophy
 
@@ -94,7 +95,7 @@ Sensitivity analysis as "what if" questions, followed by the synthesis.
 - The prediction range number should use `white-space: nowrap` and `flex-shrink: 0`
 - Confidence meter: simple horizontal bar with percentage label
 
-**Q-sensitivity microchart.** When the engine's `run_q_sensitivity()` produced rows, the page renders a hand-rolled inline SVG scatter plotting final median position (y, 0-100) against status-quo probability (x, 0-1). Sweep points render as small `--accent-gold-dim` dots; the baseline Q (the one used for the main forecast) renders as a larger `--accent-gold` dot with a "BASELINE Q = X.XX" leader label above. The analyst's predicted range (`prediction.range_low` / `prediction.range_high`) overlays as a faint horizontal band -- same visual idiom as `.prediction-axis-band` and `.scenario-bar-band` elsewhere on the page -- so a reader sees at a glance whether alternate Q values would have landed inside or outside the predicted range. Dots reuse the page's single `.tooltip` div: hover shows Q / median / weighted mean; click pins. Tooltip mode is toggled via a `data-mode` attribute on the tooltip div, with CSS hiding the actor-specific slots in Q mode and vice versa. Convergence info (round number, ever-moved) appears in the tooltip's rationale slot, not as separate chart annotations -- the chart stays visually clean. The SVG's viewBox is set to its rendered width (and redrawn on resize), so one SVG unit is one CSS pixel and the labels stay legible on a phone. A visually hidden table of the same values (`#qChartTable`), linked with `aria-describedby`, is the chart's text alternative.
+**Q-sensitivity microchart.** When the engine's `run_q_sensitivity()` produced rows, the page renders a hand-rolled inline SVG scatter plotting final median position (y, 0-100) against status-quo probability (x, 0-1). Sweep points render as small `--accent-gold-dim` dots; the baseline Q (the one used for the main forecast) renders as a larger `--accent-gold` dot with a "BASELINE Q = X.XX" leader label above. The analyst's predicted range (`prediction.range_low` / `prediction.range_high`) overlays as a faint horizontal band -- same visual idiom as `.prediction-axis-band` and `.scenario-bar-band` elsewhere on the page -- so a reader sees at a glance whether alternate Q values would have landed inside or outside the predicted range. Dots reuse the page's single `.tooltip` div: hover shows Q / median / weighted mean; click pins. Tooltip mode is toggled via a `data-mode` attribute on the tooltip div, with CSS hiding the actor-specific slots in Q mode and vice versa. Convergence info (round number, ever-moved) appears in the tooltip's rationale slot, not as separate chart annotations -- the chart stays visually clean. The SVG's viewBox is set to its rendered width (and redrawn on resize), so one SVG unit is one CSS pixel and the labels stay legible on a phone. A visually hidden table of the same values (`#qChartTable`), linked with `aria-describedby`, is the chart's text alternative. When a neighbor's run is degenerate or its median doesn't settle, a visible caption under the chart (`#qChartFlags`) names that Q and why, and the table's last column repeats it; the neighbor's other cautions apply to the baseline too and are shown there.
 
 ## 3. Interactive Elements
 
@@ -249,3 +250,13 @@ The terminal `prediction.caveats` list remains as the consolidated reference ind
 The `Download model.json` link is encoded as a `data:application/json;base64,…` URI, so the model data travels inside the single HTML file. It holds the actor inputs, Q, issue bounds and each scenario's `changes`, which is everything needed to re-run the baseline and every scenario; the blurb says so, and it also says the prose is the analyst's reading of the run, because prose is written by hand and is not checked against the numbers. The Copy button uses the clipboard API with a `file://`-safe fallback.
 
 **Print stylesheet** — `@media print` switches to white background and a system serif (Georgia) so the analysis archives cleanly to PDF. A `<div class="print-note">` at the top of the body shows skill version + timestamp inline. The `beforeprint` event walks every `.fade-in` element and adds `.visible` so content below the fold (which the IntersectionObserver would otherwise leave hidden) prints correctly. The print view captures whatever round/scenario is currently displayed on screen — the reader selects the view, then prints. The Copy button, round buttons, scenario tabs, tooltip, and noise overlay are all hidden in print. The print block redefines the text and gold tokens (`--text-primary: #111111`, `--text-secondary: #333333`, `--text-muted: #555555`, `--accent-gold: #8a6f32`) so every token-colored element reads on white, and it keeps cards and boxes whole (`break-inside: avoid`) while letting long sections flow across pages.
+
+## 8. Checking a Render
+
+A headless browser check an agent can run (Playwright with Chromium):
+
+- **Emulate reduced motion** (`reduced_motion="reduce"` on the page or context). The hero and the `.fade-in` blocks animate in, so a screenshot taken straight after load can show them blank; with reduced motion they are visible at once.
+- **Block font requests when offline** (`page.route("**/fonts.g*/**", lambda route: route.abort())`). The page falls back to system fonts.
+- **Count what the scripts build:** one `.round-btn` per round plus round 0, and the Play button; one `.scenario-tab` per scenario in `model.json`; one row per actor in `#actorRows` and in `#dynamicsRows`. Zero of any of them means the page's script failed.
+- **Listen for errors** (`page.on("pageerror", ...)` and console errors) while clicking a round button and a scenario tab. A blocked font request logs `Failed to load resource`; ignore that one.
+- **Check print** (`page.emulate_media(media="print")`): the hero title and every section are visible.

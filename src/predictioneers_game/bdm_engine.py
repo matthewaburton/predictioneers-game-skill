@@ -297,7 +297,14 @@ class TieRuleCheck(TypedDict):
 
 
 class QSensitivityResult(TypedDict):
-    """Compact comparison row for a neighboring Q run."""
+    """Compact comparison row for a neighboring Q run.
+
+    A neighbor feeds the forecast range, so it carries the run's own
+    warnings, cautions, polarization and median stability: a degenerate or
+    unsettled neighbor says little about how robust the forecast is to Q.
+    A neighbor's warnings never block rendering; the sweep is not the
+    forecast.
+    """
 
     q: float
     final_median_position: float
@@ -306,6 +313,10 @@ class QSensitivityResult(TypedDict):
     ever_moved: bool
     converged: bool
     convergence_round: int | None
+    polarization_index: float
+    degeneracy_warnings: list[str]
+    cautions: list[str]
+    median_stability: MedianStability
 
 
 @dataclass(frozen=True)
@@ -1663,6 +1674,10 @@ class BDMModel:
                         "ever_moved": result["ever_moved"],
                         "converged": result["converged"],
                         "convergence_round": result["convergence_round"],
+                        "polarization_index": result["polarization_index"],
+                        "degeneracy_warnings": result["degeneracy_warnings"],
+                        "cautions": result["cautions"],
+                        "median_stability": result["median_stability"],
                     }
                 )
         finally:

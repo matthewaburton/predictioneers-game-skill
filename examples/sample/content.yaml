@@ -111,10 +111,10 @@ scenarios_section:
     "Loyalist Defection": "The model treats SoftLoyalists moving from 25 to 40 as exogenous. In practice that move is triggered by signals (polling, capital flight, peer pressure) the model does not represent — the scenario's interest is in what happens after the move, not in predicting whether it occurs. Like the baseline, it ends at 60 under the other reading of the model's open tie."
 
 prediction:
-  range: "50–60"
-  range_low: 50.0
+  range: "45–60"
+  range_low: 45.0
   range_high: 60.0
-  range_label: "The baseline holds at 50 under the engine's reading of a rule the model's source paper leaves open, and ends at 60 under the other. External pressure that lifts the spoiler's capability from 35 to 49.7 or more also tips the outcome to 60; short of that, the engine's reading stays at 50."
+  range_label: "The baseline holds at 50 under the engine's reading of a rule the model's source paper leaves open, and ends at 60 under the other. External pressure that lifts the spoiler's capability from 35 to 49.7 or more also tips the outcome to 60; short of that, the engine's reading stays at 50. The low end, 45, is the bottom of the institutional arbiter's own position range (45–55): the forecast is its unmoved starting position, so the outcome is known no more precisely than the arbiter's position is."
   items:
     - "The baseline outcome holds at 50.0 if the institutional arbiter retains legitimacy. The active blocs polarize sharply (loyalist bloc to 5, rebel bloc to 95) but the arbiter anchors the median at 50."
     - "The 50 depends on a modeling choice. The source paper does not say how an actor scores leaving alone a rival who already sits at the median; under the engine's reading the median never leaves 50, and under the other it settles at 60. Nothing published settles which reading is right, so the forecast range spans both."
@@ -122,9 +122,9 @@ prediction:
     - "External pressure moves the outcome only past a threshold. Raising the ExternalSpoiler's capability from 35 leaves the median at 50 up to 49.6; from 49.7 it is 60. The jump happens at the starting positions, before any bargaining: enough power then sits above 50 to move the weighted median from the arbiter to SoftRebels. During bargaining the CabinetModerate and InstitutionalArbiter are pulled down to the loyalist bloc at 5, which leaves the loyalist side just short of half the power, so 60 holds by 0.03% of it. A 5-point change to the capability or salience of any one of the ten actors tips it, and every such change we re-ran settled back at 50. Treat 60 as the far side of a tipping point, not a stable second forecast."
     - "The median stays at 50.0 at both neighboring Q values tested, Q=0.3 (more fragile equilibrium) and Q=0.7 (more sticky equilibrium). Two values cannot show that the forecast is independent of Q; a finer sweep would be needed before calling it structural."
   confidence_pct: 55
-  confidence_note: "The analyst's judgment, not a model output: moderate confidence that the outcome falls between 50 and 60. The 50 result holds under the loyalist-defection scenario and at Q=0.3 and 0.7, but the other reading of the model's open tie gives 60, and 50 sits about 15 capability points from a tipping point: external pressure that lifts the spoiler's capability to 49.7 moves the outcome to 60."
+  confidence_note: "The analyst's judgment, not a model output: moderate confidence that the outcome falls between 45 and 60. The 50 result holds under the loyalist-defection scenario and at Q=0.3 and 0.7, but the other reading of the model's open tie gives 60, and 50 sits about 15 capability points from a tipping point: external pressure that lifts the spoiler's capability to 49.7 moves the outcome to 60."
   bottom_line: |
-    On 30 June 2027 the crisis most likely stands between 50 and 60, a negotiated
+    On 30 June 2027 the crisis most likely stands between 45 and 60, a negotiated
     transition, while the institutional arbiter retains legitimacy: 50 under the engine's reading of a rule the model's source
     paper leaves open, 60 under the other. Within the engine's reading the result has a known
     breaking point: external pressure that lifts the spoiler's capability from 35 to about 50
