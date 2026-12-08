@@ -1,0 +1,33 @@
+{
+  "name": "predictioneers-game-skill",
+  "description": "The Predictioneer's Game skill: an unofficial, open reconstruction of Bueno de Mesquita's expected utility model, as a Claude Code plugin.",
+  "owner": {
+    "name": "Matthew A. Burton",
+    "url": "https://github.com/matthewaburton"
+  },
+  "plugins": [
+    {
+      "name": "predictioneers-game",
+      "description": "Forecast how a multi-actor strategic situation ends with an unofficial reconstruction of Bueno de Mesquita's expected utility model, and present it as an interactive report.",
+      "version": "0.7.0",
+      "author": {
+        "name": "Matthew A. Burton"
+      },
+      "homepage": "https://github.com/matthewaburton/predictioneers-game-skill",
+      "repository": "https://github.com/matthewaburton/predictioneers-game-skill",
+      "license": "MIT",
+      "keywords": [
+        "game-theory",
+        "bdm",
+        "prediction",
+        "expected-utility",
+        "forecasting"
+      ],
+      "source": {
+        "source": "archive",
+        "url": "https://github.com/matthewaburton/predictioneers-game-skill/releases/download/v0.7.0/predictioneers-game-v0.7.0.skill",
+        "sha256": "a1c841587bd8f6f3e46a446262194fd7d42465bc910a26eee5f005e039ace6cc"
+      }
+    }
+  ]
+}

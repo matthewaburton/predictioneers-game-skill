@@ -135,6 +135,7 @@ predictioneers-game-skill/
 ├── skill/                     # Skill source (SKILL.md + references)
 ├── scripts/build_skill.py     # Builds dist/predictioneers-game.skill
 ├── scripts/build_sample.py    # Builds dist/sample/ by running run_model.py and the renderer
+├── .claude-plugin/            # Claude Code plugin marketplace (installs the release archive)
 ├── examples/sample/           # Committed inputs for `make sample` (spec.json, content.yaml)
 ├── tests/
 ├── dist/                      # Built archive + generated sample (gitignored)
@@ -211,8 +212,30 @@ sign-in requirements. Otherwise, install separately on each surface you use.
 
 ### Claude Code (CLI or IDE extensions)
 
-Claude Code reads skills from a folder, not from a `.skill` archive, so unzip
-first:
+**As a plugin.** This repository is a Claude Code plugin marketplace. Its one
+plugin is the published release archive, checked against the SHA-256 the
+marketplace records. In a Claude Code session:
+
+```
+/plugin marketplace add matthewaburton/predictioneers-game-skill
+/plugin install predictioneers-game@predictioneers-game-skill
+```
+
+From a shell, run `claude plugin marketplace add` and `claude plugin install`
+with the same arguments (add `--scope project` to install for the current
+project only). Restart Claude Code to load the skill.
+
+Claude Code updates plugins from third-party marketplaces only if you turn on
+auto-update for the marketplace (**/plugin**, then **Marketplaces**). To update
+by hand:
+
+```bash
+claude plugin marketplace update predictioneers-game-skill
+claude plugin update predictioneers-game@predictioneers-game-skill
+```
+
+**From the archive.** Claude Code reads skills from a folder, not from a
+`.skill` archive, so unzip first:
 
 ```bash
 # User-scoped (available across all your projects)
