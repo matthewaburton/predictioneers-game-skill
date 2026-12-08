@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["jinja2>=3.1", "pyyaml>=6.0"]
+# ///
 """Render a Predictioneer's Game data journalism piece.
 
 Combines BDM engine output (JSON) with a content file (YAML or JSON) and
@@ -21,9 +25,14 @@ that prose is hand-authored and trusted.
 Usage (installed package):
     predictioneers-render model.json content.yaml -o presentation.html
 
-Usage (skill archive):
-    python3 scripts/generate_presentation.py model.json content.yaml \\
-        -o presentation.html
+Usage (skill archive; run from the working directory, not the skill's):
+    python3 <skill-dir>/scripts/generate_presentation.py model.json \\
+        content.yaml -o presentation.html
+
+The renderer needs jinja2, and pyyaml for YAML content (JSON content needs
+only jinja2). Where they are not installed, ``uv run <skill-dir>/scripts/
+generate_presentation.py ...`` installs both from the inline metadata at
+the top of this file.
 
 CLI exit codes:
     0   Render succeeded
@@ -35,7 +44,7 @@ CLI exit codes:
     30  Template rendering failed
     40  Output file could not be written
     50  Degenerate model output (override with --allow-degenerate)
-    60  Missing renderer dependency (pyyaml or jinja2)
+    60  Missing renderer dependency (jinja2, or pyyaml for YAML content)
 """
 
 from __future__ import annotations
@@ -55,15 +64,34 @@ from typing import Any, TypeGuard, cast
 
 METHODOLOGY_LABEL = "Scholz, Calbert & Smith (2011) BDM reconstruction"
 
+
+def missing_dependency_message(package: str) -> str:
+    """Name the missing package and the ways to run without installing it."""
+    script = Path(__file__).resolve()
+    lines = [
+        f"ERROR: Missing renderer dependency: {package}. Any of these works:",
+        f"  uv run {script} <model.json> <content> -o <presentation.html>",
+        f"  uv run --with jinja2 --with pyyaml python {script} ...",
+        "  python3 -m venv /tmp/pg-venv && /tmp/pg-venv/bin/pip install "
+        f"jinja2 pyyaml, then /tmp/pg-venv/bin/python {script} ...",
+    ]
+    if package == "pyyaml":
+        lines.append("Or write the content as JSON, which needs only jinja2.")
+    return "\n".join(lines)
+
+
+class MissingDependencyError(RuntimeError):
+    """A package the input needs is not installed."""
+
+    def __init__(self, package: str) -> None:
+        super().__init__(package)
+        self.package = package
+
+
 try:
-    import yaml
     from jinja2 import Environment, FileSystemLoader, StrictUndefined, TemplateError
 except ImportError as exc:
-    print(
-        f"ERROR: Missing renderer dependency ({exc.name}). "
-        "Install with: pip install pyyaml jinja2",
-        file=sys.stderr,
-    )
+    print(missing_dependency_message("jinja2"), file=sys.stderr)
     raise SystemExit(60) from exc
 
 DEFAULT_TEMPLATE_NAME = "presentation.html.j2"
@@ -276,10 +304,21 @@ def default_template_dir() -> Path:
 
 
 def load_yaml_or_json(path: Path) -> dict[str, Any]:
-    """Load either YAML or JSON based on file extension."""
+    """Load either YAML or JSON based on file extension.
+
+    pyyaml is imported only for a YAML file, so JSON input works without
+    it; a YAML file without it raises ``MissingDependencyError``.
+    """
     text = path.read_text(encoding="utf-8")
     if path.suffix.lower() in {".yaml", ".yml"}:
-        data = yaml.safe_load(text)
+        try:
+            import yaml
+        except ImportError as exc:
+            raise MissingDependencyError("pyyaml") from exc
+        try:
+            data = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise ValueError(f"{path} is not valid YAML: {exc}") from exc
         if not isinstance(data, dict):
             raise ValueError(f"Expected mapping in {path}, got {type(data).__name__}")
         return data
@@ -1274,7 +1313,10 @@ def main() -> int:
         content_data = load_yaml_or_json(args.content)
         validate_model(model_data)
         validate_content(content_data, model_data)
-    except (yaml.YAMLError, ValueError, OSError) as e:
+    except MissingDependencyError as e:
+        print(missing_dependency_message(e.package), file=sys.stderr)
+        return EXIT_MISSING_DEPENDENCY
+    except (ValueError, OSError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return EXIT_INPUT_VALIDATION
 

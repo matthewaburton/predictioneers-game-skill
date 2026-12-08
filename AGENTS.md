@@ -18,9 +18,10 @@ This project uses `uv` and a Makefile. `make help` lists targets.
 - `make versions` — print versions of `uv`, `python`, `ruff`, `basedpyright`, `ty`, and `pytest`
 - `make clean` — remove `dist/` (the built `.skill` archive and the generated sample, if any)
 
-`uv sync` also installs the `predictioneers-render` console script (declared in `pyproject.toml`), which is the same CLI entry point as `python scripts/generate_presentation.py`:
+`uv sync` also installs two console scripts (declared in `pyproject.toml`): `predictioneers-run`, the same entry point as the archive's `scripts/run_model.py`, and `predictioneers-render`, the same as `scripts/generate_presentation.py`:
 
 ```bash
+uv run predictioneers-run examples/sample/spec.json -o model.json
 uv run predictioneers-render model.json content.yaml -o out.html
 ```
 
@@ -31,7 +32,7 @@ This repo ships an **Agent Skill** that implements Bruce Bueno de Mesquita's exp
 | Layout | Where | Who reads it |
 |---|---|---|
 | Source tree | `src/predictioneers_game/` | Developers, tests, `uv` |
-| `.skill` archive | flat: `scripts/`, `templates/`, `references/`, `SKILL.md` | Agent, when the skill is invoked |
+| `.skill` archive | flat: `scripts/`, `templates/`, `references/`, `assets/`, `SKILL.md` | Agent, when the skill is invoked |
 
 `scripts/build_skill.py` is the bridge. It assembles the archive from `src/`, the `skill/` source, and version-stamping output. `EXPECTED_MANIFEST` (the frozenset near the top of `build_skill.py`) is the source of truth for archive contents; `validate_archive()` fails the build if the produced zip drifts by even one path. Current manifest:
 
@@ -39,8 +40,10 @@ This repo ships an **Agent Skill** that implements Bruce Bueno de Mesquita's exp
 LICENSE
 SKILL.md
 VERSION
+assets/example-spec.json
 scripts/bdm_engine.py
 scripts/generate_presentation.py
+scripts/run_model.py
 scripts/_version.py
 templates/presentation.html.j2
 references/content-schema.md
@@ -48,9 +51,11 @@ references/methodology.md
 references/presentation-guide.md
 ```
 
-Adding a runtime file requires updating both the copy logic in `build_staging()` and `EXPECTED_MANIFEST`. `SKILL.md` references archive paths (`scripts/bdm_engine.py`, `references/...`), **not** `src/...` — keep those references in sync with what the build emits.
+Adding a runtime file requires updating both the copy logic in `build_staging()` and `EXPECTED_MANIFEST` (and the literal `EXPECTED` set in `tests/test_build_skill.py`, a deliberate change detector). `SKILL.md` references archive paths (`scripts/run_model.py`, `references/...`), **not** `src/...` — keep those references in sync with what the build emits; `tests/test_archive_smoke.py` fails on a cited path the archive lacks. `assets/example-spec.json` is a copy of `examples/sample/spec.json`.
 
-`scripts/build_sample.py` is the second build script: it constructs a 10-actor factional-crisis `BDMModel`, runs scenarios + Q sensitivity, exports JSON, and invokes the renderer in a subprocess. It mirrors the workflow `SKILL.md` prescribes for end users and is what `make sample` runs; treat it as a worked example of the full pipeline.
+`run_model.py` (source `src/predictioneers_game/run_model.py`) is the agent's entry point to the engine: it validates a spec file (JSON with the standard library, YAML only if pyyaml is installed), builds the `BDMModel`, always runs `run_q_sensitivity()` before `run_all_scenarios()`, writes `export_model()` output, and prints a JSON diagnostics summary (per-run diagnostics, influence shares, the Q sweep, an orientation re-run on the mirrored axis, and `--pair` alliance probabilities). It imports the engine relatively when imported as part of the package and as the sibling `bdm_engine.py` when run as a script, so the archive copy needs nothing beyond the standard library. Don't break either side of that import.
+
+`scripts/build_sample.py` is the second build script: it runs `run_model.py` on `examples/sample/spec.json` (saving the summary as `dist/sample/summary.json`) and then the renderer, both as subprocesses, which is exactly the workflow `SKILL.md` prescribes and what `make sample` runs. Its `build_model()` builds the same model in-process for `tests/test_golden.py`.
 
 `generate_presentation.py:default_template_dir()` auto-detects whether it's running from the source tree (`predictioneers_game/templates/` via `importlib.resources`) or the archive (`../templates/` relative to the script). Don't break this dual-mode resolution.
 
