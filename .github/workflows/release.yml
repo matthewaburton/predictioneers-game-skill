@@ -4,7 +4,9 @@ name: Release
 # tag, pyproject.toml's version and CHANGELOG.md against each other, make
 # check runs the full gate, and the archive is published with its SHA-256,
 # a build-provenance attestation and the version's CHANGELOG.md section as
-# the release notes. AGENTS.md ("Releases") says how to cut a release.
+# the release notes. Then a pull request points the Claude Code plugin
+# marketplace at the new archive. AGENTS.md ("Releases") says how to cut a
+# release.
 on:
   push:
     tags:
@@ -94,3 +96,58 @@ jobs:
             release/predictioneers-game-${{ github.ref_name }}.skill.sha256
           body_path: release/notes.md
           fail_on_unmatched_files: true
+
+  # The archive records the commit it was built from, so the release commit
+  # can't point .claude-plugin/marketplace.json at it. Once the release is
+  # published, this opens the pull request that does; merging it is what moves
+  # plugin users to the release. make release:check refuses the next release
+  # while the marketplace is more than one release behind. Opening the pull
+  # request needs the repository setting "Allow GitHub Actions to create and
+  # approve pull requests"; without it the branch is still pushed.
+  marketplace:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the marketplace branch
+      pull-requests: write # open its pull request
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          # This job pushes a branch with the workflow token.
+          persist-credentials: true
+
+      # Downloads the published archive and checks it against its .sha256
+      # file and its VERSION before rewriting the entry (standard library).
+      - name: Point the marketplace at the release
+        run: python3 scripts/update_marketplace.py "${GITHUB_REF_NAME}"
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then
+            echo "::notice::The marketplace already installs ${GITHUB_REF_NAME}."
+            exit 0
+          fi
+          branch="marketplace-${GITHUB_REF_NAME}"
+          if git ls-remote --exit-code --heads origin "${branch}" > /dev/null; then
+            echo "${branch} is already pushed."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "${branch}"
+            git commit -q -am "Point the marketplace at ${GITHUB_REF_NAME}"
+            git push origin "${branch}"
+          fi
+          if [ "$(gh pr list --head "${branch}" --state all --json number --jq length)" != "0" ]; then
+            echo "::notice::The pull request for ${branch} already exists."
+            exit 0
+          fi
+          body="Points .claude-plugin/marketplace.json at the ${GITHUB_REF_NAME} release archive, checked against its .sha256 file and its VERSION. Plugin users get ${GITHUB_REF_NAME} once this is merged. A pull request opened by the workflow token doesn't trigger CI; CI runs on main after the merge."
+          if ! gh pr create --base main --head "${branch}" \
+              --title "Point the marketplace at ${GITHUB_REF_NAME}" --body "${body}"; then
+            echo "::error::Couldn't open the pull request. ${branch} is pushed: open its pull request by hand, or turn on \"Allow GitHub Actions to create and approve pull requests\" and re-run this job."
+            exit 1
+          fi

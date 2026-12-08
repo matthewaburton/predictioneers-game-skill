@@ -7,6 +7,10 @@ A release needs a clean working tree, a semantic version in
 ``pyproject.toml`` (``[project].version``), a dated ``CHANGELOG.md``
 section for that version (``## [x.y.z] - YYYY-MM-DD``), nothing left under
 ``## [Unreleased]``, and, with ``--tag``, a tag that names that version.
+The plugin marketplace (``.claude-plugin/marketplace.json``) may lag one
+release, because a release can't point it at its own archive, but not two:
+the follow-up pull request the release workflow opens for the previous
+release must be merged first.
 Every problem is listed, and the exit code is 1 if there is any.
 
 ``--notes-to`` writes the version's changelog section, without its
@@ -18,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import re
 import subprocess
 import sys
@@ -25,6 +30,8 @@ import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+MARKETPLACE = REPO_ROOT / ".claude-plugin" / "marketplace.json"
+PLUGIN = "predictioneers-game"
 SEMVER = re.compile(r"\d+\.\d+\.\d+")
 HEADING = re.compile(r"^## \[(?P<name>[^\]]+)\](?: - (?P<date>\S+))?\s*$", re.MULTILINE)
 
@@ -97,6 +104,50 @@ def release_problems(
     return problems
 
 
+def marketplace_version(marketplace: Path) -> str | None:
+    """Return the release the marketplace installs, or None if it names none."""
+    try:
+        data = json.loads(marketplace.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    for entry in plugins if isinstance(plugins, list) else []:
+        if isinstance(entry, dict) and entry.get("name") == PLUGIN:
+            version = entry.get("version")
+            return version if isinstance(version, str) else None
+    return None
+
+
+def marketplace_problems(changelog: str, installed: str | None) -> list[str]:
+    """List why the marketplace is too far behind; empty if it is not.
+
+    It may install the newest dated release or the one before it: a
+    release commit can't point the marketplace at its own archive.
+    """
+    if installed is None:
+        return [
+            f".claude-plugin/marketplace.json has no {PLUGIN!r} entry with a version"
+        ]
+    releases = [
+        name
+        for name, date, _body in changelog_sections(changelog)
+        if name != "Unreleased" and date
+    ]
+    if installed in releases[:2]:
+        return []
+    if installed not in releases:
+        return [
+            f"the plugin marketplace installs {installed}, which CHANGELOG.md "
+            "does not list as a release"
+        ]
+    behind = releases[1]
+    return [
+        f"the plugin marketplace still installs {installed}, but {behind} has "
+        f"been released since: merge the pull request that points it at "
+        f"v{behind}, or run make marketplace TAG=v{behind} and commit, first"
+    ]
+
+
 def _tree_status() -> str:
     result = subprocess.run(
         ["git", "status", "--porcelain"],
@@ -121,6 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     version = project_version(REPO_ROOT / "pyproject.toml")
     changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     problems = release_problems(version, changelog, _tree_status(), args.tag)
+    problems += marketplace_problems(changelog, marketplace_version(MARKETPLACE))
     for problem in problems:
         print(f"release:check: {problem}", file=sys.stderr)
     if problems:

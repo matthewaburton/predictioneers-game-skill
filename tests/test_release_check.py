@@ -101,3 +101,58 @@ def test_the_changelog_covers_the_current_version(release_check: ModuleType) -> 
     problems = release_check.release_problems(version, changelog, "")
     assert not [p for p in problems if "Unreleased" not in p]
     assert release_check.release_notes(changelog, version)
+
+
+@pytest.mark.parametrize("installed", ["1.2.0", "1.1.0"])
+def test_the_marketplace_may_lag_one_release(
+    release_check: ModuleType, installed: str
+) -> None:
+    # READY releases 1.2.0; the marketplace can't point at it until after the
+    # release, so 1.1.0 is still fine.
+    assert release_check.marketplace_problems(READY, installed) == []
+
+
+def test_the_marketplace_may_not_lag_two_releases(release_check: ModuleType) -> None:
+    older = READY + "\n## [1.0.0] - 2026-10-01\n\nFirst.\n"
+    (problem,) = release_check.marketplace_problems(older, "1.0.0")
+    assert "still installs 1.0.0, but 1.1.0 has been released since" in problem
+    assert "make marketplace TAG=v1.1.0" in problem
+
+
+@pytest.mark.parametrize(
+    ("installed", "expected"),
+    [
+        ("9.9.9", "does not list as a release"),
+        (None, "no 'predictioneers-game' entry"),
+    ],
+)
+def test_the_marketplace_must_name_a_release(
+    release_check: ModuleType, installed: str | None, expected: str
+) -> None:
+    (problem,) = release_check.marketplace_problems(READY, installed)
+    assert expected in problem
+
+
+def test_marketplace_version_reads_the_plugin_entry(
+    release_check: ModuleType, tmp_path: Path
+) -> None:
+    path = tmp_path / "marketplace.json"
+    path.write_text(
+        '{"plugins": [{"name": "other", "version": "1.0.0"},'
+        ' {"name": "predictioneers-game", "version": "1.1.0"}]}',
+        encoding="utf-8",
+    )
+    assert release_check.marketplace_version(path) == "1.1.0"
+    path.write_text('{"plugins": [{"name": "predictioneers-game"}]}', encoding="utf-8")
+    assert release_check.marketplace_version(path) is None
+    path.write_text("not json", encoding="utf-8")
+    assert release_check.marketplace_version(path) is None
+    assert release_check.marketplace_version(tmp_path / "missing.json") is None
+
+
+def test_the_committed_marketplace_is_not_too_far_behind(
+    release_check: ModuleType,
+) -> None:
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    installed = release_check.marketplace_version(release_check.MARKETPLACE)
+    assert release_check.marketplace_problems(changelog, installed) == []
