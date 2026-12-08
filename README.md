@@ -225,6 +225,16 @@ From a shell, run `claude plugin marketplace add` and `claude plugin install`
 with the same arguments (add `--scope project` to install for the current
 project only). Restart Claude Code to load the skill.
 
+Adding or updating the marketplace may report that some files "were checked
+out as Git LFS pointer files". Those are this README's screenshots, which the
+repository keeps in Git LFS. The plugin comes from the release archive, so the
+notice is harmless and you don't need `git lfs pull`. To avoid it, add the
+marketplace from a shell with only its own folder checked out:
+
+```bash
+claude plugin marketplace add matthewaburton/predictioneers-game-skill --sparse .claude-plugin
+```
+
 Claude Code updates plugins from third-party marketplaces only if you turn on
 auto-update for the marketplace (**/plugin**, then **Marketplaces**). To update
 by hand:

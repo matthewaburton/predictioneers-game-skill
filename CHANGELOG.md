@@ -4,6 +4,10 @@ Every release of the predictioneers-game skill, newest first. The version policy
 
 ## [Unreleased]
 
+### Fixed
+
+- **The README explains the Git LFS notice from adding the plugin marketplace.** Claude Code reports that some files "were checked out as Git LFS pointer files" when it adds or updates the marketplace. They are the README's screenshots, which the plugin doesn't use, so the notice is harmless; adding the marketplace with `--sparse .claude-plugin` avoids it.
+
 ## [0.7.1] - 2026-12-08
 
 Claude Code can now install the skill as a plugin, and Act IV's actor rows work by keyboard and screen reader. The same inputs give the same forecasts as 0.7.0, and the page changes only in Act IV's keyboard and screen-reader support.
