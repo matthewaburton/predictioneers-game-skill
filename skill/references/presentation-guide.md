@@ -65,7 +65,7 @@ The "aha moment." Animated convergence across rounds.
 
 **Elements:**
 - Round control buttons (Initial, R1-R8, Play)
-- The same spectrum visualization from Act III, but positions update per round
+- The same spectrum visualization from Act III, but positions update per round. These rows are the only place each round's positions appear, so each is a focusable button labelled with the actor's name and that round's position; Enter or Space pins its tooltip. (Act III's rows stay hidden from screen readers, because its actor table holds the same facts.)
 - Median/Condorcet outcome display that updates with each round
 - Callout box with the key finding
 - Explanatory text about why positions moved the way they did
@@ -101,7 +101,7 @@ Sensitivity analysis as "what if" questions, followed by the synthesis.
 
 Four interactive elements; more would distract.
 
-1. **Actor tooltips** (Act III) — hover reveals detail; **click pins** the tooltip so it stays open while the reader inspects rationale text. Click outside, press Escape, or use the X to dismiss. A hidden tooltip has `visibility: hidden`, so its close button is never an invisible tab stop. The pin survives round-stepper clicks (the tooltip persists while positions update underneath).
+1. **Actor tooltips** (Acts III and IV) — hover reveals detail; **click pins** the tooltip (in Act IV, so does Enter or Space on a focused row) so it stays open while the reader inspects rationale text. Click outside, press Escape, or use the X to dismiss. A hidden tooltip has `visibility: hidden`, so its close button is never an invisible tab stop. The pin survives round-stepper clicks (the tooltip persists while positions update underneath).
 2. **Round stepper** (Act IV) — manual stepping + auto-play.
 3. **Scenario tabs** (Act V) — toggle between scenarios. Tab switch also swaps the inline scenario caveat block (if the analyst authored one for that scenario).
 4. **Citation copy** (Provenance footer) — copies the citation block; uses the async clipboard API with a `document.execCommand('copy')` fallback for `file://` origins where the clipboard API is rejected.

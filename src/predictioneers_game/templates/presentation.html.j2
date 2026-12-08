@@ -274,6 +274,9 @@
   }
   .actor-row:hover .actor-dot { transform: translate(-50%, -50%) scale(1.4); }
   .actor-row:hover .actor-name { color: var(--text-primary); }
+  .actor-row:focus-visible { outline: 2px solid var(--accent-gold); outline-offset: 2px; }
+  .actor-row:focus-visible .actor-dot { transform: translate(-50%, -50%) scale(1.4); }
+  .actor-row:focus-visible .actor-name { color: var(--text-primary); }
   .actor-name {
     font-family: 'JetBrains Mono', monospace;
     font-size: 11px;
@@ -1299,7 +1302,7 @@
     <div class="fade-in">
       <div class="round-controls" id="roundControls"></div>
       <p class="sr-only" id="dynamicsStatus" aria-live="polite"></p>
-      <div class="actor-rows" id="dynamicsRows"></div>
+      <div class="actor-rows" id="dynamicsRows" role="group" aria-label="Actor positions in the selected round"></div>
       <div class="wm-display">
         <span class="wm-label">Median/Condorcet Outcome<br>after this round</span>
         <div class="wm-bar-wrap">
@@ -1675,6 +1678,20 @@ function makeActorRow(actor, pos, opts) {
     e.stopPropagation();
     toggleActorPin(actor, row);
   });
+  // Act IV's rows are the only place each round's positions appear, so
+  // they work by keyboard and are labelled for screen readers. Act III's
+  // rows stay hidden from them: the actor table holds the same facts.
+  if (opts.keyboard) {
+    row.tabIndex = 0;
+    row.setAttribute('role', 'button');
+    row.setAttribute('aria-label',
+      actor.name + ', position ' + opts.valueText + ". Show the analyst's reasoning");
+    row.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      toggleActorPin(actor, row);
+    });
+  }
   return row;
 }
 
@@ -1706,6 +1723,7 @@ function buildDynamicsRows(round) {
     container.appendChild(makeActorRow(actor, pos, {
       animate: true,
       muted: true,
+      keyboard: true,
       valueText: pos.toFixed(1),
     }));
   });
