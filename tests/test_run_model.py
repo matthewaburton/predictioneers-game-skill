@@ -96,6 +96,24 @@ def test_runner_writes_a_renderable_model_and_a_summary(
     assert set(baseline["final_positions"]) == {"Alpha", "Beta", "Gamma"}
     assert len(baseline["max_shift_by_round"]) == 2
     assert summary["orientation_check"]["prediction"] == baseline["prediction"]
+    # The naive baseline is the round-0 weighted mean, not the final one.
+    assert baseline["naive_weighted_mean"] == model["weighted_means"][0]
+    assert baseline["final_weighted_mean"] == model["weighted_means"][-1]
+    assert "weighted_mean" not in baseline
+    # Step 7's range inputs, gathered in one place with their span.
+    inputs = summary["range_inputs"]
+    assert inputs["baseline"] == baseline["prediction"]
+    assert inputs["orientation"] == summary["orientation_check"]["mirrored_prediction"]
+    assert set(inputs["scenarios"]) | set(inputs["left_out"]) >= {"Beta Moderates"}
+    counted = [
+        inputs["baseline"],
+        *inputs["median_stability"],
+        inputs["orientation"],
+        *inputs["q_sensitivity"].values(),
+        *inputs["scenarios"].values(),
+        *(inputs["tie_rule"] or []),
+    ]
+    assert inputs["envelope"] == [round(min(counted), 3), round(max(counted), 3)]
     # Who sits at the median, and each Q neighbor's own diagnostics.
     assert baseline["median_pivot"]["position"] == model["median_pivot"]["position"]
     assert baseline["median_pivot"]["actors"] == model["median_pivot"]["actors"]

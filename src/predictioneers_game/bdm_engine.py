@@ -1358,7 +1358,11 @@ class BDMModel:
         cautions = [
             *self._convergence_cautions(actors, initial_actors),
             *self._cautions(
-                median_positions[-1], median_stability, median_pivot, tie_rule_check
+                median_positions[0],
+                median_positions[-1],
+                median_stability,
+                median_pivot,
+                tie_rule_check,
             ),
         ]
         for warning_text in [*degeneracy_warnings, *cautions]:
@@ -1578,6 +1582,7 @@ class BDMModel:
 
     def _cautions(
         self,
+        start: float,
         forecast: float,
         stability: MedianStability,
         pivot: MedianPivot,
@@ -1594,20 +1599,48 @@ class BDMModel:
                 "not the single value."
             )
         if pivot["flips"]:
+            # Say which median a change moves: one that moves only the
+            # starting median leaves the final positions' median alone, and
+            # a caution that blurred the two would overstate the knife edge.
+            # end_median is rounded to 3 places, hence the tolerance.
+            final_flips = [
+                flip
+                for flip in pivot["flips"]
+                if not math.isclose(flip["end_median"], forecast, abs_tol=1e-3)
+            ]
+            shown = final_flips or pivot["flips"]
             examples = [
                 f"{flip['actor']} {flip['parameter']} to {flip['value']:g}"
-                for flip in pivot["flips"][:3]
+                + ("" if final_flips else f" (to {flip['start_median']:g})")
+                for flip in shown[:3]
             ]
-            more = len(pivot["flips"]) - len(examples)
+            more = len(shown) - len(examples)
             listed = "; ".join(examples) + (f"; and {more} more" if more else "")
-            cautions.append(
-                f"KNIFE_EDGE_MEDIAN: the final median {forecast:g} rests on "
-                f"{pivot['slack_share']:.2%} of total effective power, and a "
-                f"{pivot['step']:g}-point change to one actor moves the median "
-                f"at the starting or final positions ({listed}). Run a "
-                "scenario at that value to see where the outcome settles, "
+            then = (
+                "Run a scenario at that value to see where the outcome settles, "
                 "and report the threshold, not a single value."
             )
+            if final_flips:
+                start_only = len(pivot["flips"]) - len(final_flips)
+                also = (
+                    f" ({start_only} more move only the starting median)"
+                    if start_only
+                    else ""
+                )
+                cautions.append(
+                    f"KNIFE_EDGE_MEDIAN: the final median {forecast:g} rests on "
+                    f"{pivot['slack_share']:.2%} of total effective power, and a "
+                    f"{pivot['step']:g}-point change to one actor moves it at "
+                    f"the final positions ({listed}){also}. {then}"
+                )
+            else:
+                cautions.append(
+                    f"KNIFE_EDGE_MEDIAN: no {pivot['step']:g}-point change to one "
+                    f"actor moves the final median {forecast:g} at the final "
+                    f"positions, but some move the starting median {start:g} "
+                    f"({listed}), so the bargaining would start from a "
+                    f"different place. {then}"
+                )
         if tie_check["sensitive"]:
             medians = tie_check["strict_median_positions"]
             path = ", ".join(f"{m:g}" for m in medians)

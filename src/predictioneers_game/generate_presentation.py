@@ -1090,6 +1090,11 @@ Q_FLAG_LABELS = {
 }
 
 
+#: The Q-row caution codes the page flags, and so the only ones
+#: ``collect_cautions()`` prints for a Q neighbor.
+Q_ROW_PRINTED_CAUTIONS = frozenset({"UNSTABLE_MEDIAN"})
+
+
 def q_row_flags(row: dict[str, Any]) -> list[str]:
     """Why a Q neighbor's median is not a usable robustness check, if it isn't.
 
@@ -1163,17 +1168,27 @@ def collect_cautions(model_data: dict[str, Any]) -> list[str]:
 
     TOTAL_CONVERGENCE, LOW_POLARIZATION, UNSTABLE_MEDIAN,
     KNIFE_EDGE_MEDIAN and TIE_RULE_SENSITIVE say how far to trust a median;
-    they never stop a render. Each Q-sweep row's warnings and cautions
-    follow, labeled ``[Q=0.30]``: the sweep is not the forecast, so even a
-    degenerate neighbor is only a caution, but it should not set an end of
-    the range. Call it on a model that passed ``validate_model()``.
+    they never stop a render. Q-sweep rows follow, labeled ``[Q=0.30]``,
+    with exactly what the page flags for them (``q_row_flags()``): a
+    degeneracy warning or an unsettled median, either of which means that
+    neighbor doesn't test robustness and should not set an end of the
+    range. The sweep is not the forecast, so even a degenerate neighbor is
+    only a caution. A neighbor's knife-edge and tie-rule cautions are left
+    out, as on the page: the baseline's own checks cover them, and every
+    printed line is one the prose has to address. They stay in
+    ``model.json``. Call it on a model that passed ``validate_model()``.
     """
     found = _labeled_run_messages(model_data, "cautions")
     for row in model_data.get("q_sensitivity") or []:
         label = f"[Q={row['q']:.2f}]"
+        unsettled = [
+            caution
+            for caution in row["cautions"]
+            if caution.split(":", 1)[0] in Q_ROW_PRINTED_CAUTIONS
+        ]
         found.extend(
             f"{label} {message}"
-            for message in [*row["degeneracy_warnings"], *row["cautions"]]
+            for message in [*row["degeneracy_warnings"], *unsettled]
         )
     return found
 
@@ -1236,29 +1251,46 @@ def reader_cautions(run: dict[str, Any]) -> list[dict[str, str]]:
     flips = pivot["flips"]
     if flips:
         # Flips are static checks, so the note names the changes that tip
-        # the median but never claims where a re-run would settle.
+        # the median but never claims where a re-run would settle. It says
+        # which median they move: a change that moves only the starting
+        # median doesn't tip the final one (end_median is rounded to 3
+        # places, hence the tolerance).
+        final_flips = [
+            flip
+            for flip in flips
+            if not math.isclose(flip["end_median"], pivot["position"], abs_tol=1e-3)
+        ]
+        shown = final_flips or flips
         examples = [
             f"{flip['actor']}'s {flip['parameter']} at {flip['value']:g}"
-            for flip in flips[:3]
+            + ("" if final_flips else f" (to {flip['start_median']:g})")
+            for flip in shown[:3]
         ]
-        more = len(flips) - len(examples)
+        more = len(shown) - len(examples)
         listed = "; ".join(examples) + (f"; and {more} more" if more else "")
-        actor_count = len({flip["actor"] for flip in flips})
+        actor_count = len({flip["actor"] for flip in shown})
         whose = "one actor" if actor_count == 1 else f"one of {actor_count} actors"
-        notes.append(
-            {
-                "label": "Knife-edge median",
-                "text": (
-                    f"The median of {pivot['position']:.1f} is "
-                    f"{pivot['slack_share']:.2%} of total effective power away "
-                    f"from moving, and a {pivot['step']:g}-point change to the "
-                    f"capability or salience of {whose} tips it ({listed}). "
-                    "Where the outcome then settles takes a new run of the "
-                    "model, so read the result as a threshold, not a stable "
-                    "point."
-                ),
-            }
+        settles = (
+            "Where the outcome then settles takes a new run of the model, so "
+            "read the result as a threshold, not a stable point."
         )
+        if final_flips:
+            text = (
+                f"The median of {pivot['position']:.1f} is "
+                f"{pivot['slack_share']:.2%} of total effective power away "
+                f"from moving, and a {pivot['step']:g}-point change to the "
+                f"capability or salience of {whose} tips it ({listed}). "
+                f"{settles}"
+            )
+        else:
+            text = (
+                f"No {pivot['step']:g}-point change to one actor's capability "
+                f"or salience moves the median of the final positions, "
+                f"{pivot['position']:.1f}, but a change to {whose} moves the "
+                f"median of the starting positions ({listed}), so the "
+                f"bargaining would start from a different place. {settles}"
+            )
+        notes.append({"label": "Knife-edge median", "text": text})
     tie = run["tie_rule_check"]
     if tie["sensitive"]:
         # An unsettled strict run has no single answer to quote.

@@ -79,7 +79,11 @@ a flagged run unless overridden. Five are cautions (`TOTAL_CONVERGENCE`,
 should then be read as a judgment call, a range or a threshold. Tie-rule
 sensitivity matters most: below Q = 1 the paper leaves open how a tie is
 read, and the other reading changes most forecasts, so every run reports
-both. The other four are diagnostics the analyst checks by hand.
+both. Together with the Q sweep, the scenarios and the mirrored-axis check,
+that often leaves a range too wide to name one outcome (in random test casts
+at Q = 0.5, about a third of ranges were 50 points or wider); the skill then
+says the model can't call it and leads with what the runs agree on. The other
+four are diagnostics the analyst checks by hand.
 
 ### Agent Skill Packaging
 
