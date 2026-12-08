@@ -1069,7 +1069,7 @@
       <div class="fw-card">
         <span class="fw-card-label">Convergence Diagnostic</span>
         <h3>{% if ever_moved %}Moved{% else %}No Movement{% endif %}</h3>
-        <p>{% if convergence_round is not none %}First converged in round {{ convergence_round }}.{% else %}Did not converge within the simulated rounds.{% endif %}</p>
+        <p>{% if convergence_round is not none %}Stable from round {{ convergence_round }}.{% else %}Did not converge within the simulated rounds.{% endif %}</p>
       </div>
       <div class="fw-card">
         <span class="fw-card-label">Polarization Index</span>

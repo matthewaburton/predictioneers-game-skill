@@ -38,6 +38,8 @@ Frame the situation as a single policy dimension — a 0-to-100 spectrum with co
 - Position 0 and Position 100 must be concrete, observable outcomes — not abstractions
 - The spectrum must be continuous (intermediate positions must be meaningful)
 - Define 3-5 waypoint positions (e.g., 25, 50, 75) with concrete descriptions of what each would look like in practice
+- **Space waypoints by distance, not rank.** The model treats positions as interval-scaled: utilities and compromise moves come from numeric distance, so a 10-point gap should mean roughly the same stakes anywhere on the axis. Place each waypoint by how far its outcome really is from its neighbors; equal 25/50/75 spacing is a judgment to make deliberately, not a default.
+- **Fix the orientation and record it.** Decide which outcome is 0 and which is 100, and keep that the same in every scenario. The engine is not mirror-symmetric: its compromise rule favors moves toward 0, so relabelling the ends can change the forecast (see Common Gotchas).
 
 **Ask the user:** "What is the core decision or outcome we're trying to predict?" Then collaborate to define the spectrum. Do not proceed until both you and the user agree the spectrum is well-defined.
 
@@ -47,10 +49,12 @@ Frame the situation as a single policy dimension — a 0-to-100 spectrum with co
 
 Choose the status quo probability `Q` before estimating actors. `Q` is not a hidden engine default; it is an explicit analytical judgment about how likely the current state is to hold if actors do not challenge each other.
 
-**Operational bands:**
+**Operational bands** (this skill's heuristic, not taken from the literature):
 - `0.3-0.5` — active crisis, collapsing equilibrium, or rapidly changing facts on the ground
 - `0.6-0.8` — moderate status-quo bias, institutional drag, or slow drift
 - `0.9-1.0` — strong status-quo bias, entrenched inertia, or very costly disruption
+
+Published applications do not follow these bands: BDM (1985) assumes `Q = 1.0`, while BDM & Lalman (1986) and BDM (2009) use `Q = 0.5` as a maximally uncertain prior, which the bands would call an active crisis. Use the bands to structure your rationale, not as calibrated ranges.
 
 Propose a Q value with a one-paragraph rationale, ask the user to confirm it, and commit to a value if the user defers. When constructing the model, always pass both `status_quo_probability` and `q_rationale`:
 
@@ -71,8 +75,8 @@ Identify actors who have **actual leverage** to influence the outcome — not ju
 - Start with primary belligerents/stakeholders, then secondary actors with leverage
 - Challenge whether each actor belongs: "Can this actor actually move the outcome, or do they just have an opinion?"
 - Consider whether apparent single actors should be split into factions (e.g., a government where the executive and military have different interests, or a company where the board and CEO disagree)
-- **Aim for 8-10 actors.** Fewer than 8 probably means you're missing important players. More than 10 increases the risk of `TOTAL_CONVERGENCE` when one bloc dominates pairwise contests (see Common Gotchas). Consolidate low-leverage actors into blocs, and fold operational lieutenants into the principal whose preferences they execute. Candidates for consolidation: subordinate industry lobbies the principal already represents; actors whose leverage runs entirely through another modeled actor.
-- **Bimodal preference distributions need fewer actors than unimodal ones.** Within the 8-10 cap, distributions that cluster sharply at low and high ends with little center push toward 8. A dominant high-end bloc can sweep the low-end positions to its side in a single round, producing total convergence. If `degeneracy_warnings` fire even at 8 actors, consolidate further.
+- **Aim for 8-10 actors, chosen by leverage.** Fewer than 8 probably means you're missing important players; more usually means low-leverage observers are padding the list. Fold operational lieutenants into the principal whose preferences they execute, and merge actors whose leverage runs entirely through another modeled actor (for example, subordinate industry lobbies the principal already represents).
+- **Justify the list by leverage, never by how the engine behaves.** Merging or splitting actors changes forecasts even when the merged actors share a position, so do not add, drop, or merge actors to make a warning go away. If you change the list after a run, record the substantive reason (for example, "added X, who holds a veto") and mention the change in the caveats.
 - Consider mediators, spoilers, and actors whose leverage is indirect (e.g., economic pressure, diplomatic cover, information/intelligence)
 
 **Ask the user** for input on the actor list. They may have domain knowledge about factional dynamics or hidden stakeholders that aren't obvious from open sources.
@@ -140,9 +144,9 @@ Present results as:
 - Which actors moved most and why (the narrative)
 
 Run these diagnostics before trusting the output:
-- **Check `result["degeneracy_warnings"]` first.** If the list is non-empty, the run is mathematically degenerate and the numerical output is not a valid prediction regardless of what `converged` or `final_median_position` say. Address the warning (consolidate actors per Step 2) and re-run before proceeding. The engine also emits each warning as a Python `UserWarning` at run time, so you should already have seen them in stderr.
+- **Check `result["degeneracy_warnings"]` first.** A non-empty list means the run hit a pattern the engine flags, so don't treat `converged` or `final_median_position` as a forecast until you know why. `TOTAL_CONVERGENCE` (every actor ends at one position) can be a real consensus or an artifact of a bloc that faces no modeled opposition; `POST_CONVERGENCE_OSCILLATION` means apparent convergence did not hold. Common Gotchas says how to handle each. The engine also emits each warning as a Python `UserWarning` at run time, so you should already have seen them in stderr.
 - Check `ever_moved`; if it is `False`, the model may be reporting immediate stalemate rather than meaningful convergence.
-- Inspect round-1 alliance probabilities for important dyads. Healthy probabilities for non-trivial contests sit in the 0.2-0.8 range; values near 0 or 1 indicate one bloc fully dominates the contest and likely collapses positions.
+- Inspect round-1 alliance probabilities for important dyads (helper below). Their absolute values are tiny by construction, so compare the two directions of a contest rather than reading either against a fixed range.
 - Check `rounds[0]["risk_degenerate"]`; if it is `True`, uniform security scores forced neutral risk propensities.
 - **Inspect final actor dispersion directly.** Print the final position for each actor. A non-degenerate result shows at least 3 distinct final positions across the actor set; a run where every actor ends at the same position is degenerate even if `converged=True`.
 - Interpret `converged` together with `ever_moved` and `convergence_round`, not as a standalone quality stamp.
@@ -160,10 +164,11 @@ key_pairs = [
 for a, b in key_pairs:
     p_ab = model.alliance_probability(model.actors, a, b)
     p_ba = model.alliance_probability(model.actors, b, a)
-    print(f"  {a} <-> {b}: P(a->b)={p_ab:.3f}  P(b->a)={p_ba:.3f}")
+    share = p_ab / (p_ab + p_ba) if p_ab + p_ba else 0.5
+    print(f"  {a} <-> {b}: P(a->b)={p_ab:.4f}  P(b->a)={p_ba:.4f}  share for a={share:.2f}")
 ```
 
-Interpretation: alliance probabilities for non-trivial contests typically sit in the 0.2-0.8 range under the engine's global-triple-sum denominator (see `references/methodology.md` ambiguity ledger, "Alliance-probability denominator"). Values pinned near 0 or 1 for most pairs indicate a single bloc has the power to sweep contests and likely produces `TOTAL_CONVERGENCE`. Note: `P(A,B)` and `P(B,A)` do not sum to 1 under this normalization — they are absolute strength signals for each direction, not complementary probabilities of a single coin flip.
+Interpretation: under the engine's global-triple-sum denominator (see `references/methodology.md` ambiguity ledger, "Alliance-probability denominator"), every dyad in a round shares one denominator, so `P(a->b) + P(b->a) <= 0.5` and absolute values fall steeply as actors are added. When every actor holds a distinct position, the values average exactly `1/(2n(n-1))` over the ordered pairs: about 0.006 at 10 actors, and the largest in the 10-actor sample is about 0.012. Read them comparatively. `share = p_ab / (p_ab + p_ba)` is the fraction of the weighted support in that contest that sides with `a`; values near 1 or 0 mean one side holds nearly all of it. Pairs at the same position return a neutral 0.5 sentinel and carry no information.
 
 ### Step 6: Sensitivity Analysis
 
@@ -174,7 +179,7 @@ Design 3-5 scenarios that test the most important uncertainties. Each scenario s
 - Represent a plausible "what if" that could actually happen
 - Have a clear one-sentence premise
 
-First run Q sensitivity at one neighboring value by default, then run actor-parameter scenarios. Use `model.run_q_sensitivity()` and compare the median trajectory, final weighted mean, `ever_moved`, and `convergence_round`. The key insight is usually about which variables matter most — and which don't.
+First run Q sensitivity, then run actor-parameter scenarios. `model.run_q_sensitivity()` re-runs the baseline actors (not the scenarios) at Q - 0.2 and Q + 0.2, clamped to `[0, 1]`; compare the median trajectory, final weighted mean, `ever_moved`, and `convergence_round`. Two neighboring values cannot show that a forecast is independent of Q, and the median can move non-monotonically as Q changes. Before writing that a result is "not Q-dependent" or "structural", sweep a grid, for example `model.run_q_sensitivity(deltas=tuple(q - model.status_quo_probability for q in (0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)))`. The key insight is usually about which variables matter most — and which don't.
 
 **Standard scenario types to consider:**
 - Escalation (a major actor increases capability or salience)
@@ -185,8 +190,9 @@ First run Q sensitivity at one neighboring value by default, then run actor-para
 ## Common Gotchas
 
 - **Q is not a default.** The engine requires an explicit `status_quo_probability`; endpoint values `0.0` and `1.0` are allowed but usually deserve extra justification.
-- **Actor count and bloc structure can flatten the model.** When one bloc has overwhelming weighted power, the strongest coalition can sweep every other actor onto a single position within 2-4 rounds, with polarization falling to ~0.000. The engine surfaces this as `TOTAL_CONVERGENCE` in `result["degeneracy_warnings"]` and via a `UserWarning`. This is mathematical collapse, not strategic equilibrium; the numerical output is not a valid prediction. Inspect `result["degeneracy_warnings"]` before trusting the run; if `TOTAL_CONVERGENCE` fires, **consolidate actors** (see Step 2) to give the model meaningful counter-coalitions.
-- **Apparent convergence can be transient.** If positions settle and a later round moves them again, the engine adds `POST_CONVERGENCE_OSCILLATION` to `result["degeneracy_warnings"]`. As with `TOTAL_CONVERGENCE`, the run is not a valid prediction; consolidate actors or lower Q. These two are the only warnings the engine emits. The other failure modes (Q-near-1 stalemate, clustered-median rigidity, uniform-risk degeneracy) need the manual diagnostics in Step 5; `references/methodology.md` section 7 lists all five and says who detects each.
+- **Total convergence needs a judgment, not an actor-list edit.** When every actor ends at one position, with polarization near 0, the engine adds `TOTAL_CONVERGENCE` to `result["degeneracy_warnings"]` and emits a `UserWarning`. That can be a real consensus around a dominant actor, or an artifact of a bloc that faces no modeled opposition; small casts (under 6 actors) with one dominant actor collapse this way more often. Check whether you left out an actor with real leverage who would resist. If so, add it and record why. Do not add, drop, or merge actors just to clear the warning: that makes the forecast depend on whichever specification you tried last. If the consensus looks genuine, stop and tell the user, because the renderer refuses to build a report from a flagged run (Step 8).
+- **Apparent convergence can be transient.** If positions settle and a later round moves them again, the engine adds `POST_CONVERGENCE_OSCILLATION` to `result["degeneracy_warnings"]`. The final positions are not a stable forecast. Compare neighboring Q values to see whether the instability is local to this Q, and check the actor list for an omitted or double-counted actor; don't remove actors just to stop the oscillation. These two are the only warnings the engine emits. The other failure modes (Q-near-1 stalemate, clustered-median rigidity, uniform-risk degeneracy, orientation sensitivity) need manual checks; `references/methodology.md` section 7 lists all six and says who detects each.
+- **Orientation can change the forecast.** The compromise rule prefers the offer whose weighted center is lowest on the scale, so the model is not mirror-symmetric. To check, rebuild the model with every position `p` replaced by `100 - p` (scenario position changes too), run it, and map the final median back as `100 - median`. If the two forecasts differ materially, report both and widen the range or lower the confidence.
 - **Clustered medians can look rigid.** If many actors cluster around one waypoint, the median/Condorcet result may not move even when the weighted mean does.
 - **`converged` is not enough.** A run can converge because no actor ever moved. Always read it alongside `ever_moved` and `convergence_round`.
 - **Round 0 is the initial state.** Position histories and median trajectories include the starting positions before strategic interaction.
@@ -205,6 +211,7 @@ Produce a clear prediction:
 - State confidence level and what it's based on
 - Clearly distinguish between what the model shows and editorial judgment
 - Note the model's limitations: static capability, no escalation thresholds, no domestic politics, smooth concession mechanics
+- Don't cite accuracy rates for Bueno de Mesquita's models as support for this forecast, and don't base the confidence estimate on them. The figures that circulate describe his proprietary models run with expert-panel inputs and come from his own or other non-peer-reviewed accounts; they don't carry over to this open reconstruction or to inputs gathered by web research. If the user asks, attribute the figure to its source and say so. This reconstruction has no published out-of-sample validation (`references/methodology.md`, "Evidence base").
 - Timestamp the analysis — these are perishable findings
 
 Present the synthesis to the user in chat for confirmation before moving to Step 8. The prose you produce here becomes the raw material for the `prediction.bottom_line`, `prediction.items`, `prediction.caveats`, and `dynamics_section.key_finding` fields in the content YAML.
@@ -236,7 +243,7 @@ Generate a single-file HTML data journalism piece by running `scripts/generate_p
    - **Optional but recommended:** `dynamics_section.key_finding_caveat` and `scenarios_section.scenario_caveats` (keyed by full scenario name) carry inline analyst commentary on what would invalidate each claim. These read as first-class trust signals; the terminal `prediction.caveats` list is the consolidated reference.
    - **Do not skip the caveats.** Always include at minimum: parameter uncertainty, static-capability assumption, missing escalation thresholds, perishability of findings.
 
-3. **Run the generator.** Prerequisites: the renderer needs `pyyaml` and `jinja2`. If running directly from the skill archive in a fresh Python environment, install with `pip install pyyaml jinja2`. The generator exits with code 60 if a dependency is missing, and with code 50 if the model is degenerate: any `degeneracy_warnings`, or a `polarization_index` below 0.05 (`LOW_POLARIZATION`, a renderer-only check). Fix the model rather than passing `--allow-degenerate`.
+3. **Run the generator.** Prerequisites: the renderer needs `pyyaml` and `jinja2`. If running directly from the skill archive in a fresh Python environment, install with `pip install pyyaml jinja2`. The generator exits with code 60 if a dependency is missing, and with code 50 if the model is degenerate: any `degeneracy_warnings`, or a `polarization_index` below 0.05 (`LOW_POLARIZATION`, a renderer-only check). Don't edit the model just to get past this gate. If you believe a flagged run reflects a genuine consensus, stop and tell the user.
    ```bash
    python3 scripts/generate_presentation.py model.json content.yaml -o presentation.html
    ```
@@ -246,13 +253,13 @@ Generate a single-file HTML data journalism piece by running `scripts/generate_p
 **Voice and tone for the content YAML:**
 - Authoritative without being academic. Match long-form data journalism (Reuters Graphics, The Pudding, NYT Upshot).
 - Concrete over abstract. Name names, cite numbers, identify specific events.
-- Lead paragraphs (the first in each section) get a `.lead` class automatically — make them count.
+- The first paragraph of the Situation and Framework sections gets a `.lead` class automatically — make it count.
 - HTML is not auto-escaped — you can use `<strong>`, `<em>`, `<br>` inline. Use sparingly.
 
 **Do not:**
 - Hand-write the HTML. The template handles all styling, interactivity, and responsive layout.
 - Skip the content YAML and pass the entire piece to the generator as one blob. The schema separation is intentional.
-- Add fact cards beyond 6 or scenarios beyond 5 without explicit user request. The design accommodates these counts cleanly; exceeding them breaks grid layouts.
+- Add fact cards beyond 6 or scenarios beyond 5 without explicit user request. The layout is built around these counts: a seventh or eighth fact card leaves a ragged last row in the three-column grid.
 - Modify `templates/presentation.html.j2` for one-off changes. If the template needs changes, that's a separate conversation about evolving the skill itself.
 
 **Example content YAML:** see `references/content-schema.md` for the full schema.

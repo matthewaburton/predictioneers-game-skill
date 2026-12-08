@@ -61,13 +61,14 @@ their 2011 paper [*Unravelling Bueno De Mesquita's Group Decision Model*](https:
 The skill's [methodology documentation](skill/references/methodology.md)
 provides details on interpretation choices for Q (status-quo probability),
 zero-denominator probabilities, tie handling, and offer selection. It also
-lists the five known failure modes (total convergence, post-convergence
-oscillation, Q-near-1 stalemate, clustered-position median rigidity, and
-uniform-risk degeneracy) so analysts know when a numerical result is not a
-valid prediction. The engine detects the first two automatically
+lists the six known failure modes (total convergence, post-convergence
+oscillation, Q-near-1 stalemate, clustered-position median rigidity,
+uniform-risk degeneracy, and orientation sensitivity) so analysts know when
+a numerical result needs a closer look before it is treated as a
+prediction. The engine detects the first two automatically
 (`TOTAL_CONVERGENCE`, `POST_CONVERGENCE_OSCILLATION`), and the renderer
 refuses to build a report from a flagged run unless overridden. The other
-three are diagnostics the analyst checks by hand.
+four are diagnostics the analyst checks by hand.
 
 ### Agent Skill Packaging
 
@@ -101,7 +102,7 @@ system fonts if Google's servers are unreachable or slow.
 
 **Skill name:** `predictioneers-game`  
 **Python package:** `predictioneers-game` (`predictioneers_game`)  
-**Python:** 3.12 exactly (chosen to match the Python in Claude's code-execution sandbox)
+**Python:** 3.12 for development and tests (`requires-python = ">=3.12,<3.13"`). The skill archive's scripts also run on 3.11; they need 3.11 or later because of `datetime.UTC`.
 
 ## Repository Layout
 

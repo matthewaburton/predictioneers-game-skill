@@ -146,7 +146,7 @@ dynamics_section:
 - If omitted, generic text is generated automatically. Hand-written narratives are strongly preferred — they're where the storytelling happens.
 - The last paragraph in `closing_paragraphs` is automatically styled as muted italic. Use it for caveats about the convergence number's precision.
 - Q value/rationale, `ever_moved`, `convergence_round`, and `polarization_index` are displayed from model JSON in Act IV. Do not add parallel content YAML fields for them.
-- `key_finding_caveat` is optional editorial commentary. When present it renders immediately below the key-finding callout, tagged ANALYST. Keep it focused on conditions that would invalidate the finding (legitimacy collapse, capability shocks the model does not represent, etc.), not on generic disclaimers.
+- `key_finding_caveat` is optional editorial commentary. When present it renders immediately below the key-finding callout. Keep it focused on conditions that would invalidate the finding (legitimacy collapse, capability shocks the model does not represent, etc.), not on generic disclaimers.
 - `intro` accepts substantive long-form context, not just a one-sentence framing. The field is rendered without auto-escaping, so HTML is permitted — use `<br><br>` for paragraph breaks. Good uses include: a brief explanation of pairwise-offer mechanics (1-2 sentences), and methodology notes that do not fit elsewhere, such as actor-count rationale or normalization choices.
 
 ### Q rationale length
@@ -175,7 +175,7 @@ scenarios_section:
 - Scenario convergence diagnostics and optional Q sensitivity also come from model JSON.
 - `tab_labels` lets you use shorter button labels than full scenario names.
 - `descriptions` overrides are rarely needed — usually it's cleaner to write the scenario description into `BDMModel.create_scenario(description=...)`.
-- `scenario_caveats` keys must match the **full scenario name** as it appears in `model["scenarios"]` (i.e. the `name=` argument to `BDMModel.create_scenario`), not the abbreviated `tab_labels` value. When present, the caveat renders below the active scenario's description card, tagged ANALYST.
+- `scenario_caveats` keys must match the **full scenario name** as it appears in `model["scenarios"]` (i.e. the `name=` argument to `BDMModel.create_scenario`), not the abbreviated `tab_labels` value. When present, the caveat renders below the active scenario's description card.
 
 ---
 

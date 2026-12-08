@@ -642,8 +642,8 @@ def main() -> int:
             "Render the presentation even if the model JSON contains "
             "degeneracy warnings (TOTAL_CONVERGENCE, "
             "POST_CONVERGENCE_OSCILLATION, LOW_POLARIZATION). "
-            "Not recommended -- the numerical result is not a valid "
-            "strategic prediction."
+            "Not recommended; see the Common Gotchas in SKILL.md for what "
+            "each warning means."
         ),
     )
     args = parser.parse_args()
