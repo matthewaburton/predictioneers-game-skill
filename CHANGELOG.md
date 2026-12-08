@@ -11,6 +11,7 @@ Every release of the predictioneers-game skill, newest first. The version policy
 ### Fixed
 
 - **Act IV's actor rows work by keyboard and screen reader.** They are the only place each round's positions appear, but a keyboard couldn't reach them and screen readers met unlabelled text. Each row is now a focusable button labelled with the actor's name and that round's position, and Enter or Space pins the analyst's reasoning, as a click does.
+- **methodology.md no longer says the mirrored EEC-9 case fails to reproduce Table 2.** Run mirrored onto its own scale, EEC-9 retraces Table 2 exactly; the model is still not mirror-symmetric in general (about 8% of small random casts at Q = 1 change by more than 5 points), and exact Condorcet ties going to the lower position is now named as a second cause alongside the compromise sort.
 
 ## [0.7.0] - 2026-12-08
 

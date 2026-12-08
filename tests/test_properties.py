@@ -11,6 +11,7 @@ from __future__ import annotations
 import itertools
 import warnings
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -100,3 +101,132 @@ def test_alliance_probabilities_for_a_pair_sum_to_at_most_half(
         forward = model.alliance_probability(model.actors, a, b)
         backward = model.alliance_probability(model.actors, b, a)
         assert forward + backward <= 0.5 + 1e-12
+
+
+def _run_on_scale(
+    actors: tuple[ActorSpec, ...] | list[ActorSpec],
+    q: float,
+    issue_min: float,
+    issue_max: float,
+    num_rounds: int = 6,
+) -> tuple[list[float], dict[str, list[float]]]:
+    """Run actors given on 0-100 on another scale; map the results back."""
+    span = issue_max - issue_min
+    model = BDMModel(
+        status_quo_probability=q,
+        q_rationale="Scale property",
+        issue_min=issue_min,
+        issue_max=issue_max,
+    )
+    for name, position, capability, salience in actors:
+        model.add_actor(
+            name,
+            position=issue_min + position * span / 100,
+            capability=capability,
+            salience=salience,
+        )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = model.run(num_rounds=num_rounds)
+
+    def back(value: float) -> float:
+        return (value - issue_min) * 100 / span
+
+    medians = [back(value) for value in result["median_positions"]]
+    history = {
+        name: [back(value) for value in values]
+        for name, values in result["position_history"].items()
+    }
+    return medians, history
+
+
+def _agree(
+    first: tuple[list[float], dict[str, list[float]]],
+    second: tuple[list[float], dict[str, list[float]]],
+    tolerance: float,
+) -> bool:
+    pairs = list(zip(first[0], second[0], strict=True))
+    for name, values in first[1].items():
+        pairs += list(zip(values, second[1][name], strict=True))
+    return all(abs(a - b) <= tolerance for a, b in pairs)
+
+
+SCALES = [(-50.0, 150.0), (20.0, 30.0), (0.0, 1.0)]
+
+
+@PROPERTY_SETTINGS
+@given(actors=actor_specs, q=q_values, scale=st.sampled_from(SCALES))
+def test_rescaling_the_axis_rescales_the_run(
+    actors: tuple[ActorSpec, ...], q: float, scale: tuple[float, float]
+) -> None:
+    # Distances are divided by the issue range, so stretching the positions
+    # and the bounds together must give the same run, stretched (fidelity-5).
+    # The quarter-point grid stays exactly representable on every scale; the
+    # engine reports values rounded to 3 places in the scale's own units,
+    # hence the tolerance.
+    issue_min, issue_max = scale
+    tolerance = 0.0005 * 100 / (issue_max - issue_min) + 0.0005 + 1e-9
+    assert _agree(
+        _run_on_scale(actors, q, 0.0, 100.0),
+        _run_on_scale(actors, q, issue_min, issue_max),
+        tolerance,
+    )
+
+
+# A target at 90 between challengers at 85 and 95: both moves are 5 points.
+# On 0-100 the distances are exactly equal and the documented tie-break
+# (challenger EU) decides; on 0-1 they are 0.05000000000000004 and
+# 0.04999999999999993, so rounding noise decides instead.
+EQUIDISTANT_CAST: list[ActorSpec] = [
+    ("A0", 90.0, 13.0, 2.0),
+    ("A1", 0.0, 86.0, 26.0),
+    ("A2", 75.0, 23.0, 99.0),
+    ("A3", 90.0, 71.0, 35.0),
+    ("A4", 85.0, 83.0, 66.0),
+    ("A5", 90.0, 19.0, 26.0),
+    ("A6", 95.0, 53.0, 16.0),
+    ("A7", 25.0, 19.0, 67.0),
+    ("A8", 80.0, 98.0, 14.0),
+    ("A9", 15.0, 4.0, 10.0),
+]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Known bug, for 0.8.0 (it can change forecasts): conflict and "
+        "capitulation offers are chosen by exact float distance, so equal "
+        "moves on a scale that can't store the positions exactly are decided "
+        "by rounding noise, not the documented tie-break. Remove this mark "
+        "with the fix."
+    ),
+)
+def test_equal_moves_are_not_decided_by_rounding_noise() -> None:
+    tolerance = 0.0005 * 100 + 0.0005 + 1e-9
+    assert _agree(
+        _run_on_scale(EQUIDISTANT_CAST, 0.8, 0.0, 100.0, num_rounds=1),
+        _run_on_scale(EQUIDISTANT_CAST, 0.8, 0.0, 1.0, num_rounds=1),
+        tolerance,
+    )
+
+
+# Mirroring this cast changes its forecast: 50 on this axis, 75 when the run
+# on the mirrored axis is mapped back. No two sides hold equal power, so the
+# lower-position Condorcet tie-break plays no part.
+ORIENTED_CAST: list[ActorSpec] = [
+    ("A0", 50.0, 50.0, 70.0),
+    ("A1", 0.0, 10.0, 100.0),
+    ("A2", 75.0, 50.0, 90.0),
+]
+
+
+def test_the_model_is_not_mirror_symmetric() -> None:
+    # Pins the documented asymmetry (methodology.md, "Orientation
+    # sensitivity"; robustness-4). EEC-9 happens to be mirror-symmetric, so it
+    # can't show this. If this starts failing, the engine has become symmetric
+    # and the orientation notes in methodology.md and SKILL.md need revisiting.
+    mirrored = [(name, 100.0 - pos, cap, sal) for name, pos, cap, sal in ORIENTED_CAST]
+    medians, _history = _run_on_scale(ORIENTED_CAST, 1.0, 0.0, 100.0, num_rounds=8)
+    m_medians, _m_history = _run_on_scale(mirrored, 1.0, 0.0, 100.0, num_rounds=8)
+    assert medians[-1] == 50.0
+    assert 100.0 - m_medians[-1] == 75.0
