@@ -29,6 +29,7 @@ predictioneers-render = "predictioneers_game.generate_presentation:main"
 [dependency-groups]
 dev = [
     "basedpyright>=1.29",
+    "hypothesis>=6.100",
     "pytest>=8.0",
     "ruff>=0.9",
     "ty>=0.0.1",

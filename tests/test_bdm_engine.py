@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import json
+import math
 import warnings
 from typing import Any, cast
 
@@ -388,6 +390,84 @@ def test_offer_classification_boundaries() -> None:
     )
     assert stalemate["offer_type"] == "stalemate"
     assert stalemate["proposed_pos"] == beta_pos
+
+
+def test_co_located_pairs_classify_as_stalemate() -> None:
+    # EU_ij and EU_ji are equal in exact arithmetic when positions match, so
+    # ulp-level noise in either direction must not manufacture an offer.
+    model = _two_actor_model()
+    pos = 42.0
+    eu = 0.0718713246600181
+    for challenger_eu, target_eu in [
+        (eu, eu),
+        (math.nextafter(eu, 1.0), eu),
+        (eu, math.nextafter(eu, 1.0)),
+        (6.0, -2.0),
+        (2.0, -6.0),
+    ]:
+        offer = model._classify_offer(
+            pos, pos, "Alpha", "Beta", challenger_eu, target_eu
+        )
+        assert offer["offer_type"] == "stalemate"
+        assert offer["shift"] == 0.0
+
+
+def test_equal_eus_at_distinct_positions_is_stalemate() -> None:
+    # Conflict requires challenger_eu strictly greater than target_eu.
+    model = _two_actor_model()
+    offer = model._classify_offer(80.0, 20.0, "Alpha", "Beta", 0.5, 0.5)
+    assert offer["offer_type"] == "stalemate"
+
+
+def _orders_model(
+    spec: list[tuple[str, float, float, float]], order: tuple[int, ...], q: float
+) -> BDMModel:
+    model = BDMModel(status_quo_probability=q, q_rationale="Order-invariance fixture")
+    for index in order:
+        name, position, capability, salience = spec[index]
+        model.add_actor(name, position, capability, salience)
+    return model
+
+
+def test_co_located_actors_cannot_create_phantom_conflicts() -> None:
+    # Two pairs share positions. Before the co-location guard, ulp noise
+    # produced accepted 75 -> 75 "conflicts" that pinned A1 and blocked real
+    # moves; the forecast was 0.0 or 19.359 depending on insertion order.
+    spec = [
+        ("A0", 0.0, 22.0, 54.0),
+        ("A1", 75.0, 35.0, 29.0),
+        ("A2", 0.0, 46.0, 11.0),
+        ("A3", 75.0, 59.0, 6.0),
+    ]
+    runs = [
+        _orders_model(spec, order, q=0.9).run(num_rounds=6)
+        for order in itertools.permutations(range(len(spec)))
+    ]
+    for result in runs:
+        assert result["median_positions"] == runs[0]["median_positions"]
+        assert result["position_history"] == runs[0]["position_history"]
+        for round_result in result["rounds"]:
+            for offer in round_result["accepted_offers"]:
+                assert offer["shift"] != 0.0
+    assert runs[0]["final_median_position"] == pytest.approx(28.382, abs=1e-3)
+
+
+def test_condorcet_margin_noise_cannot_override_lower_position_tiebreak() -> None:
+    # No co-location at the start; later rounds hit head-to-head vote ties
+    # whose margins are equal in exact arithmetic. Raw float comparison let
+    # insertion order pick 13.587, 14.287, 30.0 or 90.0 as the forecast.
+    spec = [
+        ("A0", 0.0, 10.0, 40.0),
+        ("A1", 20.0, 20.0, 80.0),
+        ("A2", 30.0, 40.0, 50.0),
+        ("A3", 90.0, 80.0, 50.0),
+    ]
+    medians = {
+        tuple(_orders_model(spec, order, q=0.5).run(num_rounds=8)["median_positions"])
+        for order in itertools.permutations(range(len(spec)))
+    }
+    assert len(medians) == 1
+    assert next(iter(medians))[-1] == pytest.approx(30.0)
 
 
 def test_compromise_and_capitulation_movement_formulas() -> None:
