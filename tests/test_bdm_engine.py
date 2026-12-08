@@ -219,6 +219,54 @@ def test_alliance_probability_zero_denominator_is_neutral() -> None:
     assert model.run(num_rounds=1)["median_positions"]
 
 
+def test_alliance_matrix_matches_the_pairwise_probability_exactly() -> None:
+    model = BDMModel(status_quo_probability=0.5)
+    for index, (pos, cap, sal) in enumerate(
+        [(0, 80, 60), (25, 40, 90), (25, 70, 30), (60, 55, 75), (100, 20, 95)]
+    ):
+        model.add_actor(f"A{index}", position=pos, capability=cap, salience=sal)
+    matrix = model._alliance_matrix(model.actors)
+    assert len(matrix) == 5 * 4
+    for (challenger, target), probability in matrix.items():
+        assert probability == model.alliance_probability(
+            model.actors, challenger, target
+        )
+
+
+def test_each_round_computes_the_alliance_denominator_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The denominator depends only on the round's positions. Computing it per
+    # pair made a round O(n^5): a 20-actor run took about 48 s, not 0.2 s.
+    model = BDMModel(status_quo_probability=0.5)
+    for index in range(12):
+        model.add_actor(
+            f"A{index}",
+            position=(index * 37) % 101,
+            capability=10 + (index * 13) % 80,
+            salience=20 + (index * 29) % 75,
+        )
+    calls = {"rounds": 0, "denominators": 0}
+    run_round = model._run_round
+    denominator = model._alliance_denominator
+
+    def counting_round(*args: Any, **kwargs: Any) -> Any:
+        calls["rounds"] += 1
+        return run_round(*args, **kwargs)
+
+    def counting_denominator(*args: Any, **kwargs: Any) -> Any:
+        calls["denominators"] += 1
+        return denominator(*args, **kwargs)
+
+    monkeypatch.setattr(model, "_run_round", counting_round)
+    monkeypatch.setattr(model, "_alliance_denominator", counting_denominator)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model.run(num_rounds=8)
+    assert calls["rounds"] >= 16
+    assert calls["denominators"] == calls["rounds"]
+
+
 def test_base_utilities_have_expected_ordering() -> None:
     model = _two_actor_model()
     utilities = model._base_utilities(

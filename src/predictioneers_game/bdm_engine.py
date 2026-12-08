@@ -769,31 +769,79 @@ class BDMModel:
         formula Scholz actually ran. Same-position pairs and zero-
         denominator contests are recorded as the neutral 0.5. See ambiguity
         ledger row 'Alliance-probability denominator'.
+
+        A round needs P for every ordered pair; ``_run_round`` gets them
+        all from ``_alliance_matrix``, which computes the denominator once.
         """
+        return self._alliance_probability(
+            actors, challenger, target, self._alliance_denominator(actors)
+        )
+
+    def _alliance_denominator(self, actors: dict[str, ActorData]) -> float:
+        """Return ``sum over (k, a1, a2) of |vote_k(a1_pos, a2_pos)|``.
+
+        Scholz et al. (2011), appendix step 5 (denominator).
+
+        It depends only on the round's positions and powers, not on the
+        contest, so a round computes it once instead of once per pair
+        (which made each round O(n^5)). Keep the loop order: it is the
+        summation order, and changing it changes results in the last bits.
+        """
+        voters = [(self.effective_power(data), data["pos"]) for data in actors.values()]
+        positions = [pos for _, pos in voters]
+        issue_range = self.issue_range
+        denominator = 0.0
+        for power, pos in voters:
+            for xi in positions:
+                for xj in positions:
+                    denominator += abs(
+                        power * (abs(pos - xj) - abs(pos - xi)) / issue_range
+                    )
+        return denominator
+
+    def _alliance_probability(
+        self,
+        actors: dict[str, ActorData],
+        challenger: str,
+        target: str,
+        denominator: float,
+    ) -> float:
+        """Return ``P_i_i`` given the round's precomputed denominator."""
         challenger_pos = actors[challenger]["pos"]
         target_pos = actors[target]["pos"]
         if math.isclose(challenger_pos, target_pos, abs_tol=1e-12):
             return 0.5
-
-        def vote(actor_data: ActorData, xi: float, xj: float) -> float:
-            return (
-                self.effective_power(actor_data)
-                * (abs(actor_data["pos"] - xj) - abs(actor_data["pos"] - xi))
-                / self.issue_range
-            )
-
-        numerator = sum(
-            max(0.0, vote(data, challenger_pos, target_pos)) for data in actors.values()
-        )
-        denominator = 0.0
-        for actor in actors.values():
-            for a1 in actors.values():
-                for a2 in actors.values():
-                    denominator += abs(vote(actor, a1["pos"], a2["pos"]))
-
         if math.isclose(denominator, 0.0, abs_tol=1e-12):
             return 0.5
+        numerator = sum(
+            max(
+                0.0,
+                self.effective_power(data)
+                * (abs(data["pos"] - target_pos) - abs(data["pos"] - challenger_pos))
+                / self.issue_range,
+            )
+            for data in actors.values()
+        )
         return max(0.0, min(1.0, numerator / denominator))
+
+    def _alliance_matrix(
+        self, actors: dict[str, ActorData]
+    ) -> dict[tuple[str, str], float]:
+        """Return ``P`` for every ordered (challenger, target) pair.
+
+        Scholz et al. (2011), appendix step 5 (matrix form). Positions are
+        fixed within a round, so the neutral EU pass, the final EU pass and
+        the receiver-risk offer pass all read the same probabilities.
+        """
+        denominator = self._alliance_denominator(actors)
+        return {
+            (challenger, target): self._alliance_probability(
+                actors, challenger, target, denominator
+            )
+            for challenger in actors
+            for target in actors
+            if challenger != target
+        }
 
     # =================================================================
     # Section 6-7 -- Expected utility (Scholz appendix steps 6-7)
@@ -806,6 +854,7 @@ class BDMModel:
         target: str,
         median: float,
         risk: float,
+        probability: float | None = None,
     ) -> ExpectedUtilityEntry:
         """Calculate EU_ij for challenger ``i`` against target ``j``.
 
@@ -822,9 +871,12 @@ class BDMModel:
         `risk` is the actor whose risk-propensity exponent is used for the
         underlying base-utility calculation. The neutral pass uses 1.0 for
         every actor; the final pass uses the endogenous r_i derived by
-        `_risk_propensities`.
+        `_risk_propensities`. ``probability`` is the round's precomputed
+        ``P`` for this pair (see `_alliance_matrix`); it is computed here
+        when omitted.
         """
-        probability = self.alliance_probability(actors, challenger, target)
+        if probability is None:
+            probability = self.alliance_probability(actors, challenger, target)
         utilities = self._base_utilities(
             actors, perspective=challenger, target=target, median=median, risk=risk
         )
@@ -856,6 +908,7 @@ class BDMModel:
         actors: dict[str, ActorData],
         median: float,
         risks: dict[str, float],
+        probabilities: dict[tuple[str, str], float],
     ) -> dict[str, dict[str, ExpectedUtilityEntry]]:
         """Build the EU matrix for every ordered (challenger, target) pair.
 
@@ -864,7 +917,8 @@ class BDMModel:
         Iterates `_expected_utility` over all ordered pairs, omitting the
         diagonal. Used twice per round: once with neutral risks
         (`_risk_neutral_map`) to seed security scores, and once with the
-        endogenous risks derived by `_risk_propensities`.
+        endogenous risks derived by `_risk_propensities`. Both passes read
+        the round's alliance probabilities from `_alliance_matrix`.
         """
         matrix: dict[str, dict[str, ExpectedUtilityEntry]] = {}
         for challenger in actors:
@@ -878,6 +932,7 @@ class BDMModel:
                     target=target,
                     median=median,
                     risk=risks[challenger],
+                    probability=probabilities[(challenger, target)],
                 )
         return matrix
 
@@ -1011,6 +1066,7 @@ class BDMModel:
         median: float,
         challenger: str,
         target: str,
+        probability: float,
     ) -> Offer:
         """Build an Offer from challenger to target using receiver-risk EU.
 
@@ -1036,6 +1092,7 @@ class BDMModel:
             target=target,
             median=median,
             risk=target_risk,
+            probability=probability,
         )
         return self._classify_offer(
             actors[challenger]["pos"],
@@ -1052,6 +1109,7 @@ class BDMModel:
         eu_matrix: dict[str, dict[str, ExpectedUtilityEntry]],
         risks: dict[str, float],
         median: float,
+        probabilities: dict[tuple[str, str], float],
     ) -> list[Offer]:
         """Build the round's full Offer list, skipping stalemates.
 
@@ -1068,7 +1126,13 @@ class BDMModel:
                 if challenger == target:
                     continue
                 offer = self._offer_for_pair(
-                    actors, eu_matrix, risks, median, challenger, target
+                    actors,
+                    eu_matrix,
+                    risks,
+                    median,
+                    challenger,
+                    target,
+                    probabilities[(challenger, target)],
                 )
                 if offer["offer_type"] != "stalemate":
                     offers.append(offer)
@@ -1182,12 +1246,13 @@ class BDMModel:
         section of the engine in appendix order.
         """
         median = self.median_position(actors)
+        probabilities = self._alliance_matrix(actors)
         neutral_eu = self._expected_utility_matrix(
-            actors, median, self._risk_neutral_map(actors)
+            actors, median, self._risk_neutral_map(actors), probabilities
         )
         risks, security_scores, risk_degenerate = self._risk_propensities(neutral_eu)
-        final_eu = self._expected_utility_matrix(actors, median, risks)
-        offers = self._offers_for_round(actors, final_eu, risks, median)
+        final_eu = self._expected_utility_matrix(actors, median, risks, probabilities)
+        offers = self._offers_for_round(actors, final_eu, risks, median, probabilities)
         new_actors, accepted, max_shift = self._select_moves(actors, offers)
         events = [
             {
