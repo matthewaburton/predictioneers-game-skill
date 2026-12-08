@@ -18,3 +18,8 @@ content.yaml
 !examples/sample/content.yaml
 .DS_Store
 temp-test-output/
+
+# Claude Code: local worktrees and per-user settings (shared .claude/settings.json
+# stays committable)
+.claude/worktrees/
+.claude/settings.local.json
