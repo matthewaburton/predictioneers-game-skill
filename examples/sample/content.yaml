@@ -17,14 +17,14 @@ situation:
   paragraphs:
     - "A sitting executive faces an open contest for power. Two organized blocs — loyalists and rebels — are mobilized on both sides of an institutional center that is itself hedging. A foreign actor is applying calibrated pressure from outside. The next several rounds of bargaining will determine whether the outcome settles in the negotiated middle or tips toward one extreme."
     - "This is a synthetic teaching scenario rather than a forecast of any real situation. Names and parameters are illustrative analytical judgments authored to demonstrate what a complete BDM analysis looks like end-to-end."
-    - "The question for the model: where does the contest settle, on a 0–100 axis from full incumbent retention to full challenger transfer, after eight rounds of strategic offers and accepted moves?"
+    - "The question for the model: where will the contest stand on 30 June 2027, on a 0–100 axis from full incumbent retention to full challenger transfer? The model answers by playing eight rounds of strategic offers and accepted moves. Rounds are bargaining steps, not months: the date comes from the analyst, and the bands under the master question say what each stretch of the axis would look like on that day."
   fact_cards:
     - number: "10"
       label: "Actors modeled"
       description: "Two principals plus institutional arbiter, cabinet moderate, two loyalist factions, two rebel factions, a labor bloc, and an external spoiler."
     - number: "8"
       label: "Rounds simulated"
-      description: "The skill's standard horizon, matching the eight rounds of Scholz et al.'s worked example. The engine then runs eight more as a check: the baseline median stays at 50 throughout."
+      description: "Rounds of offers and accepted moves, as in Scholz et al.'s worked example. Rounds are bargaining steps, not units of time. The engine then runs eight more as a check: the baseline median stays at 50 throughout."
     - number: "0.5"
       label: "Status quo probability (Q)"
       description: "Active-crisis band per SKILL.md operational guidance — neither sticky equilibrium nor imminent collapse."
@@ -42,11 +42,17 @@ framework:
   paragraphs:
     - "Bruce Bueno de Mesquita's expected utility model treats political outcomes as the product of strategic bargaining between actors with different positions, capabilities, and stakes. Each round, every actor evaluates whether to challenge, compromise, capitulate, or stalemate against every other actor. Accepted moves shift positions and reshape the next round's bargaining."
     - "The model is appropriate for this kind of question because the situation has a clearly identifiable set of stakeholders, parameter estimates can be defended with public evidence, and the outcome of interest collapses onto a single ordinal spectrum. It is less useful where coalitions are fluid in unmodeled ways or where the spectrum is genuinely multidimensional."
-  master_question: "Where will the crisis stand on a 0–100 incumbent-to-challenger axis six months from now?"
+  master_question: "Where will the crisis stand on a 0–100 incumbent-to-challenger axis on 30 June 2027?"
   spectrum_explanation: |
     <strong>0</strong> represents full retention of executive authority by the incumbent under the current arrangement;
     <strong>100</strong> represents full transfer of power to the challenger through extra-institutional means.
     The middle of the spectrum is a negotiated transition with partial guarantees on both sides.
+    On the resolution date, read the outcome from what an observer can check:
+    <br><strong>0–15</strong>: the incumbent governs under the existing arrangement, and the challenger holds no office;
+    <br><strong>15–35</strong>: the incumbent stays in office but has conceded posts or an election date to the opposition;
+    <br><strong>35–65</strong>: a negotiated transition is under way, with an interim body or timetable and guarantees for both camps;
+    <br><strong>65–85</strong>: the challenger leads the government, with formal protections for the incumbent's camp;
+    <br><strong>85–100</strong>: the challenger has taken full power outside the institutional process.
   disclaimer: |
     All parameter estimates in this sample are illustrative analytical judgments authored
     for demonstration, not measurements of any real situation. Actor names are generic
@@ -59,8 +65,7 @@ actors_section:
 dynamics_section:
   intro: |
     The round stepper shows the position of every actor across the eight rounds of
-    bargaining, with the BDM forecast (Condorcet median) and the diagnostic weighted
-    mean overlaid. Each step represents one full pass of pairwise offers across all
+    bargaining, with the BDM forecast (the Condorcet median) for each round. Each step represents one full pass of pairwise offers across all
     actor dyads, with accepted moves applied simultaneously at the end of the round.
     <br><br>
     Watch the actor dots more than the median line. In this scenario the hardline
@@ -87,8 +92,9 @@ dynamics_section:
     the model cannot decide and that the scenarios below probe.
   key_finding_caveat: |
     If the institutional arbiter loses legitimacy mid-crisis (a state the model does not
-    endogenize), the structural anchor disappears and the median moves with the dominant
-    bloc. Treat the 50.0 result as conditional on a credible center, not as an unconditional
+    endogenize), the anchor gives way: cutting its capability from 55 to 41.4 or less moves
+    the median to 60, where SoftRebels sits, before any bargaining. It moves to neither bloc.
+    Treat the 50.0 result as conditional on a credible center, not as an unconditional
     forecast.
   closing_paragraphs:
     - "Three persistent clusters are the defining feature of this baseline: a loyalist bloc at 5, an institutional center at 45/50, and a rebel bloc at 95. Hard factions on both flanks pull their moderate counterparts all the way to the bloc extreme rather than to a negotiated middle. SoftRebels alone at 60 is the only actor not swallowed into a bloc extreme. A polarization index of 0.76 reflects this near-maximal split."
@@ -118,8 +124,8 @@ prediction:
   confidence_pct: 55
   confidence_note: "The analyst's judgment, not a model output: moderate confidence that the outcome falls between 50 and 60. The 50 result holds under the loyalist-defection scenario and at Q=0.3 and 0.7, but the other reading of the model's open tie gives 60, and 50 sits about 15 capability points from a tipping point: external pressure that lifts the spoiler's capability to 49.7 moves the outcome to 60."
   bottom_line: |
-    The crisis most likely settles between 50 and 60 on the spectrum while the institutional
-    arbiter retains legitimacy: 50 under the engine's reading of a rule the model's source
+    On 30 June 2027 the crisis most likely stands between 50 and 60, a negotiated
+    transition, while the institutional arbiter retains legitimacy: 50 under the engine's reading of a rule the model's source
     paper leaves open, 60 under the other. Within the engine's reading the result has a known
     breaking point: external pressure that lifts the spoiler's capability from 35 to about 50
     tips the outcome to 60, and on the far side of that line the result is fragile. Polarization is sharp throughout (0.76+ in every
@@ -127,7 +133,7 @@ prediction:
   caveats:
     - "Parameter estimates are illustrative analytical judgments authored for the sample, not measurements from a real situation."
     - "Capability is held constant across rounds. In a real crisis, capability can degrade rapidly (capital flight, security-service defections, sanctions enforcement) or escalate suddenly (foreign intervention)."
-    - "The model does not endogenize loss of institutional legitimacy. If the arbiter is openly defied mid-crisis, the structural median anchor is lost and the model's central finding evaporates."
+    - "The model does not endogenize loss of institutional legitimacy. If the arbiter is openly defied mid-crisis, the structural median anchor is lost (below a capability of about 41 the median moves to 60) and the model's central finding evaporates."
     - "No escalation thresholds are modeled. Violence, mass mobilization, and external military intervention are not represented as discrete states."
     - "Below a status-quo probability of 1 the model depends on a rule its source paper leaves open, and the two readings give 50 and 60 here. This open reconstruction has no published benchmark for that part of the model."
     - "The sample is a teaching artifact. Numerical outputs are perishable and must not be cited as a forecast of any real situation."

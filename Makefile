@@ -70,8 +70,11 @@ sample: ## Build dist/sample/presentation.html from examples/sample/content.yaml
 # Quality
 #------------------------------------------------------------------------------
 
+# pytest and basedpyright run through `python -m`: their console-script
+# wrappers hard-code the .venv path in the shebang, so they break when the
+# checkout moves, and `uv sync` does not rewrite them.
 test: ## Run all tests
-	$(UV) run pytest
+	$(UV) run python -m pytest
 
 fmt: ## Format Python code with ruff
 	$(UV) run ruff format .
@@ -83,7 +86,7 @@ lint: ## Run ruff lint checks
 	$(UV) run ruff check .
 
 typecheck: ## Run basedpyright and ty
-	$(UV) run basedpyright
+	$(UV) run python -m basedpyright
 	$(UV) run ty check
 
 check: fmt\:check lint typecheck test build sample ## Run all quality checks, build the skill archive, and render the sample
@@ -103,6 +106,6 @@ versions: ## Show uv and Python tool versions
 	$(UV) --version
 	$(UV) run python --version
 	$(UV) run ruff --version
-	$(UV) run basedpyright --version
+	$(UV) run python -m basedpyright --version
 	$(UV) run ty --version
-	$(UV) run pytest --version
+	$(UV) run python -m pytest --version

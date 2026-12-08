@@ -1013,7 +1013,9 @@
     body::before { display: none !important; }
     .hero-scroll, .round-controls, .scenario-tabs, .tooltip, .copy-btn,
     noscript { display: none !important; }
-    .fade-in { opacity: 1 !important; transform: none !important; }
+    .fade-in, .hero-eyebrow, .hero h1, .hero-subtitle, .hero-meta {
+      opacity: 1 !important; transform: none !important; animation: none !important;
+    }
     .hero, section { background: #fff !important; color: #111 !important; padding: 36px 0 !important; min-height: 0 !important; }
     .hero h1, h2, h3, p, .lead, .bottom-line p, .callout p, .inline-caveat,
     .citation-block, .provenance-blurb, .provenance h2 {
@@ -1507,7 +1509,6 @@
 const actors = {{ actors_json | safe }};
 const positionHistory = {{ position_history_json | safe }};
 const medianPositions = {{ median_positions_json | safe }};
-const weightedMeans = {{ weighted_means_json | safe }};
 const scenarioData = {{ scenarios_json | safe }};
 const qSensitivity = {{ q_sensitivity_json | safe }};
 const qSensitivityBaseline = {{ q_sensitivity_baseline_json | safe }};
@@ -1685,7 +1686,6 @@ function buildActorRows(containerId, actorData) {
 }
 buildActorRows('actorRows', actorsWithShares);
 
-let currentRound = 0;
 let playing = false;
 
 function buildDynamicsRows(round) {
@@ -1710,7 +1710,6 @@ function roundName(round) {
   return round === 0 ? 'Initial positions' : 'Round ' + round;
 }
 function updateDynamics(round, announce = true) {
-  currentRound = round;
   buildDynamicsRows(round);
   const wm = medianPositions[round];
   document.getElementById('dynamicsWM').textContent = wm.toFixed(1);

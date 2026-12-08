@@ -53,8 +53,10 @@ Named ambiguity decisions:
 * ``Q`` is configurable and must be chosen explicitly.
 * All distances use the fixed issue denominator ``issue_max - issue_min``
   rather than observed actor spread.
-* ``T`` is derived by testing whether an uncoerced target move to ``mu``
-  improves actor ``i``'s distance utility.
+* ``T`` is 1 when the median ``mu`` is at least as close to actor ``i``
+  as the target is (``abs(x_i - mu) <= abs(x_i - x_j)``), so an exact
+  tie gives ``T = 1``. Scholz et al. leave the tie open; every run
+  measures its effect with ``_tie_rule_check()``.
 * Equal Condorcet margins choose the lower position.
 * CONFLICT movement is deterministic-full: the target moves to the
   challenger's position. The paper's "uncertain outcome" lottery language
@@ -157,7 +159,15 @@ class Offer(TypedDict):
 
 
 class RoundDiagnostics(TypedDict):
-    """One round's complete diagnostic output."""
+    """One round's complete diagnostic output.
+
+    ``median_position`` is the median at the start of the round, before its
+    moves; ``weighted_mean`` is taken after them. ``expected_utilities`` is
+    the final-pass EU matrix with each challenger's own risk. Classification
+    used the target's risk for both EUs instead; those values are stored as
+    ``challenger_eu`` and ``target_eu`` on each offer (methodology ledger,
+    'EU classification risk').
+    """
 
     round: int
     median_position: float
@@ -1076,8 +1086,9 @@ class BDMModel:
         the target's own EU from `eu_matrix` (which was built using each
         row's own-risk EU). Both EUs are then passed to `_classify_offer`.
 
-        Notes: This receiver-risk classification is jmckib's reverse
-        engineering of Scholz's published code. The paper's eq. (25a/25b)
+        Notes: This receiver-risk classification follows jmckib, whose
+        comments call it faithful to BDM's original formulation and to
+        Scholz's replication. The paper's eq. (25a/25b)
         describe pairwise risk, but the published Table 2 trajectory can
         only be reproduced under this receiver-risk reading. The
         recomputed challenger EU includes the no-challenge branch, so both
@@ -1190,8 +1201,10 @@ class BDMModel:
                 # Scholz's weighted-center sort key: select the compromise
                 # whose blend of (target's current position, challenger's
                 # position) -- weighted by their respective EU magnitudes --
-                # is smallest. jmckib reverse-engineered this from Scholz's
-                # original code and notes it produces a "bizarre" round-4
+                # is smallest. jmckib's comments call this faithful to Scholz's
+                # original code but a mistake against the paper and BDM, under
+                # which the target moves the least it can. They note it
+                # produces a "bizarre" round-4
                 # compromise for Belgium on the EEC-9 case (jmckib names the
                 # Netherlands; this engine's challenger is Germany, also at
                 # 4.0), but it is what reproduces the paper's Table 2.
@@ -2112,61 +2125,3 @@ class BDMModel:
         if self._q_sensitivity_results is not None:
             export["q_sensitivity"] = self._q_sensitivity_results
         return json.dumps(export, indent=indent)
-
-    def export_for_presentation(
-        self,
-        all_results: dict[str, RunResults | ScenarioRunResults],
-        metadata: Any = None,
-    ) -> str:
-        """Deprecated alias for ``export_model()``."""
-        if metadata is not None:
-            warnings.warn(
-                "The 'metadata' argument to export_for_presentation is ignored. "
-                "All presentation prose now belongs in the content YAML file "
-                "consumed by generate_presentation.py. Use export_model() instead.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-        return self.export_model(all_results)
-
-
-def print_results(results: RunResults, title: str = "BDM Model Results") -> None:
-    """Pretty-print model results to console."""
-    print(f"\n{'=' * 60}")
-    print(f"  {title}")
-    print(f"{'=' * 60}")
-    print(
-        f"\n  Median/Condorcet: {results['initial_median_position']} "
-        f"-> {results['final_median_position']}"
-    )
-    print(
-        f"  Weighted Mean (diagnostic): {results['initial_weighted_mean']} "
-        f"-> {results['final_weighted_mean']}"
-    )
-
-    print("\n  Influence Shares:")
-    for name, share in sorted(
-        results["influence_shares"].items(),
-        key=lambda item: -item[1],
-    ):
-        print(f"    {name:<25} {share:>5.1f}%")
-
-    print("\n  Final Positions:")
-    sorted_actors = sorted(
-        results["final_actors"].items(),
-        key=lambda item: item[1]["pos"],
-    )
-    for name, _data in sorted_actors:
-        history = results["position_history"][name]
-        initial = history[0]
-        final = history[-1]
-        change = final - initial
-        bar = "#" * int(final / 2)
-        print(
-            f"    {name:<25} {initial:>6.2f} -> {final:>6.2f} ({change:>+6.2f}) |{bar}"
-        )
-
-    print("\n  Round-by-Round Median Positions:")
-    for idx, median in enumerate(results["median_positions"]):
-        label = "Initial" if idx == 0 else f"Round {idx}"
-        print(f"    {label:<10} {median:>6.2f}")

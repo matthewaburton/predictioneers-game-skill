@@ -98,7 +98,7 @@ Typical workflow:
 4. `run_all_scenarios()` — returns the per-scenario results dict
 5. `export_model(all_results)` — produces the `model.json` payload
 
-`run()` mutates a deepcopy of the model state, so the same `BDMModel` instance is safe to reuse. `export_model()` refuses results, or a cached Q sweep, computed before the actors, Q, issue bounds or round count changed. The baseline lives under `BASELINE_KEY` (`"baseline"`), which scenario names may not use in any letter case; actor and scenario names must be unique. `polarization_index()` and `print_trajectory()` are analyst diagnostics. `export_for_presentation()` is a deprecated alias for `export_model()` — prefer the new name.
+`run()` mutates a deepcopy of the model state, so the same `BDMModel` instance is safe to reuse. `export_model()` refuses results, or a cached Q sweep, computed before the actors, Q, issue bounds or round count changed. The baseline lives under `BASELINE_KEY` (`"baseline"`), which scenario names may not use in any letter case; actor and scenario names must be unique. `polarization_index()` and `print_trajectory()` are analyst diagnostics.
 
 ## Conventions
 

@@ -1677,3 +1677,26 @@ def test_render_says_the_report_is_unofficial(tmp_path: Path) -> None:
     note = note[: note.index("</p>")]
     assert "unofficial" in note
     assert "not affiliated with or endorsed by Bruce Bueno de Mesquita" in note
+
+
+def test_null_q_sensitivity_renders_without_the_q_chart(tmp_path: Path) -> None:
+    """A hand-edited ``q_sensitivity: null`` once crashed with exit 1."""
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    model["q_sensitivity"] = None
+    model_path.write_text(json.dumps(model), encoding="utf-8")
+
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
+
+    assert 'id="qChartTable"' not in html
+
+
+def test_print_reveals_the_hero() -> None:
+    """The hero fades in by animation; a headless print can catch it at opacity 0."""
+    template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    print_block = template[template.index("@media print") :]
+    print_block = print_block[: print_block.index("@media (prefers-reduced-motion")]
+    reveal = re.search(r"([^{}]*)\{[^}]*opacity: 1 !important[^}]*\}", print_block)
+    assert reveal is not None
+    for selector in (".fade-in", ".hero-eyebrow", ".hero h1", ".hero-subtitle"):
+        assert selector in reveal.group(1)
