@@ -17,6 +17,7 @@ import sysconfig
 import zipfile
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 import yaml
@@ -53,6 +54,28 @@ with open(out_path, "w", encoding="utf-8") as f:
     f.write(model.export_model(results))
 """
 
+# The same three actors as ENGINE_DRIVER, as a spec for scripts/run_model.py.
+SPEC = {
+    "status_quo_probability": 0.6,
+    "q_rationale": "Smoke test",
+    "num_rounds": 1,
+    "actors": [
+        {
+            "name": name,
+            "position": position,
+            "capability": capability,
+            "salience": salience,
+            "color": color,
+            "rationale": f"{name} smoke-test actor.",
+        }
+        for name, position, capability, salience, color in (
+            ("Alpha", 80, 60, 80, "#4a7fb5"),
+            ("Beta", 20, 50, 70, "#2d6060"),
+            ("Gamma", 50, 55, 60, "#a87232"),
+        )
+    ],
+}
+
 
 def _run_isolated(
     script: Path, *args: object, with_dependencies: bool = True
@@ -84,15 +107,29 @@ def skill_dir(built_archive: Path, tmp_path_factory: pytest.TempPathFactory) -> 
 
 
 @pytest.fixture(scope="session")
-def archive_model(skill_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A model.json written by the archive's own engine."""
+def runner_output(
+    skill_dir: Path, tmp_path_factory: pytest.TempPathFactory
+) -> tuple[Path, dict[str, Any]]:
+    """The archive's run_model.py, run with the standard library only."""
     work = tmp_path_factory.mktemp("archive-model")
-    driver = work / "driver.py"
-    driver.write_text(ENGINE_DRIVER, encoding="utf-8")
+    spec = work / "spec.json"
+    spec.write_text(json.dumps(SPEC), encoding="utf-8")
     model_path = work / "model.json"
-    result = _run_isolated(driver, skill_dir / "scripts", model_path)
+    result = _run_isolated(
+        skill_dir / "scripts" / "run_model.py",
+        spec,
+        "-o",
+        model_path,
+        with_dependencies=False,
+    )
     assert result.returncode == 0, result.stderr
-    return model_path
+    return model_path, json.loads(result.stdout)
+
+
+@pytest.fixture(scope="session")
+def archive_model(runner_output: tuple[Path, dict[str, Any]]) -> Path:
+    """A model.json written by the archive's own runner and engine."""
+    return runner_output[0]
 
 
 def test_isolated_interpreter_cannot_import_the_package(tmp_path: Path) -> None:
@@ -103,13 +140,51 @@ def test_isolated_interpreter_cannot_import_the_package(tmp_path: Path) -> None:
     assert "No module named 'predictioneers_game'" in result.stderr
 
 
-def test_archive_engine_stamps_the_archive_version(
-    skill_dir: Path, archive_model: Path
+def test_archive_runner_needs_only_the_standard_library(
+    skill_dir: Path, runner_output: tuple[Path, dict[str, Any]]
 ) -> None:
+    model_path, summary = runner_output
     version = (skill_dir / "VERSION").read_text(encoding="utf-8").strip()
-    exported = json.loads(archive_model.read_text(encoding="utf-8"))
+    exported = json.loads(model_path.read_text(encoding="utf-8"))
     assert exported["engine_version"] == version
     assert exported["methodology"] == "scholz_2011_bdm_reconstruction"
+    assert exported["q_sensitivity"], "the runner always runs the Q sweep"
+    assert summary["model_json"] == str(model_path.resolve())
+    assert summary["engine_version"] == version
+    assert set(summary["runs"]) == {"baseline"}
+
+
+def test_archive_engine_imports_from_the_scripts_directory(
+    skill_dir: Path, tmp_path: Path
+) -> None:
+    """The inline-Python route SKILL.md documents for custom analyses."""
+    driver = tmp_path / "driver.py"
+    driver.write_text(ENGINE_DRIVER, encoding="utf-8")
+    model_path = tmp_path / "model.json"
+    result = _run_isolated(
+        driver, skill_dir / "scripts", model_path, with_dependencies=False
+    )
+    assert result.returncode == 0, result.stderr
+    version = (skill_dir / "VERSION").read_text(encoding="utf-8").strip()
+    assert json.loads(model_path.read_text(encoding="utf-8"))["engine_version"] == (
+        version
+    )
+
+
+def test_archive_runner_exits_60_for_yaml_without_pyyaml(
+    skill_dir: Path, tmp_path: Path
+) -> None:
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("status_quo_probability: 0.6\n", encoding="utf-8")
+    result = _run_isolated(
+        skill_dir / "scripts" / "run_model.py",
+        spec,
+        "-o",
+        tmp_path / "model.json",
+        with_dependencies=False,
+    )
+    assert result.returncode == 60, result.stderr
+    assert "as JSON" in result.stderr
 
 
 def test_archive_renderer_renders_from_its_own_layout(
@@ -181,8 +256,10 @@ def test_archive_renderer_exits_60_without_its_dependencies(
         with_dependencies=False,
     )
     assert result.returncode == 60, result.stderr
-    assert "Missing renderer dependency" in result.stderr
-    assert "pip install pyyaml jinja2" in result.stderr
+    assert "Missing renderer dependency: jinja2" in result.stderr
+    assert "uv run" in result.stderr
+    # pip --user fails on PEP 668 systems, so the message never suggests it.
+    assert "--user" not in result.stderr
 
 
 def test_skill_md_frontmatter_fits_the_skill_limits() -> None:
@@ -206,7 +283,7 @@ def test_paths_the_skill_docs_cite_are_in_the_archive(
         (doc.name, path)
         for doc in docs
         for path in re.findall(
-            r"\b(?:scripts|references|templates)/[A-Za-z0-9_.-]*[A-Za-z0-9_]",
+            r"\b(?:assets|scripts|references|templates)/[A-Za-z0-9_.-]*[A-Za-z0-9_]",
             doc.read_text(encoding="utf-8"),
         )
     }

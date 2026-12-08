@@ -1,0 +1,263 @@
+"""Tests for run_model.py, the spec-driven model runner."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from predictioneers_game.generate_presentation import validate_model
+from predictioneers_game.run_model import (
+    DEFAULT_COLORS,
+    EXIT_INPUT_VALIDATION,
+    EXIT_MISSING_DEPENDENCY,
+    EXIT_MISSING_SPEC,
+    EXIT_OK,
+    EXIT_OUTPUT_ERROR,
+    SpecError,
+    build_model,
+    main,
+    validate_spec,
+)
+
+
+def _spec(**overrides: Any) -> dict[str, Any]:
+    spec: dict[str, Any] = {
+        "status_quo_probability": 0.6,
+        "q_rationale": "Moderate status-quo bias for the runner tests.",
+        "num_rounds": 2,
+        "actors": [
+            {
+                "name": "Alpha",
+                "position": 80,
+                "capability": 60,
+                "salience": 80,
+                "color": "#4a7fb5",
+                "rationale": "Alpha leads the high side.",
+            },
+            {
+                "name": "Beta",
+                "position": 20,
+                "capability": 50,
+                "salience": 70,
+                "color": "#2d6060",
+                "rationale": "Beta anchors the low side.",
+            },
+            {
+                "name": "Gamma",
+                "position": 50,
+                "capability": 55,
+                "salience": 60,
+                "color": "#a87232",
+                "rationale": "Gamma brokers the middle.",
+            },
+        ],
+        "scenarios": [
+            {
+                "name": "Beta Moderates",
+                "description": "Beta moves toward the middle.",
+                "changes": {"Beta": {"position": 40}},
+            }
+        ],
+    }
+    spec.update(overrides)
+    return spec
+
+
+def _write(path: Path, spec: object) -> Path:
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    return path
+
+
+def test_runner_writes_a_renderable_model_and_a_summary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec_path = _write(tmp_path / "spec.json", _spec())
+    output = tmp_path / "out" / "model.json"
+
+    code = main([str(spec_path), "-o", str(output), "--pair", "Alpha", "Beta"])
+
+    assert code == EXIT_OK
+    model = json.loads(output.read_text(encoding="utf-8"))
+    validate_model(model)
+    assert set(model["scenarios"]) == {"baseline", "Beta Moderates"}
+    assert [row["q"] for row in model["q_sensitivity"]] == [0.4, 0.8]
+    assert model["actors"][0]["rationale"] == "Alpha leads the high side."
+
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["model_json"] == str(output.resolve())
+    baseline = summary["runs"]["baseline"]
+    assert baseline["prediction"] == model["scenarios"]["baseline"]["prediction"]
+    assert baseline["median_positions"] == model["median_positions"]
+    assert baseline["distinct_final_positions"] >= 1
+    assert set(baseline["final_positions"]) == {"Alpha", "Beta", "Gamma"}
+    assert len(baseline["max_shift_by_round"]) == 2
+    assert summary["orientation_check"]["prediction"] == baseline["prediction"]
+    assert "mirrored_prediction" in summary["orientation_check"]
+    (pair,) = summary["alliance_round1"]
+    assert pair["pair"] == ["Alpha", "Beta"]
+    assert 0.0 <= pair["share_for_a"] <= 1.0
+    assert summary["notes"] == []
+
+
+def test_runner_lists_every_structural_problem_at_once() -> None:
+    spec = _spec(
+        status_quo_probability=1.5,
+        q_rationale="  ",
+        num_rounds=True,
+        q_sensitivity_deltas=[],
+        sceanrios=[],
+    )
+    del spec["actors"][0]["rationale"]
+    spec["actors"][1]["capabilty"] = 10
+    spec["actors"][2]["position"] = "middle"
+
+    problems = validate_spec(spec)
+
+    expected = [
+        "status_quo_probability must be a number from 0 to 1",
+        "q_rationale must be non-empty text",
+        "num_rounds must be a whole number",
+        "q_sensitivity_deltas must be a non-empty list",
+        "unknown key 'sceanrios'. Did you mean 'scenarios'?",
+        "actors[0] (Alpha) is missing rationale",
+        "actors[1] (Beta): unknown key 'capabilty'. Did you mean 'capability'?",
+        "actors[2] (Gamma): position must be a number",
+    ]
+    for text in expected:
+        assert any(text in problem for problem in problems), (text, problems)
+    assert len(problems) == len(expected)
+
+
+def test_runner_reports_the_engines_range_and_scenario_checks() -> None:
+    spec = _spec()
+    spec["actors"][0]["position"] = 150
+    spec["actors"][1]["color"] = "teal"
+    with pytest.raises(SpecError) as excinfo:
+        build_model(spec)
+    problems = excinfo.value.problems
+    assert len(problems) == 2
+    assert problems[0].startswith("actors[0] (Alpha): Position")
+    assert problems[1].startswith("actors[1] (Beta):")
+    assert "6-digit hex" in problems[1]
+
+    spec = _spec(scenarios=[{"name": "Ghost", "changes": {"Ghost": {"position": 10}}}])
+    with pytest.raises(SpecError, match=r"scenarios\[0\] \(Ghost\): .*'Ghost'"):
+        build_model(spec)
+
+
+def test_runner_rejects_duplicate_actor_names() -> None:
+    spec = _spec()
+    spec["actors"][2]["name"] = "Alpha"
+    with pytest.raises(SpecError, match=r"actors\[2\] \(Alpha\): .*already exists"):
+        build_model(spec)
+
+
+def test_runner_colors_uncolored_actors_distinctly() -> None:
+    spec = _spec(scenarios=[])
+    del spec["actors"][1]["color"]
+    del spec["actors"][2]["color"]
+    spec["actors"][0]["color"] = DEFAULT_COLORS[0]
+
+    model = build_model(spec)
+
+    colors = [actor["color"] for actor in model.actors.values()]
+    assert colors == [DEFAULT_COLORS[0], DEFAULT_COLORS[1], DEFAULT_COLORS[2]]
+
+
+def test_runner_ignores_underscore_keys() -> None:
+    spec = _spec(_comment="Notes for the analyst.")
+    spec["actors"][0]["_source"] = "Interview, 2026-11"
+    assert validate_spec(spec) == []
+
+
+def test_runner_reports_endpoint_q_as_a_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec_path = _write(tmp_path / "spec.json", _spec(status_quo_probability=1.0))
+    assert main([str(spec_path), "-o", str(tmp_path / "model.json")]) == EXIT_OK
+    summary = json.loads(capsys.readouterr().out)
+    assert any("Endpoint status_quo_probability" in note for note in summary["notes"])
+
+
+def test_runner_reads_a_yaml_spec(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import yaml
+
+    spec_path = tmp_path / "spec.yaml"
+    spec_path.write_text(yaml.safe_dump(_spec()), encoding="utf-8")
+    assert main([str(spec_path), "-o", str(tmp_path / "model.json")]) == EXIT_OK
+    assert json.loads(capsys.readouterr().out)["runs"]["baseline"]
+
+
+def test_runner_needs_pyyaml_only_for_a_yaml_spec(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    yaml_spec = tmp_path / "spec.yaml"
+    yaml_spec.write_text("status_quo_probability: 0.6\n", encoding="utf-8")
+    assert main([str(yaml_spec)]) == EXIT_MISSING_DEPENDENCY
+    assert "as JSON" in capsys.readouterr().err
+
+    json_spec = _write(tmp_path / "spec.json", _spec())
+    assert main([str(json_spec), "-o", str(tmp_path / "model.json")]) == EXIT_OK
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("{not json", "is not valid JSON"),
+        ("[1, 2]", "must be a mapping, got list"),
+    ],
+)
+def test_runner_exits_20_on_an_unusable_spec(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str, expected: str
+) -> None:
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(content, encoding="utf-8")
+    output = tmp_path / "model.json"
+    assert main([str(spec_path), "-o", str(output)]) == EXIT_INPUT_VALIDATION
+    assert expected in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_runner_exits_20_for_an_unknown_pair_actor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec_path = _write(tmp_path / "spec.json", _spec())
+    code = main(
+        [str(spec_path), "-o", str(tmp_path / "m.json"), "--pair", "Alpha", "Zeta"]
+    )
+    assert code == EXIT_INPUT_VALIDATION
+    assert "unknown actors: Zeta" in capsys.readouterr().err
+
+
+def test_runner_exit_codes_for_missing_spec_and_unwritable_output(
+    tmp_path: Path,
+) -> None:
+    assert main([str(tmp_path / "absent.json")]) == EXIT_MISSING_SPEC
+    spec_path = _write(tmp_path / "spec.json", _spec())
+    a_directory = tmp_path / "taken"
+    a_directory.mkdir()
+    assert main([str(spec_path), "-o", str(a_directory)]) == EXIT_OUTPUT_ERROR
+
+
+def test_runner_help_lists_the_spec_keys(capsys: pytest.CaptureFixture[str]) -> None:
+    """SKILL.md sends agents to --help for the spec format."""
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--help"])
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    for key in (
+        "status_quo_probability",
+        "q_sensitivity_deltas",
+        "rationale",
+        "--pair",
+    ):
+        assert key in out

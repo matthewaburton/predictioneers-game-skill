@@ -218,7 +218,7 @@ prediction:
 - `items` should be parallel in structure (e.g. all start with verbs, or all are noun phrases).
 - `confidence_pct` is the analyst's subjective probability, in percent, that the outcome falls inside `range_low`–`range_high`. The model doesn't produce it, and the page labels it "Analyst Confidence". It drives both the bar fill and the displayed percentage; `confidence_note` should say what it rests on.
 - The prediction box also lists the engine's cautions for the baseline (unstable or knife-edge median), and each scenario card lists that scenario's. Their text comes from `model.json`, so the prose needn't repeat it, but it shouldn't contradict it: a knife-edge result reads as a threshold, not a point.
-- `caveats` is critical for intellectual honesty. Always include at minimum: parameter uncertainty, static-capability assumption, missing escalation thresholds, perishability. The terminal `caveats` list is the consolidated reference; per-claim caveats live inline via `dynamics_section.key_finding_caveat` and `scenarios_section.scenario_caveats`.
+- `caveats` is critical for intellectual honesty. Always include at minimum: parameter uncertainty, static-capability assumption, missing escalation thresholds, perishability. If you made any of the analytical calls yourself because the user deferred or no one was available (SKILL.md Step 0), add a caveat saying the spectrum, actor list and estimates were not reviewed by the user or a domain expert. The terminal `caveats` list is the consolidated reference; per-claim caveats live inline via `dynamics_section.key_finding_caveat` and `scenarios_section.scenario_caveats`.
 
 ---
 

@@ -43,6 +43,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILL_SRC = REPO_ROOT / "skill"
 PKG_SRC = REPO_ROOT / "src" / "predictioneers_game"
+EXAMPLE_SPEC = REPO_ROOT / "examples" / "sample" / "spec.json"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 DIST_DIR = REPO_ROOT / "dist"
 ARCHIVE_NAME = "predictioneers-game.skill"
@@ -55,8 +56,10 @@ EXPECTED_MANIFEST = frozenset(
         "LICENSE",
         "SKILL.md",
         "VERSION",
+        "assets/example-spec.json",
         "scripts/bdm_engine.py",
         "scripts/generate_presentation.py",
+        "scripts/run_model.py",
         "scripts/_version.py",
         "templates/presentation.html.j2",
         "references/content-schema.md",
@@ -152,6 +155,8 @@ def build_staging(staging: Path, version: str) -> None:
         PKG_SRC / "generate_presentation.py",
         staging / "scripts" / "generate_presentation.py",
     )
+    _copy_file(PKG_SRC / "run_model.py", staging / "scripts" / "run_model.py")
+    _copy_file(EXAMPLE_SPEC, staging / "assets" / "example-spec.json")
 
     _copy_file(
         PKG_SRC / "templates" / "presentation.html.j2",

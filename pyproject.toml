@@ -25,6 +25,7 @@ dependencies = [
 
 [project.scripts]
 predictioneers-render = "predictioneers_game.generate_presentation:main"
+predictioneers-run = "predictioneers_game.run_model:main"
 
 [dependency-groups]
 dev = [

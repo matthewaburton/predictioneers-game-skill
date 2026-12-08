@@ -1,0 +1,500 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyyaml>=6.0"]
+# ///
+"""Run a BDM model from a spec file, write model.json, and print diagnostics.
+
+The spec holds the analyst's inputs: Q and its rationale, the actors with
+their positions, capabilities, saliences, colors and rationales, and the
+scenarios. This script builds the model, runs the Q sensitivity sweep,
+the baseline and every scenario, writes ``model.json`` with
+``BDMModel.export_model()``, and prints a JSON summary of the diagnostics
+to stdout. It needs only the standard library; a YAML spec also needs
+pyyaml. ``assets/example-spec.json`` in the skill archive is a complete
+example.
+
+Usage (skill archive; run from the working directory, not the skill's):
+    python3 <skill-dir>/scripts/run_model.py spec.json -o model.json
+    python3 <skill-dir>/scripts/run_model.py spec.json --pair "A" "B"
+        (adds round-1 alliance probabilities for the A-B contest; repeatable)
+
+Usage (installed package):
+    predictioneers-run spec.json -o model.json
+
+Spec keys (keys starting with an underscore are ignored):
+    status_quo_probability  required, 0-1
+    q_rationale             required, non-empty text
+    num_rounds              optional, default 8
+    q_sensitivity_deltas    optional, default [-0.2, 0.2]
+    actors                  required list of {name, position, capability,
+                            salience, rationale, color (optional #rrggbb)}
+    scenarios               optional list of {name, description (optional),
+                            changes: {actor: {position|capability|salience:
+                            value}}}
+
+CLI exit codes:
+    0   model.json written; the summary is on stdout
+    2   Command-line usage error from argparse
+    10  Spec file not found
+    20  The spec is not valid; every problem is listed on stderr
+    40  model.json could not be written
+    60  A YAML spec without pyyaml installed (use JSON, or install it)
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import math
+import sys
+import warnings
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, TypeGuard, cast
+
+if TYPE_CHECKING or __package__:
+    from .bdm_engine import BASELINE_KEY, BDMModel, RunResults
+else:  # Run as a script: the engine is the sibling scripts/bdm_engine.py.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from bdm_engine import BASELINE_KEY, BDMModel, RunResults
+
+EXIT_OK = 0
+EXIT_MISSING_SPEC = 10
+EXIT_INPUT_VALIDATION = 20
+EXIT_OUTPUT_ERROR = 40
+EXIT_MISSING_DEPENDENCY = 60
+
+DEFAULT_NUM_ROUNDS = 8
+DEFAULT_Q_DELTAS = (-0.2, 0.2)
+# Colors for actors the spec leaves uncolored: the shipped sample's palette,
+# chosen to read on the report's dark background.
+DEFAULT_COLORS = (
+    "#b54a4a",
+    "#4a7fb5",
+    "#9b8a3d",
+    "#5d8a5d",
+    "#aa7733",
+    "#6090a0",
+    "#a86060",
+    "#205070",
+    "#883333",
+    "#7a7a7a",
+)
+
+TOP_LEVEL_KEYS = {
+    "status_quo_probability",
+    "q_rationale",
+    "num_rounds",
+    "q_sensitivity_deltas",
+    "actors",
+    "scenarios",
+}
+ACTOR_REQUIRED_KEYS = ("name", "position", "capability", "salience", "rationale")
+ACTOR_KEYS = {*ACTOR_REQUIRED_KEYS, "color"}
+SCENARIO_KEYS = {"name", "description", "changes"}
+
+
+class SpecError(ValueError):
+    """The spec cannot be run; ``problems`` lists every reason."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+class MissingDependencyError(RuntimeError):
+    """A YAML spec was given but pyyaml is not installed."""
+
+
+def _is_number(value: object) -> TypeGuard[float]:
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _is_text(value: object) -> TypeGuard[str]:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _unknown_keys(data: dict[str, Any], allowed: set[str], path: str) -> list[str]:
+    problems = []
+    for key in data:
+        if key in allowed or (isinstance(key, str) and key.startswith("_")):
+            continue
+        hint = difflib.get_close_matches(str(key), sorted(allowed), n=1)
+        suggestion = f" Did you mean {hint[0]!r}?" if hint else ""
+        problems.append(f"{path}: unknown key {key!r}.{suggestion}")
+    return problems
+
+
+def load_spec(path: Path) -> Any:
+    """Read a JSON spec, or a YAML one when pyyaml is installed."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix.lower() in {".yaml", ".yml"}:
+        try:
+            import yaml
+        except ImportError as exc:
+            raise MissingDependencyError(
+                "A YAML spec needs pyyaml. Write the spec as JSON instead, or "
+                "run with: uv run --with pyyaml python <skill-dir>/scripts/"
+                "run_model.py ..."
+            ) from exc
+        try:
+            return yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise SpecError([f"{path} is not valid YAML: {exc}"]) from exc
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise SpecError([f"{path} is not valid JSON: {exc}"]) from exc
+
+
+def validate_spec(spec: object) -> list[str]:
+    """Return every structural problem with ``spec``; empty means usable.
+
+    Ranges, hex colors and scenario changes are checked by the engine when
+    the model is built (see ``build_model``), which reports them the same
+    way.
+    """
+    if not isinstance(spec, dict):
+        return [f"The spec must be a mapping, got {type(spec).__name__}."]
+    data = cast("dict[str, Any]", spec)
+    problems = _unknown_keys(data, TOP_LEVEL_KEYS, "spec")
+
+    q = data.get("status_quo_probability")
+    if not _is_number(q) or not 0.0 <= q <= 1.0:
+        problems.append("status_quo_probability must be a number from 0 to 1.")
+    if not _is_text(data.get("q_rationale")):
+        problems.append(
+            "q_rationale must be non-empty text explaining the choice of Q."
+        )
+    rounds = data.get("num_rounds", DEFAULT_NUM_ROUNDS)
+    if not isinstance(rounds, int) or isinstance(rounds, bool) or rounds < 1:
+        problems.append("num_rounds must be a whole number of at least 1.")
+    deltas = data.get("q_sensitivity_deltas", list(DEFAULT_Q_DELTAS))
+    if (
+        not isinstance(deltas, list)
+        or not deltas
+        or not all(_is_number(d) for d in cast("list[Any]", deltas))
+    ):
+        problems.append(
+            "q_sensitivity_deltas must be a non-empty list of numbers, "
+            "such as [-0.2, 0.2]."
+        )
+
+    actors = data.get("actors")
+    if not isinstance(actors, list) or not actors:
+        problems.append("actors must be a non-empty list.")
+    else:
+        for index, actor in enumerate(cast("list[Any]", actors)):
+            problems.extend(_actor_problems(index, actor))
+
+    scenarios = data.get("scenarios", [])
+    if not isinstance(scenarios, list):
+        problems.append("scenarios must be a list.")
+    else:
+        for index, scenario in enumerate(cast("list[Any]", scenarios)):
+            problems.extend(_scenario_problems(index, scenario))
+    return problems
+
+
+def _actor_problems(index: int, actor: object) -> list[str]:
+    path = f"actors[{index}]"
+    if not isinstance(actor, dict):
+        return [f"{path} must be a mapping."]
+    data = cast("dict[str, Any]", actor)
+    if _is_text(data.get("name")):
+        path = f"{path} ({data['name']})"
+    problems = _unknown_keys(data, ACTOR_KEYS, path)
+    missing = [key for key in ACTOR_REQUIRED_KEYS if key not in data]
+    if missing:
+        problems.append(f"{path} is missing {', '.join(missing)}.")
+    if "name" in data and not _is_text(data["name"]):
+        problems.append(f"{path}: name must be non-empty text.")
+    for key in ("position", "capability", "salience"):
+        if key in data and not _is_number(data[key]):
+            problems.append(f"{path}: {key} must be a number.")
+    if "rationale" in data and not _is_text(data["rationale"]):
+        problems.append(
+            f"{path}: rationale must be non-empty text; the report shows it "
+            "when a reader hovers over the actor."
+        )
+    if "color" in data and not isinstance(data["color"], str):
+        problems.append(f"{path}: color must be a #rrggbb string.")
+    return problems
+
+
+def _scenario_problems(index: int, scenario: object) -> list[str]:
+    path = f"scenarios[{index}]"
+    if not isinstance(scenario, dict):
+        return [f"{path} must be a mapping."]
+    data = cast("dict[str, Any]", scenario)
+    if _is_text(data.get("name")):
+        path = f"{path} ({data['name']})"
+    problems = _unknown_keys(data, SCENARIO_KEYS, path)
+    if not _is_text(data.get("name")):
+        problems.append(f"{path}: name must be non-empty text.")
+    if "description" in data and not isinstance(data["description"], str):
+        problems.append(f"{path}: description must be text.")
+    if not isinstance(data.get("changes"), dict) or not data["changes"]:
+        problems.append(
+            f"{path}: changes must map actor names to parameter changes, "
+            'such as {"Actor": {"capability": 50}}.'
+        )
+    return problems
+
+
+def build_model(spec: object) -> BDMModel:
+    """Validate ``spec`` and build the model it describes.
+
+    Raises ``SpecError`` listing every problem, including the engine's own
+    range, color and scenario checks.
+    """
+    problems = validate_spec(spec)
+    if problems:
+        raise SpecError(problems)
+    data = cast("dict[str, Any]", spec)
+    try:
+        model = BDMModel(
+            status_quo_probability=data["status_quo_probability"],
+            q_rationale=data["q_rationale"].strip(),
+        )
+    except ValueError as exc:
+        raise SpecError([f"status_quo_probability: {exc}"]) from exc
+
+    actors = cast("list[dict[str, Any]]", data["actors"])
+    used = {actor["color"].lower() for actor in actors if "color" in actor}
+    spare = iter([color for color in DEFAULT_COLORS if color not in used])
+    for index, actor in enumerate(actors):
+        color = actor.get("color") or next(spare, "#888888")
+        try:
+            model.add_actor(
+                actor["name"],
+                position=actor["position"],
+                capability=actor["capability"],
+                salience=actor["salience"],
+                color=color,
+                rationale=actor["rationale"].strip(),
+            )
+        except ValueError as exc:
+            problems.append(f"actors[{index}] ({actor['name']}): {exc}")
+
+    for index, scenario in enumerate(
+        cast("list[dict[str, Any]]", data.get("scenarios", []))
+    ):
+        if problems:
+            # Scenario checks need every actor to exist.
+            break
+        try:
+            model.create_scenario(
+                scenario["name"],
+                changes=scenario["changes"],
+                description=scenario.get("description", ""),
+            )
+        except ValueError as exc:
+            problems.append(f"scenarios[{index}] ({scenario['name']}): {exc}")
+    if problems:
+        raise SpecError(problems)
+    return model
+
+
+def _round_trip(value: object) -> Any:
+    return json.loads(json.dumps(value))
+
+
+def _run_summary(result: RunResults) -> dict[str, Any]:
+    final_positions = {
+        name: round(actor["pos"], 3) for name, actor in result["final_actors"].items()
+    }
+    pivot = result["median_pivot"]
+    return {
+        "prediction": result["final_median_position"],
+        "median_positions": result["median_positions"],
+        "weighted_mean": result["final_weighted_mean"],
+        "ever_moved": result["ever_moved"],
+        "converged": result["converged"],
+        "convergence_round": result["convergence_round"],
+        "max_shift_by_round": [r["max_shift"] for r in result["rounds"]],
+        "polarization_index": round(result["polarization_index"], 4),
+        "final_positions": final_positions,
+        "distinct_final_positions": len(
+            {round(position, 1) for position in final_positions.values()}
+        ),
+        "risk_degenerate_rounds": [
+            r["round"] for r in result["rounds"] if r["risk_degenerate"]
+        ],
+        "degeneracy_warnings": result["degeneracy_warnings"],
+        "cautions": result["cautions"],
+        "median_stability": _round_trip(result["median_stability"]),
+        "median_pivot": {
+            "slack_share": pivot["slack_share"],
+            "flips": [
+                f"{flip['actor']} {flip['parameter']} to {flip['value']:g}: "
+                f"median {flip['start_median']:g} at the start, "
+                f"{flip['end_median']:g} at the final positions"
+                for flip in pivot["flips"]
+            ],
+        },
+    }
+
+
+def _orientation_check(model: BDMModel, num_rounds: int) -> dict[str, float]:
+    """Re-run the baseline on the mirrored axis and map the median back."""
+    mirror = BDMModel(
+        status_quo_probability=model.status_quo_probability,
+        q_rationale=model.q_rationale,
+        issue_min=model.issue_min,
+        issue_max=model.issue_max,
+        convergence_epsilon=model.convergence_epsilon,
+    )
+    span = model.issue_min + model.issue_max
+    for name, actor in model.actors.items():
+        mirror.add_actor(
+            name,
+            position=span - actor["pos"],
+            capability=actor["cap"],
+            salience=actor["sal"],
+        )
+    mirrored = mirror.run(num_rounds=num_rounds)
+    return {"mirrored_prediction": round(span - mirrored["final_median_position"], 3)}
+
+
+def _alliance_pairs(
+    model: BDMModel, pairs: list[tuple[str, str]]
+) -> list[dict[str, Any]]:
+    rows = []
+    for a, b in pairs:
+        p_ab = model.alliance_probability(model.actors, a, b)
+        p_ba = model.alliance_probability(model.actors, b, a)
+        share = p_ab / (p_ab + p_ba) if p_ab + p_ba else 0.5
+        rows.append(
+            {
+                "pair": [a, b],
+                "p_ab": round(p_ab, 5),
+                "p_ba": round(p_ba, 5),
+                "share_for_a": round(share, 3),
+            }
+        )
+    return rows
+
+
+def run_spec(
+    spec: object, pairs: list[tuple[str, str]] | None = None
+) -> tuple[str, dict[str, Any]]:
+    """Build and run the spec's model; return (model.json text, summary)."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        model = build_model(spec)
+    notes = list(dict.fromkeys(str(w.message) for w in caught))
+    data = cast("dict[str, Any]", spec)
+    num_rounds = int(data.get("num_rounds", DEFAULT_NUM_ROUNDS))
+    deltas = tuple(data.get("q_sensitivity_deltas", DEFAULT_Q_DELTAS))
+    pairs = pairs or []
+    unknown = sorted({name for pair in pairs for name in pair} - set(model.actors))
+    if unknown:
+        raise SpecError([f"--pair names unknown actors: {', '.join(unknown)}."])
+
+    with warnings.catch_warnings():
+        # Each run's warnings are in its summary; don't repeat them on stderr.
+        warnings.simplefilter("ignore", UserWarning)
+        sweep = model.run_q_sensitivity(num_rounds=num_rounds, deltas=deltas)
+        results = model.run_all_scenarios(num_rounds=num_rounds)
+        orientation = _orientation_check(model, num_rounds)
+    model_json = model.export_model(results)
+
+    baseline = results[BASELINE_KEY]
+    orientation["prediction"] = baseline["final_median_position"]
+    summary: dict[str, Any] = {
+        "engine_version": json.loads(model_json)["engine_version"],
+        "status_quo_probability": model.status_quo_probability,
+        "num_rounds": num_rounds,
+        "notes": notes,
+        "influence_shares": {
+            name: round(share, 4)
+            for name, share in baseline["influence_shares"].items()
+        },
+        "runs": {key: _run_summary(result) for key, result in results.items()},
+        "q_sensitivity": [
+            {
+                "q": row["q"],
+                "prediction": row["final_median_position"],
+                "median_positions": row["median_positions"],
+                "ever_moved": row["ever_moved"],
+                "convergence_round": row["convergence_round"],
+            }
+            for row in sweep
+        ],
+        "orientation_check": orientation,
+    }
+    if pairs:
+        summary["alliance_round1"] = _alliance_pairs(model, pairs)
+    return model_json, summary
+
+
+def _print_problems(source: str, problems: list[str]) -> None:
+    count = len(problems)
+    noun = "problem" if count == 1 else "problems"
+    print(f"ERROR: {source} has {count} {noun}:", file=sys.stderr)
+    for problem in problems:
+        print(f"  - {problem}", file=sys.stderr)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Run a BDM model from a spec file and write model.json.",
+        # The module docstring documents the spec keys and exit codes.
+        epilog=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("spec", type=Path, help="Spec file (.json, or .yaml)")
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=Path("model.json"),
+        help="Where to write model.json (default: ./model.json)",
+    )
+    parser.add_argument(
+        "--pair",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("ACTOR_A", "ACTOR_B"),
+        help="Report round-1 alliance probabilities for this contest (repeatable)",
+    )
+    args = parser.parse_args(argv)
+    spec_path: Path = args.spec
+    output: Path = args.output
+    pairs = [(a, b) for a, b in args.pair]
+
+    if not spec_path.is_file():
+        print(f"ERROR: Spec file not found: {spec_path}", file=sys.stderr)
+        return EXIT_MISSING_SPEC
+    try:
+        spec = load_spec(spec_path)
+        model_json, summary = run_spec(spec, pairs)
+    except MissingDependencyError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return EXIT_MISSING_DEPENDENCY
+    except SpecError as exc:
+        _print_problems(str(spec_path), exc.problems)
+        return EXIT_INPUT_VALIDATION
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"ERROR: Could not read {spec_path}: {exc}", file=sys.stderr)
+        return EXIT_INPUT_VALIDATION
+
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(model_json, encoding="utf-8")
+    except OSError as exc:
+        print(f"ERROR: Could not write {output}: {exc}", file=sys.stderr)
+        return EXIT_OUTPUT_ERROR
+    summary = {"model_json": str(output.resolve()), **summary}
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    return EXIT_OK
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

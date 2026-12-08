@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import warnings
 import zipfile
 from pathlib import Path
@@ -17,6 +18,7 @@ from predictioneers_game.generate_presentation import (
     EXIT_DEGENERATE,
     EXIT_INPUT_VALIDATION,
     EXIT_MISSING_CONTENT,
+    EXIT_MISSING_DEPENDENCY,
     EXIT_MISSING_MODEL,
     EXIT_MISSING_TEMPLATE,
     EXIT_OK,
@@ -175,6 +177,58 @@ def test_main_rejects_a_non_string_generated_at(
 
     assert exit_code == EXIT_INPUT_VALIDATION
     assert not output.exists()
+
+
+def test_main_renders_json_content_without_pyyaml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content_path = tmp_path / "content.json"
+    content_path.write_text(json.dumps(_load_minimal_content()), encoding="utf-8")
+    model_path = _minimal_model_json(tmp_path)
+    output = tmp_path / "out.html"
+    monkeypatch.setitem(sys.modules, "yaml", None)
+
+    exit_code = _run_main(monkeypatch, [model_path, content_path, "-o", output])
+
+    assert exit_code == EXIT_OK
+    assert output.is_file()
+
+
+def test_main_names_pyyaml_when_yaml_content_needs_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    monkeypatch.setitem(sys.modules, "yaml", None)
+
+    exit_code = _run_main(
+        monkeypatch,
+        [model_path, FIXTURES / "minimal_content.yaml", "-o", tmp_path / "o.html"],
+    )
+
+    assert exit_code == EXIT_MISSING_DEPENDENCY
+    err = capsys.readouterr().err
+    assert "Missing renderer dependency: pyyaml" in err
+    assert "as JSON" in err
+    assert "--user" not in err
+
+
+def test_main_rejects_content_that_is_not_valid_yaml(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    content_path = tmp_path / "content.yaml"
+    content_path.write_text("metadata: [unclosed\n", encoding="utf-8")
+
+    exit_code = _run_main(
+        monkeypatch,
+        [_minimal_model_json(tmp_path), content_path, "-o", tmp_path / "o.html"],
+    )
+
+    assert exit_code == EXIT_INPUT_VALIDATION
+    assert "is not valid YAML" in capsys.readouterr().err
 
 
 def test_main_rejects_content_that_is_not_a_mapping(

@@ -105,7 +105,8 @@ system fonts if Google's servers are unreachable or slow.
 
 **Skill name:** `predictioneers-game`  
 **Python package:** `predictioneers-game` (`predictioneers_game`)  
-**Python:** 3.12 for development and tests (`requires-python = ">=3.12,<3.13"`). The skill archive's scripts also run on 3.11; they need 3.11 or later because of `datetime.UTC`.
+**Python:** 3.12 for development and tests (`requires-python = ">=3.12,<3.13"`). The skill archive's scripts also run on 3.11; they need 3.11 or later because of `datetime.UTC`.  
+**Dependencies at run time:** the engine and `run_model.py` use only the standard library. The renderer needs jinja2, plus pyyaml for YAML content; each script declares its dependencies inline (PEP 723), so `uv run scripts/generate_presentation.py ...` works without installing anything first.
 
 ## Repository Layout
 
@@ -121,12 +122,12 @@ predictioneers-game-skill/
 ├── src/predictioneers_game/   # Python package
 ├── skill/                     # Skill source (SKILL.md + references)
 ├── scripts/build_skill.py     # Builds dist/predictioneers-game.skill
-├── scripts/build_sample.py    # Builds dist/sample/presentation.html
-├── examples/sample/           # Committed inputs for `make sample`
+├── scripts/build_sample.py    # Builds dist/sample/ by running run_model.py and the renderer
+├── examples/sample/           # Committed inputs for `make sample` (spec.json, content.yaml)
 ├── tests/
 ├── dist/                      # Built archive + generated sample (gitignored)
 ├── Makefile                   # Dev targets (see `make help`)
-├── pyproject.toml             # Package metadata + `predictioneers-render` entrypoint
+├── pyproject.toml             # Package metadata + `predictioneers-run` / `predictioneers-render` entrypoints
 ├── AGENTS.md                  # Contributor / agent guidance (CLAUDE.md is a symlink)
 └── LICENSE
 ```
@@ -225,10 +226,11 @@ version, run timestamp, status-quo Q, a copy-pasteable citation block, and a
 single-file `Download model.json` link (base64 data URI). The page also has a
 print stylesheet, so `Cmd-P` / `Ctrl-P` archives a clean snapshot.
 
-Inputs (the hand-authored `content.yaml` and the model-construction script) are
-checked in under `examples/sample/` and `scripts/`; the rendered
-`presentation.html` and `model.json` are not, since `make sample` regenerates
-them deterministically (modulo the new `generated_at` timestamp).
+The inputs, the analyst's `spec.json` and the hand-authored `content.yaml`,
+are checked in under `examples/sample/`. The outputs (`model.json`, the
+runner's `summary.json` and `presentation.html`) are not, since `make sample`
+regenerates them deterministically (modulo the new `generated_at` timestamp).
+The skill archive ships the same spec as `assets/example-spec.json`.
 
 ## Using the Python Package
 
@@ -247,21 +249,29 @@ print(r['final_weighted_mean'])    # diagnostic baseline
 print(r['ever_moved'], r['convergence_round'], r['polarization_index'])
 "
 
+# Or run a spec file (the format of examples/sample/spec.json): writes
+# model.json and prints the diagnostics as JSON
+uv run predictioneers-run examples/sample/spec.json -o model.json
+
 # Render HTML from model JSON + content YAML
 uv run predictioneers-render model.json content.yaml -o presentation.html
 ```
 
 ## Skill Workflow (Archive Paths)
 
-Inside the imported skill:
+Inside the imported skill, run from your working directory (`<skill-dir>` is
+where the skill is installed):
 
-1. Run analysis with `scripts/bdm_engine.py` — call `add_actor(...)`,
-  optionally `create_scenario(...)`, then `run_all_scenarios()` and pass the
-  result dict to `BDMModel.export_model(all_results)` to produce `model.json`.
-  The primary forecast is `median_positions` / each scenario's `prediction`;
-  `weighted_means` are retained as diagnostics.
-2. Write prose in `content.yaml` per `references/content-schema.md`
-3. Render: `python3 scripts/generate_presentation.py model.json content.yaml -o presentation.html`
+1. Write the analyst's inputs to `spec.json` (`assets/example-spec.json` is a
+   complete example), then run
+   `python3 <skill-dir>/scripts/run_model.py spec.json -o model.json`. It
+   validates the spec, runs the Q sweep, the baseline and every scenario,
+   writes `model.json`, and prints the diagnostics. The primary forecast is
+   `median_positions` / each scenario's `prediction`; `weighted_means` are
+   retained as diagnostics. For custom analyses, import `scripts/bdm_engine.py`
+   directly.
+2. Write prose in `content.yaml` per `references/content-schema.md`.
+3. Render: `python3 <skill-dir>/scripts/generate_presentation.py model.json content.yaml -o presentation.html`
 
 See `skill/SKILL.md` for the full agent workflow.
 

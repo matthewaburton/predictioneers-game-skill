@@ -1,309 +1,206 @@
 ---
 name: predictioneers-game
 description: >
-  Apply Bruce Bueno de Mesquita's expected utility model to predict geopolitical, business, or
-  strategic outcomes through structured game-theoretic analysis. Use when the user asks to predict
-  how a conflict, negotiation, policy dispute, trade war, corporate power struggle, legislative
-  battle, or any multi-actor strategic situation will end. Also trigger when the user mentions
-  "Predictioneer's Game", "BDM model", "expected utility model", "game theory prediction", "game
-  theory analysis", or asks questions like "how does this end", "who wins this", "what's the most
-  likely outcome" in the context of a strategic situation with multiple stakeholders. This skill
-  walks the user through a rigorous, step-by-step analytical process and produces both a
+  Apply Bruce Bueno de Mesquita's expected utility model to forecast how a multi-actor strategic
+  situation will end: a conflict, negotiation, policy dispute, trade war, corporate power
+  struggle, or legislative battle. Use when the user wants a structured or modeled prediction of
+  such a situation, or mentions "Predictioneer's Game", "BDM model", "expected utility model",
+  "game theory prediction", or "game theory analysis". Questions like "how does this end", "who
+  wins this", or "what's the most likely outcome" about a situation with several stakeholders
+  qualify when the user wants a worked analysis; for a casual question, answer briefly and offer
+  this analysis. The skill walks the user through a step-by-step analysis and produces both a
   quantitative model and an interactive data journalism piece presenting the findings.
 ---
 
 # The Predictioneer's Game — Expected Utility Analysis Skill
 
-This skill implements Bruce Bueno de Mesquita's expected utility model as a collaborative analytical workflow. The model predicts outcomes by treating strategic situations as games between rational actors with identifiable preferences, capabilities, and priorities.
+This skill implements Bruce Bueno de Mesquita's expected utility model as a collaborative analytical workflow. The model predicts outcomes by treating a strategic situation as a game between rational actors with identifiable preferences, capabilities, and priorities. Use it for any situation where identifiable actors want different outcomes, hold different amounts of influence, and the result depends on their interaction: wars, trade disputes, corporate negotiations, legislative battles, standards fights, treaty talks, power struggles.
 
-## When to Use
+## Paths and Outputs
 
-Any multi-actor strategic situation where:
-- There are identifiable actors with different preferred outcomes
-- Actors have varying levels of influence/capability
-- The outcome depends on strategic interaction, not just one actor's decision
-- The user wants a structured prediction, not just speculation
+Paths such as `scripts/run_model.py` and `references/methodology.md` are relative to this skill's directory: the base directory shown when the skill loads (`${CLAUDE_SKILL_DIR}` in Claude Code). Commands below write it as `<skill-dir>`. Run them from the user's working directory and write `spec.json`, `model.json`, `content.yaml` and `presentation.html` there, never inside the skill directory, which may be read-only and is replaced when the skill updates.
 
-Examples: wars, trade disputes, corporate negotiations, legislative battles, technology standards conflicts, treaty negotiations, organizational power struggles, election dynamics.
+## Workflow
 
-## Core Methodology
+```text
+- [ ] Step 0: Confirm the user wants the full analysis
+- [ ] Step 1: Master question and 0-100 spectrum (confirmed)
+- [ ] Step 1.5: Q and its rationale (confirmed)
+- [ ] Step 2: Actor list (confirmed)
+- [ ] Step 3: Position, capability, salience per actor, from sources (confirmed)
+- [ ] Step 4: spec.json written, run_model.py run, baseline checked
+- [ ] Step 5: Diagnostics read
+- [ ] Step 6: Q sensitivity and 3-5 scenarios run, thresholds found
+- [ ] Step 7: Synthesis (confirmed)
+- [ ] Step 8: Content written, presentation rendered, checked, handed over
+```
 
-The model requires four components, built in strict order. **Do not skip steps or rush to numbers.** The quality of the analysis depends on the rigor of each step.
+### Step 0: Confirm the Scope
+
+If the user asked for a modeled or structured forecast, or named the Predictioneer's Game, BDM, or the expected utility model, go to Step 1. Otherwise answer briefly (a quick search is fine), then offer the full analysis in one line: a 0-100 spectrum, a status-quo probability, 8-10 sourced actors, sensitivity scenarios and an interactive HTML report, with several check-ins over a long session. Start Step 1 only if the user opts in.
+
+**When the user can't or won't confirm.** If the user defers ("you decide", "just run it") at any check-in below, or no one is there to answer, make the call yourself, write down why, and keep going. Only the check-in is optional; never skip the rigor (search, per-actor reasoning, diagnostics, sensitivity runs). Add one caveat saying the spectrum, actors and estimates were not reviewed by the user or a domain expert, and list those calls in the final response.
 
 ### Step 1: Define the Master Question
 
-Frame the situation as a single policy dimension — a 0-to-100 spectrum with concrete anchors at each end. This is the most important step. A poorly defined question produces meaningless output.
+Frame the situation as a single policy dimension: a 0-to-100 spectrum with concrete anchors at each end. This is the most important step; a poorly defined question produces meaningless output.
 
-**Requirements:**
-- Position 0 and Position 100 must be concrete, observable outcomes — not abstractions
-- The spectrum must be continuous (intermediate positions must be meaningful)
-- Define 3-5 waypoint positions (e.g., 25, 50, 75) with concrete descriptions of what each would look like in practice
-- **Space waypoints by distance, not rank.** The model treats positions as interval-scaled: utilities and compromise moves come from numeric distance, so a 10-point gap should mean roughly the same stakes anywhere on the axis. Place each waypoint by how far its outcome really is from its neighbors; equal 25/50/75 spacing is a judgment to make deliberately, not a default.
-- **Fix the orientation and record it.** Decide which outcome is 0 and which is 100, and keep that the same in every scenario. The engine is not mirror-symmetric: its compromise rule favors moves toward 0, so relabelling the ends can change the forecast (see Common Gotchas).
+- Positions 0 and 100 must be concrete, observable outcomes, and intermediate positions must be meaningful.
+- Define 3-5 waypoints (e.g. 25, 50, 75) describing what each looks like in practice.
+- **Space waypoints by distance, not rank.** Utilities and compromise moves come from numeric distance, so a 10-point gap should mean roughly the same stakes anywhere on the axis. Equal spacing is a judgment to make deliberately, not a default.
+- **Fix the orientation and record it.** Keep the same outcome at 0 in every scenario. The engine is not mirror-symmetric, so relabelling the ends can change the forecast (Common Gotchas).
+- Scope it to the central strategic tension: not a single narrow issue, not everything at once. Subordinate dynamics show up as actor positions.
 
-**Ask the user:** "What is the core decision or outcome we're trying to predict?" Then collaborate to define the spectrum. Do not proceed until both you and the user agree the spectrum is well-defined.
-
-**Common mistake:** Defining the spectrum too narrowly (a single issue) or too broadly (everything at once). The right scope captures the central strategic tension while allowing subordinate dynamics to be expressed as actor positions along the spectrum.
+Ask the user what core decision or outcome to predict, define the spectrum together, and agree on it before going on.
 
 ### Step 1.5: Choose Q
 
-Choose the status quo probability `Q` before estimating actors. `Q` is not a hidden engine default; it is an explicit analytical judgment about how likely the current state is to hold if actors do not challenge each other.
+The status quo probability `Q` is an explicit judgment about how likely the current state is to hold if actors do not challenge each other. Bands (this skill's heuristic, not a published calibration): `0.3-0.5` active crisis or collapsing equilibrium; `0.6-0.8` moderate status-quo bias or institutional drag; `0.9-1.0` entrenched inertia or very costly disruption. Published applications differ: BDM (1985) assumes `Q = 1.0`; BDM & Lalman (1986) and BDM (2009) use `Q = 0.5` as a maximally uncertain prior.
 
-**Operational bands** (this skill's heuristic, not taken from the literature):
-- `0.3-0.5` — active crisis, collapsing equilibrium, or rapidly changing facts on the ground
-- `0.6-0.8` — moderate status-quo bias, institutional drag, or slow drift
-- `0.9-1.0` — strong status-quo bias, entrenched inertia, or very costly disruption
-
-Published applications do not follow these bands: BDM (1985) assumes `Q = 1.0`, while BDM & Lalman (1986) and BDM (2009) use `Q = 0.5` as a maximally uncertain prior, which the bands would call an active crisis. Use the bands to structure your rationale, not as calibrated ranges.
-
-Propose a Q value with a one-paragraph rationale, ask the user to confirm it, and commit to a value if the user defers. When constructing the model, always pass both `status_quo_probability` and `q_rationale`:
-
-```python
-model = BDMModel(
-    status_quo_probability=0.7,
-    q_rationale="Moderate institutional inertia, but actors retain room to bargain.",
-)
-```
-
-The `q_rationale` string renders as a dedicated full-width callout in Act IV (below the run-diagnostics row), distinct from the Status Quo Probability card itself. Length is unconstrained — write the rationale that makes the case, not the rationale that fits in a card. Typical substantive rationales run 50-200 words and cover what the status quo actually is, what evidence supports stickiness, what evidence supports fragility, and why this specific Q value rather than higher or lower.
+Propose a value with a rationale and ask the user to confirm it. The rationale appears in full in the report, so make the case in 50-200 words: what the status quo is, what supports stickiness, what supports fragility, and why this value rather than a higher or lower one.
 
 ### Step 2: Identify Actors
 
-Identify actors who have **actual leverage** to influence the outcome — not just preferences. An actor must be able to impose costs on or provide benefits to other actors.
+Include actors with **actual leverage**, who can impose costs on or provide benefits to others, not just those with opinions.
 
-**Discipline required:**
-- Start with primary belligerents/stakeholders, then secondary actors with leverage
-- Challenge whether each actor belongs: "Can this actor actually move the outcome, or do they just have an opinion?"
-- Consider whether apparent single actors should be split into factions (e.g., a government where the executive and military have different interests, or a company where the board and CEO disagree)
-- **Aim for 8-10 actors, chosen by leverage.** Fewer than 8 probably means you're missing important players; more usually means low-leverage observers are padding the list. Fold operational lieutenants into the principal whose preferences they execute, and merge actors whose leverage runs entirely through another modeled actor (for example, subordinate industry lobbies the principal already represents).
-- **Justify the list by leverage, never by how the engine behaves.** Merging or splitting actors changes forecasts even when the merged actors share a position, so do not add, drop, or merge actors to make a warning go away. If you change the list after a run, record the substantive reason (for example, "added X, who holds a veto") and mention the change in the caveats.
-- Consider mediators, spoilers, and actors whose leverage is indirect (e.g., economic pressure, diplomatic cover, information/intelligence)
+- Start with the primary stakeholders, then secondary actors with leverage, including mediators, spoilers, and actors with indirect leverage (economic pressure, diplomatic cover, intelligence).
+- Split apparent single actors into factions when their parts want different things (executive and military; board and CEO).
+- **Aim for 8-10 actors, chosen by leverage.** Fewer usually misses important players; more usually pads the list with observers. Fold lieutenants into the principal whose preferences they execute, and merge actors whose leverage runs entirely through another modeled actor.
+- **Justify the list by leverage, never by how the engine behaves.** Merging or splitting actors changes forecasts, so never add, drop, or merge actors to clear a warning. If you change the list after a run, record the substantive reason and mention it in the caveats.
 
-**Ask the user** for input on the actor list. They may have domain knowledge about factional dynamics or hidden stakeholders that aren't obvious from open sources.
+Ask the user for input on the list; they may know factions or hidden stakeholders that open sources miss.
 
 ### Step 3: Estimate Parameters
 
-For each actor, estimate three parameters. **Use web search** to ground these in current evidence — do not rely solely on general knowledge. Each estimate must have explicit reasoning.
+**Use web search** to ground every estimate in current evidence, and give explicit reasoning for each.
 
-**Position (0-100):** What outcome does this actor prefer on the spectrum?
-- Ground this in the actor's stated positions, revealed preferences, and strategic interests
-- Consider what outcome would be "good enough" for the actor vs. their ideal
+- **Position (0-100):** the outcome the actor prefers, from stated positions, revealed preferences and interests. Note what would be "good enough" versus ideal.
+- **Capability (0-100):** issue-specific leverage over this outcome, not generic power: the costs it can impose, the benefits it can grant, whether others must bargain with it. Use the full range: 0-20 mostly symbolic; 30-50 meaningful but constrained; 60-80 a central veto or agenda-setting actor; 90-100 can largely force or block outcomes. Count derivative power (through an ally) and cheap, disruptive tools.
+- **Salience (0-100):** how much the actor cares about this issue, given competing priorities and constraints. A powerful but distracted actor is effectively weak; 100 means existential.
 
-**Capability (0-100):** How much influence can this actor bring to bear?
-- Score issue-specific leverage over this outcome, not generic power. Ask what costs this actor can impose, what benefits it can grant, and whether others must bargain with it.
-- Use the full range deliberately: 0-20 means mostly symbolic voice, 30-50 means meaningful but constrained leverage, 60-80 means one of the central veto/agenda-setting actors, and 90-100 means the actor can largely force or block outcomes.
-- Count coercive, economic, diplomatic, informational, legal, institutional, or procedural tools only when they can plausibly move this specific decision.
-- Consider both direct capability and derivative capability (e.g., an actor whose power depends on an ally)
-- Consider asymmetric capabilities — cheap, disruptive tools can be disproportionately effective
+Work through primary actors first, then secondary ones. Present a table with ranges (e.g. "70-75"), sharpen them into point estimates with the user, and run the numbers once the user confirms the set. These are informed estimates, not measurements; say so, and say that the model's value is in structural dynamics, not decimal precision.
 
-**Salience (0-100):** How much does this actor care about this specific issue?
-- A powerful actor who's distracted is effectively weak
-- Consider competing priorities, bandwidth, and domestic constraints
-- Maximum salience (100) means this is existential — the actor's survival depends on the outcome
+### Step 4: Write the Spec and Check the Baseline
 
-**Process:**
-1. Work through primary actors first, getting user agreement on each
-2. Then secondary actors
-3. Present as a table with ranges (e.g., "70-75")
-4. Discuss and sharpen into point estimates with the user
-5. Run the numbers only after the user confirms the parameter set
+Write the inputs to `spec.json`. `assets/example-spec.json` is a complete example, and `python3 <skill-dir>/scripts/run_model.py --help` lists every key. Each actor needs `name`, `position`, `capability`, `salience` and `rationale`, and may set `color` (`#rrggbb`). The rationale, one to three sentences of evidence, is what readers see when they hover over the actor. Scenarios (Step 6) go in the same file.
 
-**Intellectual honesty:** These are informed estimates, not measurements. State this clearly. Reasonable analysts could assign different values. The model's value is in structural dynamics, not decimal precision.
-
-### Step 4: Calculate Baseline
-
-Run the naive weighted mean as a first approximation and diagnostic baseline:
-
-```
-Weighted Mean = Σ(Position × Capability × Salience) / Σ(Capability × Salience)
+```bash
+python3 <skill-dir>/scripts/run_model.py spec.json -o model.json
 ```
 
-Also calculate effective influence shares (Capability × Salience as % of total) to show which actors dominate the model.
+The runner needs only the standard library (a YAML spec also needs pyyaml). It lists every problem in the spec and exits 20 if there are any; otherwise it runs the Q sweep, the baseline and each scenario (8 rounds unless `num_rounds` is set), writes `model.json`, and prints a JSON summary. Read the summary: `runs` has an entry for `baseline` and each scenario.
 
-Present the baseline to the user and check it against their intuition. If it feels wildly wrong, revisit the parameters before proceeding. Do not call the weighted mean the model prediction; the mature BdM prediction comes from the median/Condorcet result after strategic interaction.
+Before the dynamics, present `influence_shares` (each actor's capability × salience as a share of the total: who dominates), the starting median `runs.baseline.median_positions[0]`, and `runs.baseline.weighted_mean`, a naive baseline that is never the prediction. If they feel wildly wrong to the user, revisit the parameters.
 
-Before proceeding, sanity-check the model shape: the actor count should not be padded with low-leverage observers, the initial median should not be a surprise created by clustered actors, and the weighted mean should be treated as a naive baseline only.
+### Step 5: Read the Results and Diagnostics
 
-### Step 5: Run Iterative Confrontation Model
+The runner has played out the rounds under the Scholz, Calbert & Smith (2011) reconstruction of the model; `references/methodology.md` explains the mechanics (section 3) and the interpretive choices (section 5). Present the trajectory (`median_positions`, round 0 first), the final median (`prediction`, the forecast), and who moved most and why (`rounds[*].accepted_offers` in `model.json` records who moved toward whom).
 
-Use the BDM engine script (`scripts/bdm_engine.py`) to run 8 rounds of strategic interaction. The engine implements the Scholz/Calbert/Smith mature reconstruction:
+Check, for the baseline and each scenario:
+- **`degeneracy_warnings`.** If not empty, the final median is not a forecast yet. Common Gotchas says what each warning means and what to do.
+- **`cautions`.** These don't invalidate the run; they limit how much the single median can bear. `UNSTABLE_MEDIAN` comes with the `median_stability` `min`-`max` span, `KNIFE_EDGE_MEDIAN` with the `median_pivot.flips` that move it. Steps 6 and 7 say how to report them. Also read `median_pivot.slack_share`, the share of total effective power between the median and moving: a value of a few percent marks a near-threshold result even with no caution, because the caution tests only 5-point changes.
+- **`ever_moved`, `max_shift_by_round`, `convergence_round`.** If nobody moved, the run is an immediate stalemate, not a convergence; with a high Q, revisit the rationale. If `converged` is false, actors were still moving in the last round. When the median holds anyway (`median_stability.stable`), report it, but say which actors never settled and that their final positions are a snapshot.
+- **`distinct_final_positions`.** A meaningful result usually has at least 3.
+- **`risk_degenerate_rounds`.** If not empty, uniform security scores forced neutral risk; check whether the parameters are too uniform.
+- **`orientation_check`.** If `mirrored_prediction` differs materially from `prediction`, report both and widen the range.
+- **Alliance probabilities** for contests that matter: re-run with `--pair "Actor A" "Actor B"` (repeatable). Read `alliance_round1` comparatively: absolute values are tiny by construction (`p_ab + p_ba <= 0.5`), and `share_for_a` is the share of weighted support in the contest on A's side.
 
-1. Calculate pairwise votes across actor positions and identify the median-voter/Condorcet outcome for the round.
-2. Calculate BdM base utilities (`U_s`, `U_f`, `U_b`, `U_w`, `U_sq`) and alliance probabilities for every ordered actor pair.
-3. Run a neutral expected-utility pass with `r_i = 1`, derive each actor's endogenous risk propensity, then recompute expected utilities with actor-specific risk.
-4. Classify each pairwise interaction as conflict, compromise, capitulation, or stalemate.
-5. Let each actor accept the enforceable offer selected by the model's deterministic offer-ordering rules.
-6. Repeat for 8 rounds, recording the median/Condorcet trajectory, diagnostic weighted mean, actor positions, risk propensities, and accepted moves.
-
-When explaining methodology, state that the implementation follows the public Scholz reconstruction and uses documented interpretation choices for `Q`, zero-denominator probabilities, tie handling, compromise/capitulation movement, and offer selection. The detailed ambiguity ledger is in `references/methodology.md`.
-
-Present results as:
-- A round-by-round trajectory showing how positions shift
-- The final median/Condorcet position (the model's prediction)
-- The final weighted mean as a diagnostic baseline only
-- Which actors moved most and why (the narrative)
-
-Run these diagnostics before trusting the output:
-- **Check `result["degeneracy_warnings"]` first.** A non-empty list means the run hit a pattern the engine flags, so don't treat `converged` or `final_median_position` as a forecast until you know why. `TOTAL_CONVERGENCE` (every actor ends at one position) can be a real consensus or an artifact of a bloc that faces no modeled opposition; `LOW_POLARIZATION` is the near miss, with positions still distinct but barely apart; `POST_CONVERGENCE_OSCILLATION` means apparent convergence did not hold. Common Gotchas says how to handle each. The engine also emits each warning as a Python `UserWarning` at run time, so you should already have seen them in stderr.
-- **Then check `result["cautions"]`.** Cautions don't make the run invalid; they say how much weight the single final median can bear. `UNSTABLE_MEDIAN` means more rounds move the median (`result["median_stability"]` gives the `min` and `max`); `KNIFE_EDGE_MEDIAN` means a 5-point change to one actor's capability or salience moves it (`result["median_pivot"]["flips"]` lists each such change). Steps 6 and 7 say how to report each.
-- Check `ever_moved`; if it is `False`, the model may be reporting immediate stalemate rather than meaningful convergence.
-- Inspect round-1 alliance probabilities for important dyads (helper below). Their absolute values are tiny by construction, so compare the two directions of a contest rather than reading either against a fixed range.
-- Check `rounds[0]["risk_degenerate"]`; if it is `True`, uniform security scores forced neutral risk propensities.
-- **Inspect final actor dispersion directly.** Print the final position for each actor. A non-degenerate result shows at least 3 distinct final positions across the actor set; a run where every actor ends at the same position is degenerate even if `converged=True`.
-- Interpret `converged` together with `ever_moved` and `convergence_round`, not as a standalone quality stamp.
-
-**Code helper for alliance probability inspection.** To verify which actors are likely to dominate which contests, inspect specific dyads:
+**Custom analyses.** For anything the runner doesn't cover, import the engine:
 
 ```python
-# After model.run(), inspect alliance probabilities for important pairs.
-# model.actors holds initial positions (run() mutates a deepcopy), so these
-# are the round-1 probabilities the dynamics start from.
-key_pairs = [
-    ("Actor A", "Actor B"),
-    ("Actor C", "Actor D"),
-]
-for a, b in key_pairs:
-    p_ab = model.alliance_probability(model.actors, a, b)
-    p_ba = model.alliance_probability(model.actors, b, a)
-    share = p_ab / (p_ab + p_ba) if p_ab + p_ba else 0.5
-    print(f"  {a} <-> {b}: P(a->b)={p_ab:.4f}  P(b->a)={p_ba:.4f}  share for a={share:.2f}")
-```
+import sys
+sys.path.insert(0, "<skill-dir>/scripts")
+from bdm_engine import BDMModel
 
-Interpretation: under the engine's global-triple-sum denominator (see `references/methodology.md` ambiguity ledger, "Alliance-probability denominator"), every dyad in a round shares one denominator, so `P(a->b) + P(b->a) <= 0.5` and absolute values fall steeply as actors are added. When every actor holds a distinct position, the values average exactly `1/(2n(n-1))` over the ordered pairs: about 0.006 at 10 actors, and the largest in the 10-actor sample is about 0.012. Read them comparatively. `share = p_ab / (p_ab + p_ba)` is the fraction of the weighted support in that contest that sides with `a`; values near 1 or 0 mean one side holds nearly all of it. Pairs at the same position return a neutral 0.5 sentinel and carry no information.
+model = BDMModel(status_quo_probability=0.5, q_rationale="...")
+model.add_actor("Incumbent", position=10, capability=80, salience=95,
+                color="#b54a4a", rationale="...")
+model.create_scenario("Spoiler escalates", changes={"Spoiler": {"capability": 50}})
+model.run_q_sensitivity(num_rounds=8)  # before export_model, same num_rounds
+results = model.run_all_scenarios(num_rounds=8)
+model_json = model.export_model(results)
+```
 
 ### Step 6: Sensitivity Analysis
 
-**This step is mandatory.** A prediction without sensitivity testing is incomplete.
+**This step is mandatory.** Add 3-5 scenarios to the spec's `scenarios` list and re-run. Each changes 1-3 parameters, represents a plausible "what if", and has a one-sentence premise: escalation (an actor gains capability or salience), collapse (a major actor's capability drops), intervention (a secondary actor becomes primary), alliance shift (an actor changes position). Names must be unique; `baseline` is reserved.
 
-Design 3-5 scenarios that test the most important uncertainties. Each scenario should:
-- Change 1-3 parameters (not more — isolate the variable)
-- Represent a plausible "what if" that could actually happen
-- Have a clear one-sentence premise
+**Q sensitivity.** The runner re-runs the baseline actors at Q ± 0.2 (`q_sensitivity`). Two neighboring values cannot show that a forecast is independent of Q, and the median can move non-monotonically. Before calling a result "not Q-dependent", sweep a grid by setting `q_sensitivity_deltas` (for example, to cover Q = 0.3 through 0.9).
 
-First run Q sensitivity, then run actor-parameter scenarios. `model.run_q_sensitivity()` re-runs the baseline actors (not the scenarios) at Q - 0.2 and Q + 0.2, clamped to `[0, 1]`; compare the median trajectory, final weighted mean, `ever_moved`, and `convergence_round`. Two neighboring values cannot show that a forecast is independent of Q, and the median can move non-monotonically as Q changes. Before writing that a result is "not Q-dependent" or "structural", sweep a grid, for example `model.run_q_sensitivity(deltas=tuple(q - model.status_quo_probability for q in (0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)))`. The key insight is usually about which variables matter most — and which don't.
-
-**Report thresholds, not flips.** When a scenario moves the median, find where the outcome changes, not only that it does. Each run's `median_pivot["flips"]` lists the one-actor 5-point changes to capability or salience that move its median at the starting positions or at the final positions. These are static checks: `start_median` is the round-0 median a scenario with that change would start from, and `end_median` re-scores the final positions without re-running the dynamics, so neither tells you where the outcome would settle. If a scenario raises `KNIFE_EDGE_MEDIAN`, its result rests on a tipping point. Find it by running scenarios across the pivotal parameter (a few values either side), then say which actor and parameter tip it and at what value. "If X's capability rises above about 50, the outcome moves from 50 to 60" is a finding; "in the intervention scenario the outcome is 60" is not, when a 5-point change would undo it.
-
-`export_model()` refuses a Q sweep that no longer matches the model: if you change an actor, Q or the round count after the sweep, run the sweep again with the same `num_rounds` as `run_all_scenarios()`. Adding scenarios after the sweep is fine. Scenario names must be unique, and `"baseline"` is reserved for the baseline run.
-
-**Standard scenario types to consider:**
-- Escalation (a major actor increases capability or salience)
-- Collapse (a major actor's capability drops dramatically)
-- Intervention (a secondary actor becomes a primary one)
-- Alliance shift (an actor changes position)
-
-## Common Gotchas
-
-- **Q is not a default.** The engine requires an explicit `status_quo_probability`; endpoint values `0.0` and `1.0` are allowed but usually deserve extra justification.
-- **Total convergence needs a judgment, not an actor-list edit.** When every actor ends at one position, with polarization near 0, the engine adds `TOTAL_CONVERGENCE` to `result["degeneracy_warnings"]` and emits a `UserWarning`. That can be a real consensus around a dominant actor, or an artifact of a bloc that faces no modeled opposition; small casts (under 6 actors) with one dominant actor collapse this way more often. Check whether you left out an actor with real leverage who would resist. If so, add it and record why. Do not add, drop, or merge actors just to clear the warning: that makes the forecast depend on whichever specification you tried last. If the consensus looks genuine, stop and tell the user, because the renderer refuses to build a report from a flagged run (Step 8).
-- **Apparent convergence can be transient.** If positions settle and a later round moves them again, the engine adds `POST_CONVERGENCE_OSCILLATION` to `result["degeneracy_warnings"]`. The final positions are not a stable forecast. Compare neighboring Q values to see whether the instability is local to this Q, and check the actor list for an omitted or double-counted actor; don't remove actors just to stop the oscillation.
-- **Near-agreement is flagged too.** If final positions stay distinct but `polarization_index` falls below 0.05, the engine adds `LOW_POLARIZATION` to `result["degeneracy_warnings"]`. Handle it like total convergence: either the actors already nearly agree, so there is little to forecast, or an actor with leverage on another side is missing. Check the actor list; don't change it just to clear the warning.
-- **The final median can be a snapshot.** Scholz et al. found that the algorithm's results "do not stabilise". The engine runs the same number of rounds again on a copy and adds `UNSTABLE_MEDIAN` to `result["cautions"]` when the median moves by more than 5% of the scale. Report the `median_stability` `min`-`max` span as the forecast and make the prediction range cover it, or say why it doesn't. Changing the round count until the warning goes away is the same mistake as editing actors to clear one.
-- **A median can rest on a knife edge.** The median is the effective-power weighted median, so it moves as soon as either side reaches half the power. When a 5-point change to one actor moves it, the engine adds `KNIFE_EDGE_MEDIAN` to `result["cautions"]`. Report the threshold (Step 6), not the point value.
-- **Cautions don't block; degeneracy warnings do.** The renderer refuses any run with `degeneracy_warnings` (`TOTAL_CONVERGENCE`, `POST_CONVERGENCE_OSCILLATION`, `LOW_POLARIZATION`) and renders runs with cautions, showing them next to the forecast. The other failure modes (Q-near-1 stalemate, clustered-median rigidity, uniform-risk degeneracy, orientation sensitivity) need manual checks; `references/methodology.md` section 7 lists them all and says who detects each.
-- **Orientation can change the forecast.** The compromise rule prefers the offer whose weighted center is lowest on the scale, so the model is not mirror-symmetric. To check, rebuild the model with every position `p` replaced by `100 - p` (scenario position changes too), run it, and map the final median back as `100 - median`. If the two forecasts differ materially, report both and widen the range or lower the confidence.
-- **Clustered medians can look rigid.** If many actors cluster around one waypoint, the median/Condorcet result may not move even when the weighted mean does.
-- **`converged` is not enough.** A run can converge because no actor ever moved. Always read it alongside `ever_moved` and `convergence_round`.
-- **Round 0 is the initial state.** Position histories and median trajectories include the starting positions before strategic interaction.
-- **Median and weighted mean can diverge.** Treat `median_positions` as the BdM forecast and `weighted_means` as a diagnostic baseline.
+**Report thresholds, not flips.** `median_pivot.flips` lists the one-actor 5-point changes that move a run's median at the starting or the final positions. They are static checks and don't say where a changed run would settle. If a scenario raises `KNIFE_EDGE_MEDIAN` (or has a small `slack_share`), bracket the pivotal parameter with scenarios a few values either side, in a copy of the spec run to a separate output (for example `-o thresholds.json`), so the report keeps its 3-5 scenarios. Report the tipping point: "if X's capability rises above about 50, the outcome moves from 50 to 60" is a finding; "in the intervention scenario the outcome is 60" is not, when a 5-point change undoes it.
 
 ### Step 7: Synthesize and Present
 
-Produce a clear prediction:
-- A predicted outcome range (not a single number) with a confidence estimate
-- A plain-language description of what that range means in concrete terms
-- The key structural insight (why the dynamics point this direction)
-- What could invalidate the prediction (wild cards)
+Produce a predicted range (not a single number) with a confidence estimate, what the range means concretely, the key structural insight, and what could invalidate it.
 
-**Intellectual honesty requirements:**
-- Emphasize direction over precision — "the outcome favors X's position" is more robust than "the outcome is exactly 34.7"
-- If the baseline raised `UNSTABLE_MEDIAN`, the predicted range must cover the `median_stability` `min`-`max` span, or the prose must say why it doesn't. If it raised `KNIFE_EDGE_MEDIAN`, present the outcome as a threshold and name what tips it.
-- State confidence level and what it's based on. The confidence estimate (`prediction.confidence_pct`) is your subjective probability that the outcome falls inside the predicted range. The model doesn't produce it, and the page labels it "Analyst Confidence".
-- Clearly distinguish between what the model shows and editorial judgment
-- Note the model's limitations: static capability, no escalation thresholds, no domestic politics, smooth concession mechanics
-- Don't cite accuracy rates for Bueno de Mesquita's models as support for this forecast, and don't base the confidence estimate on them. The figures that circulate describe his proprietary models run with expert-panel inputs and come from his own or other non-peer-reviewed accounts; they don't carry over to this open reconstruction or to inputs gathered by web research. If the user asks, attribute the figure to its source and say so. This reconstruction has no published out-of-sample validation (`references/methodology.md`, "Evidence base").
-- Timestamp the analysis — these are perishable findings
+- Emphasize direction over precision: "the outcome favors X" is more robust than "the outcome is 34.7".
+- If the baseline raised `UNSTABLE_MEDIAN`, the range must cover the `median_stability` span or the prose must say why not. If it raised `KNIFE_EDGE_MEDIAN`, present the outcome as a threshold and name what tips it.
+- `prediction.confidence_pct` is your subjective probability that the outcome falls in the range. The model doesn't produce it; the page labels it "Analyst Confidence". Say what it rests on.
+- Separate what the model shows from editorial judgment, and note the model's limits: static capability, no escalation thresholds, no domestic politics, smooth concessions.
+- Don't cite accuracy rates for Bueno de Mesquita's models or base confidence on them: those figures describe his proprietary models with expert-panel inputs, come from non-peer-reviewed accounts, and don't carry over to this reconstruction or to web-researched inputs. This reconstruction has no published out-of-sample validation (`references/methodology.md`, "Evidence base").
+- Timestamp the analysis; the findings are perishable.
 
-Present the synthesis to the user in chat for confirmation before moving to Step 8. The prose you produce here becomes the raw material for the `prediction.bottom_line`, `prediction.items`, `prediction.caveats`, and `dynamics_section.key_finding` fields in the content YAML.
+Present the synthesis in chat and get the user's confirmation before Step 8. It becomes `prediction.bottom_line`, `prediction.items`, `prediction.caveats` and `dynamics_section.key_finding`.
 
-### Step 8: Produce Interactive Presentation
+### Step 8: Produce the Interactive Presentation
 
-Generate a single-file HTML data journalism piece by running `scripts/generate_presentation.py`. This is a prescriptive workflow — follow it exactly. Do not hand-write HTML; the template captures hard-won design decisions and consistency across analyses is itself a feature.
+The renderer combines `model.json` with your prose into a single-file HTML data journalism piece. Do not hand-write HTML or edit `templates/presentation.html.j2` for one analysis; the template's design and the consistency across analyses are deliberate.
 
-**Inputs the generator consumes:**
+1. **Write the content file.** Read `references/content-schema.md` first: it specifies every field and the voice. Write `content.yaml`, or `content.json`, which needs one less dependency. Include one round narrative per round plus round 0, and at most 6 fact cards unless the user asks for more (the report also shows one tab per scenario in `model.json`, and its layout fits 5). Include at minimum these caveats: parameter uncertainty, static capability, missing escalation thresholds, perishability, and the Step 0 caveat if it applies.
 
-1. **Model JSON** — produced by `BDMModel.export_model(all_results)`. Contains model-owned outputs: actor parameters, run configuration including Q rationale, position history, median positions, diagnostic weighted means, convergence diagnostics, polarization, Q sensitivity, and scenario outcomes.
-2. **Content YAML** — written by you, containing narrative prose: hero text, fact cards, framework explanation, round narratives, prediction, caveats. The full schema is in `references/content-schema.md`.
-
-**Required substeps:**
-
-1. **Save the model JSON.** After running `model.run_all_scenarios()`, write:
-   ```python
-   with open("model.json", "w") as f:
-       f.write(model.export_model(all_results))
-   ```
-
-2. **Draft the content YAML.** Use `references/content-schema.md` as the authoritative spec. Every required field must be present. Key fields that matter most:
-   - `metadata.title_html` — use `<em>` for italicized words (renders in gold accent)
-   - `spectrum.low_label` / `high_label` — the endpoint descriptions (these define what the model is even measuring)
-   - `situation.fact_cards` — aim for exactly 6 cards
-   - `dynamics_section.round_narratives` — one per round (typically 9 entries: initial + 8 rounds), each describing what happens in that round in storytelling voice
-   - `prediction.range` (display string) plus `prediction.range_low` and `prediction.range_high` (numeric bounds in `[0, 100]` for the prediction band overlay) — required
-   - `prediction.items`, `prediction.confidence_pct`, `prediction.bottom_line`, `prediction.caveats` — the substance of the prediction
-   - **Optional but recommended:** `dynamics_section.key_finding_caveat` and `scenarios_section.scenario_caveats` (keyed by full scenario name) carry inline analyst commentary on what would invalidate each claim. These read as first-class trust signals; the terminal `prediction.caveats` list is the consolidated reference.
-   - **Do not skip the caveats.** Always include at minimum: parameter uncertainty, static-capability assumption, missing escalation thresholds, perishability of findings.
-
-3. **Run the generator.** Prerequisites: the renderer needs `pyyaml` and `jinja2`. If running directly from the skill archive in a fresh Python environment, install with `pip install pyyaml jinja2`. The generator exits with code 60 if a dependency is missing, with code 20 if either file fails validation (fix every listed problem, then re-run; a `model.json` from an engine older than 0.7.0 must be re-exported), and with code 50 if the baseline or any scenario has `degeneracy_warnings` (`TOTAL_CONVERGENCE`, `POST_CONVERGENCE_OSCILLATION` or `LOW_POLARIZATION`, all detected by the engine). Don't edit the model just to get past this gate. If you believe a flagged run reflects a genuine consensus, stop and tell the user. Cautions don't stop the render: each prints as a `CAUTION:` line, and the page shows them in the prediction box and on the scenario card.
+2. **Run the renderer.**
    ```bash
-   python3 scripts/generate_presentation.py model.json content.yaml -o presentation.html
+   python3 <skill-dir>/scripts/generate_presentation.py model.json content.yaml -o presentation.html
    ```
+   - **Exit 60:** jinja2 (or pyyaml, for YAML content) is missing. Run `uv run <skill-dir>/scripts/generate_presentation.py ...` (uv installs both from the script's inline metadata), or `uv run --with jinja2 --with pyyaml python ...`, or a virtual environment. Don't use `pip install --user` or `--break-system-packages`.
+   - **Exit 20:** fix every listed problem and re-run. Regenerate a `model.json` from an engine older than 0.7.0.
+   - **Exit 50:** a run has `degeneracy_warnings`. Don't edit the model to get past the gate; if a flagged run looks like a genuine consensus, stop and tell the user.
+   - Cautions don't block: each prints as `CAUTION:` and appears on the page.
 
-4. **Verify the output.** If you re-ran the model after drafting `content.yaml`, re-check every number the prose quotes (prediction range and items, bottom line, round narratives, key finding, scenario descriptions and caveats) against the new `model.json`. The renderer warns when the prediction range excludes the final median, but it cannot read numbers inside prose. Open the HTML and check that all five acts populate correctly, the round stepper animates, scenario tabs switch, and actor tooltips fire on hover (click to pin). Confirm the provenance footer at the bottom of the page shows skill version, timestamp, Q value, citation block, and a working `model.json` download. Use the browser's Print Preview to confirm the print stylesheet produces a clean white-background snapshot of the current view.
+3. **Verify.** If you re-ran the model after drafting, re-check every number the prose quotes against the new `model.json`. If you can run a browser (a browser tool, or headless Chromium via Playwright), check that the actor rows fill in, the round stepper and scenario tabs work, and the footer shows the version, timestamp, Q and a working `model.json` download. If you can't, say plainly that interactivity was not checked and tell the user what to look at. Never report a check you did not run.
 
-**Voice and tone for the content YAML:**
-- Authoritative without being academic. Match long-form data journalism (Reuters Graphics, The Pudding, NYT Upshot).
-- Concrete over abstract. Name names, cite numbers, identify specific events.
-- The first paragraph of the Situation and Framework sections gets a `.lead` class automatically — make it count.
-- HTML is not auto-escaped — you can use `<strong>`, `<em>`, `<br>` inline. Use sparingly.
+4. **Hand over the files.** If you have a tool that presents files to the user (such as `present_files`), save `model.json`, the content file and `presentation.html` where it can serve them (on Claude.ai, `/mnt/user-data/outputs/`) and present them. Otherwise give their absolute paths.
 
-**Do not:**
-- Hand-write the HTML. The template handles all styling, interactivity, and responsive layout.
-- Skip the content YAML and pass the entire piece to the generator as one blob. The schema separation is intentional.
-- Add fact cards beyond 6 or scenarios beyond 5 without explicit user request. The layout is built around these counts: a seventh or eighth fact card leaves a ragged last row in the three-column grid.
-- Modify `templates/presentation.html.j2` for one-off changes. If the template needs changes, that's a separate conversation about evolving the skill itself.
+## Common Gotchas
 
-**Example content YAML:** see `references/content-schema.md` for the full schema.
+- **Q is not a default.** `status_quo_probability` is required; endpoint values `0.0` and `1.0` need extra justification (the runner lists the engine's warning under `notes`).
+- **`TOTAL_CONVERGENCE` needs a judgment, not an actor-list edit.** Every actor ends at one position. That is either a real consensus around a dominant actor or a bloc facing no modeled opposition (common in casts under 6 with one dominant actor). If you left out an actor with real leverage who would resist, add it and record why; never change the list just to clear the warning. If the consensus looks genuine, stop and tell the user: the renderer refuses flagged runs.
+- **`POST_CONVERGENCE_OSCILLATION`: apparent convergence didn't hold.** Positions settled, then moved again, so the final positions are not a forecast. Compare neighboring Q values and check for an omitted or double-counted actor.
+- **`LOW_POLARIZATION`: near-agreement.** Positions stay distinct but `polarization_index` is below 0.05. Handle it like total convergence.
+- **`UNSTABLE_MEDIAN`: the final median is a snapshot.** Scholz et al. found the results "do not stabilise"; more rounds move this median by over 5% of the scale. Report the `median_stability` span. Changing the round count to clear it is the same mistake as editing actors.
+- **`KNIFE_EDGE_MEDIAN`: a 5-point change to one actor moves the median.** The median is the effective-power weighted median, so it flips when either side reaches half the power. Report the threshold (Step 6).
+- **Warnings block, cautions don't.** The renderer refuses runs with `degeneracy_warnings` and shows cautions next to the forecast. The other failure modes (Q-near-1 stalemate, clustered-median rigidity, uniform-risk degeneracy, orientation sensitivity) are analyst checks read from the Step 5 diagnostics; `references/methodology.md` section 7 lists every mode and who detects it.
+- **Orientation matters.** The compromise rule favors offers toward 0, so the model is not mirror-symmetric; see `orientation_check`.
+- **Clustered medians look rigid.** Many actors at one waypoint can hold the median still while the weighted mean moves. A median that never leaves its round-0 value is common: the dynamics moved actors, not the outcome. Say so rather than presenting the trajectory as movement.
+- **Round 0 is the starting state** in every trajectory.
 
 ## Success Criteria / Output Contract
 
-The analysis is complete only when all of the following are true:
-
-- The master question, spectrum anchors, Q value and rationale, actor list, and final point estimates have been confirmed with the user or explicitly committed when the user defers.
-- Baseline and sensitivity runs are complete, including Q sensitivity and 3-5 actor-parameter scenarios.
-- `model.json` was written from `BDMModel.export_model(all_results)`, not hand-authored.
-- `content.yaml` follows `references/content-schema.md`, includes all required caveats, and every number its prose quotes matches the final `model.json`.
-- `presentation.html` was generated by `scripts/generate_presentation.py` without errors, and without `--allow-degenerate`.
-- Every caution the renderer printed is reflected in the prose: the range covers an unstable median's span, and a knife-edge result is stated as a threshold.
-- The HTML was checked for all five acts, populated round narratives, working round stepper, working scenario tabs, and actor hover/tap tooltips.
-- The final chat response includes the predicted outcome range, confidence, key drivers, caveats, and paths to `model.json`, `content.yaml`, and `presentation.html`.
+The analysis is complete only when:
+- The spectrum, Q and rationale, actors and estimates were confirmed with the user, or committed when they deferred (with the Step 0 caveat).
+- The baseline, Q sensitivity and 3-5 scenarios were run, and `model.json` came from `scripts/run_model.py` or `BDMModel.export_model()`, not by hand.
+- The content follows `references/content-schema.md`, includes the required caveats, and quotes only numbers that match the final `model.json`.
+- `presentation.html` was rendered by `scripts/generate_presentation.py` without errors and without `--allow-degenerate`, and every printed caution is reflected in the prose.
+- Interactivity was checked in a browser, or the final response says it wasn't.
+- The final response gives the range, confidence, key drivers, caveats, any calls made without review, and the files.
 
 ## Important Principles
 
-**Go slow.** The user may want to rush to a prediction. Resist this. The value is in the methodical process, not the speed. Each step should involve discussion.
+**Take the time each step needs.** The value is in the method: search before estimating, reason about each actor, run every diagnostic and scenario. If the user wants to skip a step, say once what it protects against, then let them choose; if they choose speed, commit sensible values, label the result lower-confidence, and follow Step 0.
 
-**Collaborate.** The user has domain knowledge you may lack. Ask for their input on actor identification, parameter estimation, and gut-check validation. This is a joint analytical exercise.
+**Collaborate.** The user has domain knowledge you lack; ask for it on actors, estimates and gut checks.
 
-**Search first.** Before estimating any parameter, search for current information. The quality of inputs determines the quality of outputs.
+**Be honest about uncertainty.** The model is a thinking tool, not an oracle: "the model suggests", not "the model proves".
 
-**Be honest about uncertainty.** The model is a thinking tool, not an oracle. Present it as "the model suggests" not "the model proves." Encourage the user to engage critically with the parameters and findings.
-
-**Attribution.** When producing the final presentation, include honest attribution of who did the analysis and what tools were used. Suggest the user include their name and "with Claude (Anthropic)" — this is a collaborative product and representing it honestly matters.
+**Attribution.** Suggest the user credit themselves "with Claude (Anthropic)"; this is a collaborative product.
 
 ## File References
 
-- `scripts/bdm_engine.py` — The BDM expected utility model engine. Run this for baseline and sensitivity scenarios. Export model results via `BDMModel.export_model(all_results)`.
-- `scripts/generate_presentation.py` — Renders the interactive HTML presentation from a model JSON and a content YAML. CLI: `python3 scripts/generate_presentation.py model.json content.yaml -o output.html`.
-- `templates/presentation.html.j2` — The Jinja2 template the generator uses. Do not modify per-analysis; structural changes to the template are skill-evolution decisions, not per-piece customization.
-- `references/methodology.md` — Detailed explanation of the BDM framework, the math, and the assumptions. Read this if the user asks about methodology or if you need to explain model mechanics.
-- `references/content-schema.md` — Authoritative schema for the content YAML consumed by `generate_presentation.py`. Read before drafting content in Step 8.
-- `references/presentation-guide.md` — Design principles and rationale for the five-act structure. Useful background reading; not required for routine generation.
+- `scripts/run_model.py` — runs a spec, writes `model.json`, prints the diagnostics. Standard library only.
+- `assets/example-spec.json` — a complete spec: the 10-actor sample with rationales and two scenarios.
+- `scripts/bdm_engine.py` — the engine, for custom analyses. Standard library only.
+- `scripts/generate_presentation.py` — renders `model.json` and the content file to HTML.
+- `templates/presentation.html.j2` — the report template. Don't modify it per analysis.
+- `references/content-schema.md` — content fields and writing guidance. Read before Step 8.
+- `references/methodology.md` — the math, the ambiguity ledger and the failure modes.
+- `references/presentation-guide.md` — design rationale for the five-act report. Optional.
