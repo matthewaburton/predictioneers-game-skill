@@ -71,7 +71,7 @@ The "aha moment." Animated convergence across rounds.
 - A note about model precision (the number is directional, not exact)
 
 **Design notes:**
-- Play animation should step through rounds at ~700ms intervals
+- Play animation should step through rounds at ~750ms intervals
 - Position transitions should use cubic-bezier easing for smooth movement
 - The Play button should disable during playback and re-enable after
 
@@ -148,9 +148,9 @@ Actor colors should be distinct but muted — they appear on a dark background a
 
 **Layout:**
 - Max content width: 840px, centered
-- Section padding: 80px vertical
+- Section padding: 96px vertical
 - Scroll-triggered fade-in animations (IntersectionObserver, threshold 0.1), scoped to `.js .fade-in` so the text is visible by default
-- Subtle noise texture overlay on body (SVG filter, opacity 0.03)
+- Subtle noise texture overlay on body (SVG filter, opacity 0.025)
 
 ## 5. Data Integration
 
@@ -175,8 +175,6 @@ const positionHistory = {
 // Median/Condorcet outcomes per round (the BdM forecast)
 const medianPositions = [44.8, 42.5, 40.0, ...];  // 9 values
 
-// Weighted means per round (diagnostic baseline only)
-const weightedMeans = [44.8, 42.5, 40.0, ...];  // 9 values
 
 // Scenario data
 const scenarioData = {
@@ -240,7 +238,7 @@ The terminal `prediction.caveats` list remains as the consolidated reference ind
 
 **Degenerate-run banner** (`.degenerate-banner`) — shown only when the page was rendered despite degeneracy warnings (`--allow-degenerate`): once in the hero and once at the top of the prediction box, listing each warning. It never fades in, so it shows without JavaScript and in print. It is gold, not red, because the palette has no alarm colors. The citation gains a sixth line, `DEGENERATE RUN: …`, so the warning survives a copy and paste.
 
-**Provenance footer** (`<section id="provenance">`) — two short paragraphs, a citation `<pre>`, a Copy button, and a raw model download. It sits after Act V and before the optional `<footer>`. The second paragraph is fixed text: this reconstruction has no published out-of-sample validation, so the result is a structured analysis, not a calibrated probability. The citation block is five lines of plain text, suitable for pasting into a document or message:
+**Provenance footer** (`<section id="provenance">`) — three short paragraphs, a citation `<pre>`, a Copy button, and a raw model download. It sits after Act V and before the optional `<footer>`. The second paragraph is fixed text: this reconstruction has no published out-of-sample validation, so the result is a structured analysis, not a calibrated probability. The third, also fixed, says the tool is an unofficial reconstruction, not affiliated with or endorsed by Bueno de Mesquita, his firms or the book's publisher. The citation block is five lines of plain text, suitable for pasting into a document or message:
 
 1. Title
 2. Attribution

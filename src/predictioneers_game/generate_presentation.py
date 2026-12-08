@@ -248,7 +248,7 @@ def _resolve_skill_version() -> str:
     2. Installed package metadata via ``importlib.metadata.version()``.
        This is the path for wheels and editable installs registered via
        ``uv sync``; it reports the ``pyproject.toml`` ``[project].version``
-       (e.g. ``0.4.0``) rather than the committed placeholder in
+       (e.g. ``0.7.0``) rather than the committed placeholder in
        ``__init__.py``.
     3. Module attribute: ``predictioneers_game.__version__``. Fallback
        for unusual setups where the package is importable but not
@@ -1052,7 +1052,7 @@ def build_q_table(model: dict[str, Any]) -> list[dict[str, Any]]:
             "convergence_round": row.get("convergence_round"),
             "baseline": False,
         }
-        for row in model.get("q_sensitivity", [])
+        for row in model.get("q_sensitivity") or []
     ]
     rows.append(
         {
@@ -1321,7 +1321,7 @@ def render_validated(
         "degeneracy_warnings": degeneracy_warnings,
         "model_cautions": reader_cautions(model),
         "median_stability": model["median_stability"],
-        "q_sensitivity": model.get("q_sensitivity", []),
+        "q_sensitivity": model.get("q_sensitivity") or [],
         "q_table": build_q_table(model),
         "actor_table": build_actor_table(model),
         "initial_mean": model["weighted_means"][0],
@@ -1330,9 +1330,8 @@ def render_validated(
         "actors_json": _script_json(build_actors_for_template(model)),
         "position_history_json": _script_json(model["position_history"]),
         "median_positions_json": _script_json(model["median_positions"]),
-        "weighted_means_json": _script_json(model["weighted_means"]),
         "scenarios_json": _script_json(build_scenarios_for_template(model, content)),
-        "q_sensitivity_json": _script_json(model.get("q_sensitivity", [])),
+        "q_sensitivity_json": _script_json(model.get("q_sensitivity") or []),
         "q_sensitivity_baseline_json": _script_json(
             {
                 "q": q_value,

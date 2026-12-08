@@ -56,7 +56,7 @@ Frame the situation as a single policy dimension: a 0-to-100 spectrum with concr
 - **Space waypoints by distance, not rank.** Utilities and compromise moves come from numeric distance, so a 10-point gap should mean roughly the same stakes anywhere on the axis. Equal spacing is a judgment to make deliberately, not a default.
 - **Fix the orientation and record it.** Keep the same outcome at 0 in every scenario. The engine is not mirror-symmetric, so relabelling the ends can change the forecast (Common Gotchas).
 - Scope it to the central strategic tension: not a single narrow issue, not everything at once. Subordinate dynamics show up as actor positions.
-- **Set a resolution date and map bands to events.** Agree on a calendar date by which the question resolves, and map 3-5 bands of the spectrum to events an observer could check on that date. Rounds are bargaining steps, not time: round 8 is not a date. Without a date and bands the forecast can never be scored. Put the date in the master question ("Where will X stand on the 0-100 scale on 2027-06-30?").
+- **Set a resolution date and map bands to events.** Agree on a calendar date by which the question resolves, and map 3-5 bands of the spectrum to events an observer could check on that date. Rounds are bargaining steps, not time: round 8 is not a date. Without a date and bands the forecast can never be scored. Put the date in the master question ("Where will X stand on the 0-100 scale on 2027-06-30?") and the bands in `spectrum_explanation`.
 
 Ask the user what core decision or outcome to predict, define the spectrum together, and agree on it before going on.
 
@@ -111,7 +111,7 @@ Check, for the baseline and each scenario:
 - **`distinct_final_positions`.** A meaningful result usually has at least 3.
 - **`risk_degenerate_rounds`.** If not empty, uniform security scores forced neutral risk; check whether the parameters are too uniform.
 - **`orientation_check`.** If `mirrored_prediction` differs materially from `prediction`, report both and widen the range.
-- **Alliance probabilities** for contests that matter: re-run with `--pair "Actor A" "Actor B"` (repeatable). Read `alliance_round1` comparatively: absolute values are tiny by construction (`p_ab + p_ba <= 0.5`), and `share_for_a` is the share of weighted support in the contest on A's side.
+- **Alliance probabilities** for contests that matter: re-run with `--pair "Actor A" "Actor B"` (repeatable). Read `alliance_round1` comparatively: absolute values are tiny by construction (`p_ab + p_ba <= 0.5` for actors at different positions; two actors at one position, or a cast with no effective power, get the neutral 0.5 each, meaning no contest), and `share_for_a` is the share of weighted support in the contest on A's side.
 
 **Custom analyses.** For anything the runner doesn't cover, import the engine:
 

@@ -5,10 +5,13 @@ Usage: ``python scripts/build_skill.py [--out-dir DIR]`` (default ``dist/``).
 The archive layout matches what Claude Desktop / Claude.ai expect after
 import:
 
+  LICENSE
   SKILL.md
   VERSION
+  assets/example-spec.json
   scripts/bdm_engine.py
   scripts/generate_presentation.py
+  scripts/run_model.py
   scripts/_version.py
   templates/presentation.html.j2
   references/*.md
