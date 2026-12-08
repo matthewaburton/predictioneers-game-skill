@@ -91,7 +91,7 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _package_version
 from pathlib import Path
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, TypedDict
 
 OfferType = Literal["conflict", "compromise", "capitulation", "stalemate"]
 
@@ -360,6 +360,15 @@ KNIFE_EDGE_PARAMETER_STEP = 5.0
 #: than this share of the range from the forecast, at the last exported
 #: round or in the extra rounds after it, the run is TIE_RULE_SENSITIVE.
 TIE_RULE_TOLERANCE = 0.05
+
+
+def _with_parameter(
+    data: ActorData, key: Literal["cap", "sal"], value: float
+) -> ActorData:
+    """Return a copy of ``data`` with one capability or salience value changed."""
+    changed = data.copy()
+    changed[key] = value
+    return changed
 
 
 def _check_name(name: str, kind: str) -> None:
@@ -1544,7 +1553,9 @@ class BDMModel:
         slack = max(0.0, min(0.5 - below / total, 0.5 - above / total))
 
         flips: list[MedianFlip] = []
-        parameters: tuple[tuple[Literal["capability", "salience"], str], ...] = (
+        parameters: tuple[
+            tuple[Literal["capability", "salience"], Literal["cap", "sal"]], ...
+        ] = (
             ("capability", "cap"),
             ("salience", "sal"),
         )
@@ -1555,10 +1566,10 @@ class BDMModel:
                     if value == data[key]:
                         continue
                     start_median = self.median_position(
-                        {**initial_actors, name: cast(ActorData, {**data, key: value})}
+                        {**initial_actors, name: _with_parameter(data, key, value)}
                     )
                     end_median = self.median_position(
-                        {**actors, name: cast(ActorData, {**actors[name], key: value})}
+                        {**actors, name: _with_parameter(actors[name], key, value)}
                     )
                     if not math.isclose(
                         start_median, start, abs_tol=1e-9
