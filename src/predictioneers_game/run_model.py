@@ -341,6 +341,8 @@ def _run_summary(result: RunResults) -> dict[str, Any]:
         "median_stability": _round_trip(result["median_stability"]),
         "tie_rule_check": _round_trip(result["tie_rule_check"]),
         "median_pivot": {
+            "position": pivot["position"],
+            "actors": pivot["actors"],
             "slack_share": pivot["slack_share"],
             "flips": [
                 f"{flip['actor']} {flip['parameter']} to {flip['value']:g}: "
@@ -435,6 +437,10 @@ def run_spec(
                 "median_positions": row["median_positions"],
                 "ever_moved": row["ever_moved"],
                 "convergence_round": row["convergence_round"],
+                "polarization_index": round(row["polarization_index"], 4),
+                "degeneracy_warnings": row["degeneracy_warnings"],
+                "cautions": row["cautions"],
+                "median_stability": _round_trip(row["median_stability"]),
             }
             for row in sweep
         ],

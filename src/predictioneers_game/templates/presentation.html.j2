@@ -1370,7 +1370,7 @@
       <table id="qChartTable">
         <caption>Final median and weighted mean at each status-quo probability</caption>
         <thead>
-          <tr><th scope="col">Q</th><th scope="col">Final median</th><th scope="col">Weighted mean</th><th scope="col">Settled from round</th></tr>
+          <tr><th scope="col">Q</th><th scope="col">Final median</th><th scope="col">Weighted mean</th><th scope="col">Settled from round</th><th scope="col">Engine flags</th></tr>
         </thead>
         <tbody>
           {% for row in q_table %}
@@ -1379,12 +1379,17 @@
             <td>{{ "%.1f"|format(row.median) }}</td>
             <td>{% if row.mean is number %}{{ "%.1f"|format(row.mean) }}{% else %}not recorded{% endif %}</td>
             <td>{{ row.convergence_round if row.convergence_round is not none else "never settled" }}</td>
+            <td>{{ row.flags | join("; ") if row.flags else "none" }}</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
       </div>
       <p class="q-chart-caption">Each dot is the model's final median at that Q. The larger marker is the baseline Q used for the main forecast. The shaded band is the analyst's predicted range.</p>
+      {% set flagged = q_table | selectattr("flags") | list %}
+      {% if flagged %}
+      <p class="q-chart-caption" id="qChartFlags">The engine flagged {% for row in flagged %}the run at Q = {{ "%.2f"|format(row.q) }} ({{ row.flags | join("; ") }}){% if not loop.last %} and {% endif %}{% endfor %}. A flagged run says little about how robust the forecast is to Q.</p>
+      {% endif %}
     </div>
     {% endif %}
     <div class="prediction-box fade-in">

@@ -741,6 +741,60 @@ def test_collect_cautions_labels_each_run_once() -> None:
     ]
 
 
+def test_collect_cautions_reports_q_sweep_rows_without_blocking() -> None:
+    # A degenerate neighbor is a caution, not a block: the sweep isn't the
+    # forecast, but the analyst must not use that Q to set the range.
+    data = {
+        "cautions": [],
+        "scenarios": {"baseline": {"cautions": []}},
+        "q_sensitivity": [
+            {
+                "q": 0.3,
+                "degeneracy_warnings": ["POST_CONVERGENCE_OSCILLATION: again."],
+                "cautions": ["UNSTABLE_MEDIAN: moves."],
+            },
+            {"q": 0.7, "degeneracy_warnings": [], "cautions": []},
+        ],
+    }
+    assert collect_cautions(data) == [
+        "[Q=0.30] POST_CONVERGENCE_OSCILLATION: again.",
+        "[Q=0.30] UNSTABLE_MEDIAN: moves.",
+    ]
+    assert check_degeneracy({**data, "degeneracy_warnings": []}) == []
+
+
+def test_validate_model_requires_q_row_diagnostics(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path, include_q_sensitivity=True)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    del model["q_sensitivity"][0]["degeneracy_warnings"]
+    del model["q_sensitivity"][0]["median_stability"]
+
+    with pytest.raises(ValueError, match=r"q_sensitivity\[0\]\.degeneracy_warnings"):
+        validate_model(model)
+
+
+def test_render_names_a_flagged_q_neighbor(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path, include_q_sensitivity=True)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    for row in model["q_sensitivity"]:
+        row["degeneracy_warnings"] = []
+        row["median_stability"]["stable"] = True
+    model_path.write_text(json.dumps(model), encoding="utf-8")
+    clean = render(model_path, FIXTURES / "minimal_content.yaml")
+    assert 'id="qChartFlags"' not in clean
+
+    first = model["q_sensitivity"][0]
+    first["degeneracy_warnings"] = ["POST_CONVERGENCE_OSCILLATION: settles, moves."]
+    first["median_stability"]["stable"] = False
+    model_path.write_text(json.dumps(model), encoding="utf-8")
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
+
+    caption = html[html.index('id="qChartFlags"') :]
+    caption = caption[: caption.index("</p>")]
+    assert f"Q = {first['q']:.2f}" in caption
+    assert "positions oscillate after settling; the median doesn't settle" in caption
+
+
 def test_main_refuses_to_render_degenerate(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1492,6 +1546,28 @@ def test_content_warnings_flag_a_range_that_excludes_the_final_median(
     content["prediction"]["range_high"] = min(final_median + 10, 100)
     (warning,) = content_warnings(model, content)
     assert "excludes the model's final median" in warning
+
+
+def test_content_warnings_name_unknown_keys_with_the_likely_one(
+    tmp_path: Path,
+) -> None:
+    # A misspelled optional key used to drop its content without a word.
+    model = json.loads(_minimal_model_json(tmp_path).read_text(encoding="utf-8"))
+    content = _load_minimal_content()
+    final_median = model["median_positions"][-1]
+    content["prediction"]["range_low"] = final_median
+    content["prediction"]["range_high"] = final_median
+    content["scenarios_section"]["scenario_caveat"] = {"baseline": "Lost."}
+    content["dynamics_section"]["key_finding_cavaet"] = "Lost too."
+    content["footnotes"] = ["Nowhere."]
+
+    assert content_warnings(model, content) == [
+        "unknown top-level key 'footnotes' is ignored.",
+        "unknown key 'key_finding_cavaet' in dynamics_section is ignored "
+        "(did you mean 'key_finding_caveat'?).",
+        "unknown key 'scenario_caveat' in scenarios_section is ignored "
+        "(did you mean 'scenario_caveats'?).",
+    ]
 
 
 def test_main_warns_but_renders_when_the_range_excludes_the_median(

@@ -14,7 +14,7 @@
       "capability": 80,
       "salience": 95,
       "color": "#b54a4a",
-      "rationale": "Sitting head of the executive. Prefers near-total retention of authority. Capability draws on direct control of security services, the treasury, and judicial appointments; salience is existential -- a transfer would end the political career and expose the office holder to prosecution."
+      "rationale": "Sitting head of the executive. Prefers near-total retention of authority. Capability draws on direct control of security services, the treasury, and judicial appointments; salience is existential -- a transfer would end the political career and expose the office holder to prosecution. Position range 5–15."
     },
     {
       "name": "Challenger",
@@ -22,7 +22,7 @@
       "capability": 75,
       "salience": 95,
       "color": "#4a7fb5",
-      "rationale": "Principal opposition figure with a broad coalition behind a transfer demand. Position sits near the top of the spectrum because the coalition formed around full handover rather than a negotiated split. Capability is high through a mobilized base, donor network, and tacit foreign backing; salience is maximum."
+      "rationale": "Principal opposition figure with a broad coalition behind a transfer demand. Position sits near the top of the spectrum because the coalition formed around full handover rather than a negotiated split. Capability is high through a mobilized base, donor network, and tacit foreign backing; salience is maximum. Position range 80–95."
     },
     {
       "name": "CabinetModerate",
@@ -30,7 +30,7 @@
       "capability": 60,
       "salience": 80,
       "color": "#9b8a3d",
-      "rationale": "Senior minister hedging between camps. Held in by loyalty and patronage but pulled toward concession by polling, capital flight, and quiet signals from peers. Capability is administrative -- budget authority and gatekeeping over which files reach the executive. Mid-spectrum position reflects a preference for a negotiated transition rather than collapse."
+      "rationale": "Senior minister hedging between camps. Held in by loyalty and patronage but pulled toward concession by polling, capital flight, and quiet signals from peers. Capability is administrative -- budget authority and gatekeeping over which files reach the executive. Mid-spectrum position reflects a preference for a negotiated transition rather than collapse. Position range 40–50."
     },
     {
       "name": "InstitutionalArbiter",
@@ -38,7 +38,7 @@
       "capability": 55,
       "salience": 70,
       "color": "#7a7a7a",
-      "rationale": "Constitutional court chair (or analogous referee) signaling a preference for procedural outcomes. Centrist by mandate. Capability derives from legitimacy and rule-of-law conventions rather than coercion -- potent at moments of crisis but fragile if openly defied. Salience is high but tempered by institutional remove from the contestants."
+      "rationale": "Constitutional court chair (or analogous referee) signaling a preference for procedural outcomes. Centrist by mandate. Capability derives from legitimacy and rule-of-law conventions rather than coercion -- potent at moments of crisis but fragile if openly defied. Salience is high but tempered by institutional remove from the contestants. Position range 45–55."
     },
     {
       "name": "HardLoyalists",
@@ -46,7 +46,7 @@
       "capability": 45,
       "salience": 85,
       "color": "#883333",
-      "rationale": "Hardline faction of the governing party that rejects any concession. Position is maximalist: extra-institutional measures are acceptable to retain the status quo. Capability comes from party apparatus and informal paramilitary ties; salience is high because patronage and protection collapse if the loyalist bloc folds."
+      "rationale": "Hardline faction of the governing party that rejects any concession. Position is maximalist: extra-institutional measures are acceptable to retain the status quo. Capability comes from party apparatus and informal paramilitary ties; salience is high because patronage and protection collapse if the loyalist bloc folds. Position range 0–10."
     },
     {
       "name": "SoftLoyalists",
@@ -54,7 +54,7 @@
       "capability": 40,
       "salience": 75,
       "color": "#a86060",
-      "rationale": "Soft-loyalist faction open to limited concessions in exchange for guarantees on prosecution and asset retention. Moderate capability through the party caucus and several regional governorships. Salience high but not existential -- they expect to survive a negotiated outcome with reduced influence."
+      "rationale": "Soft-loyalist faction open to limited concessions in exchange for guarantees on prosecution and asset retention. Moderate capability through the party caucus and several regional governorships. Salience high but not existential -- they expect to survive a negotiated outcome with reduced influence. Position range 20–35."
     },
     {
       "name": "SoftRebels",
@@ -62,7 +62,7 @@
       "capability": 50,
       "salience": 90,
       "color": "#6090a0",
-      "rationale": "Mainstream opposition: parliamentary bloc, civil-society coalition, sympathetic media. Wants visible structural change but is wary of street violence and capital flight. Moderate capability and very high salience -- this is the bloc whose judgments most shape the negotiated zone."
+      "rationale": "Mainstream opposition: parliamentary bloc, civil-society coalition, sympathetic media. Wants visible structural change but is wary of street violence and capital flight. Moderate capability and very high salience -- this is the bloc whose judgments most shape the negotiated zone. Position range 55–65."
     },
     {
       "name": "HardRebels",
@@ -70,7 +70,7 @@
       "capability": 45,
       "salience": 85,
       "color": "#205070",
-      "rationale": "Maximalist opposition faction demanding immediate transfer. Capability flows from street mobilization and a willingness to escalate where the mainstream opposition will not. Reach is narrower than the soft rebels' but veto power within the opposition coalition is significant."
+      "rationale": "Maximalist opposition faction demanding immediate transfer. Capability flows from street mobilization and a willingness to escalate where the mainstream opposition will not. Reach is narrower than the soft rebels' but veto power within the opposition coalition is significant. Position range 90–100."
     },
     {
       "name": "UnionBloc",
@@ -78,7 +78,7 @@
       "capability": 55,
       "salience": 80,
       "color": "#5d8a5d",
-      "rationale": "Confederated labor unions and worker organizations. Position sits center-right of the opposition spectrum: prefers reform plus protected union privileges over either status quo or winner-take-all transfer. Capability is mobilization capacity and credible threat of general strike."
+      "rationale": "Confederated labor unions and worker organizations. Position sits center-right of the opposition spectrum: prefers reform plus protected union privileges over either status quo or winner-take-all transfer. Capability is mobilization capacity and credible threat of general strike. Position range 60–75."
     },
     {
       "name": "ExternalSpoiler",
@@ -86,7 +86,7 @@
       "capability": 35,
       "salience": 65,
       "color": "#aa7733",
-      "rationale": "Foreign actor explicitly backing transfer and willing to apply diplomatic and economic pressure. Position sits at the spectrum endpoint because the foreign commitment is conditional on a clean handover. Capability is leverage rather than local presence; salience is meaningful but lower than for principals -- this file is one of many on their desk."
+      "rationale": "Foreign actor explicitly backing transfer and willing to apply diplomatic and economic pressure. Position sits at the spectrum endpoint because the foreign commitment is conditional on a clean handover. Capability is leverage rather than local presence; salience is meaningful but lower than for principals -- this file is one of many on their desk. Position range 90–100."
     }
   ],
   "scenarios": [

@@ -96,6 +96,16 @@ def test_runner_writes_a_renderable_model_and_a_summary(
     assert set(baseline["final_positions"]) == {"Alpha", "Beta", "Gamma"}
     assert len(baseline["max_shift_by_round"]) == 2
     assert summary["orientation_check"]["prediction"] == baseline["prediction"]
+    # Who sits at the median, and each Q neighbor's own diagnostics.
+    assert baseline["median_pivot"]["position"] == model["median_pivot"]["position"]
+    assert baseline["median_pivot"]["actors"] == model["median_pivot"]["actors"]
+    for row, exported in zip(
+        summary["q_sensitivity"], model["q_sensitivity"], strict=True
+    ):
+        assert row["degeneracy_warnings"] == exported["degeneracy_warnings"]
+        assert row["cautions"] == exported["cautions"]
+        assert row["median_stability"] == exported["median_stability"]
+        assert "polarization_index" in row
     assert "mirrored_prediction" in summary["orientation_check"]
     # Each run reports its median under the other tie reading too.
     assert baseline["tie_rule_check"] == model["tie_rule_check"]

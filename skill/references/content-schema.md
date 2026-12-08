@@ -4,7 +4,7 @@ This document describes the YAML/JSON schema expected by `scripts/generate_prese
 
 The generator consumes two files:
 
-1. **Model JSON** — produced by `BDMModel.export_model(all_results)`. Contains the numerical results (actors, parameters, position history, median/Condorcet trajectory, scenarios, diagnostic weighted means, Q rationale, convergence diagnostics, polarization index, and optional Q sensitivity). Each scenario entry also records its parameter `changes` and its `median_positions` trajectory, and `engine_version` records the skill version at export, so the file holds everything needed to re-run the baseline and every scenario. The baseline and every scenario also carry five run diagnostics, all required: `degeneracy_warnings` (block rendering), `cautions` (shown on the page, never block), and the `median_stability`, `median_pivot` and `tie_rule_check` measurements behind the cautions (`references/methodology.md` section 7). A file exported before 0.7.0 lacks them and must be re-exported.
+1. **Model JSON** — produced by `BDMModel.export_model(all_results)`. Contains the numerical results (actors, parameters, position history, median/Condorcet trajectory, scenarios, diagnostic weighted means, Q rationale, convergence diagnostics, polarization index, and optional Q sensitivity rows, each with its own warnings, cautions and median stability). Each scenario entry also records its parameter `changes` and its `median_positions` trajectory, and `engine_version` records the skill version at export, so the file holds everything needed to re-run the baseline and every scenario. The baseline and every scenario also carry five run diagnostics, all required: `degeneracy_warnings` (block rendering), `cautions` (shown on the page, never block), and the `median_stability`, `median_pivot` and `tie_rule_check` measurements behind the cautions (`references/methodology.md` section 7). A file exported before 0.7.0 lacks them and must be re-exported.
 2. **Content YAML** — written by Claude after the analysis is complete. Contains all human-written prose, fact cards, and narrative framing.
 
 The split is intentional. The model is mechanical and deterministic; the content is editorial. Keeping them separate keeps prose out of the math, but it does not keep prose current: the prediction range, items and bottom line, round narratives, key finding, and scenario descriptions and caveats usually quote model numbers. **After every re-run, re-check every number the prose quotes.** The renderer warns, without failing, when `prediction.range_low`–`range_high` excludes the model's final median; it cannot check numbers inside prose.
@@ -17,6 +17,7 @@ The renderer validates both files before anything else, including the degeneracy
 - Text fields must be strings. Quote values that YAML would read as a number, date or boolean (`range: "50"`, `date: "2026-04-30"`).
 - List fields (`paragraphs`, `items`, `caveats`, `closing_paragraphs`, `round_narratives`) must be YAML lists of strings, one `- ` item per entry. A block of text (`caveats: |`) is rejected.
 - Keys in `scenarios_section.tab_labels`, `descriptions` and `scenario_caveats` must be scenario keys from the model JSON. A key that matches none is rejected, with a suggestion when it looks like a typo or a tab label, because a stale key usually means stale prose.
+- A key the schema doesn't define is ignored, so the renderer prints a warning naming it, with the likely intended key, and still renders. Read the warnings: a misspelled optional key (`scenario_caveat` for `scenario_caveats`) otherwise drops that content from the page without an error.
 
 `model.json` is checked the same way, against the shape `export_model()` writes. Re-export it rather than editing it by hand.
 
@@ -198,7 +199,7 @@ prediction:
   range: "28–38"                                  # Display string. Use en-dash, not hyphen.
   range_low: 28.0                                 # Required. Numeric lower bound, 0-100.
   range_high: 38.0                                # Required. Numeric upper bound, low <= high.
-  range_label: "Short description of what the range maps to."
+  range_label: "Which model outputs set each end: baseline median, Q sweep, scenarios, median_stability, tie_rule_check (SKILL.md Step 7)."
   items:                                          # 3-6 bullet points
     - "First key prediction."
     - "Second key prediction."

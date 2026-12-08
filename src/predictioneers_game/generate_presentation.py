@@ -721,13 +721,20 @@ def _check_q_sensitivity(rows: Any, problems: list[str]) -> None:
         if not isinstance(row, dict):
             problems.append(f"{path} must be a mapping, got {_type_label(row)}.")
             continue
-        for field in ("q", "final_median_position"):
+        for field in ("q", "final_median_position", "polarization_index"):
             if not _is_number(row.get(field)):
                 problems.append(f"{path}.{field} must be a number.")
         if not isinstance(row.get("ever_moved"), bool):
             problems.append(f"{path}.ever_moved must be true or false.")
         if not _is_round_or_none(row.get("convergence_round")):
             problems.append(f"{path}.convergence_round must be an integer or null.")
+        for field in ("degeneracy_warnings", "cautions"):
+            if not _is_text_list(row.get(field)):
+                problems.append(
+                    f"{path}.{field} must be a list of strings, "
+                    f"got {_type_label(row.get(field))}."
+                )
+        _check_median_stability(row.get("median_stability"), f"{path}.", problems)
 
 
 def validate_content(
@@ -938,26 +945,60 @@ def _check_scenario_maps(
             )
 
 
-def content_warnings(model: dict[str, Any], content: dict[str, Any]) -> list[str]:
-    """Return non-fatal mismatches between validated content and model.
+def unknown_content_keys(content: dict[str, Any]) -> list[str]:
+    """Name content keys the renderer ignores, with the likely intended key.
 
-    Prose is written by hand, so it goes stale if the model is re-run
-    after it was drafted. Only the machine-readable band can be checked:
-    a stated range that excludes the model's own final median is almost
-    always stale or mistyped. Scenario medians outside the band are
-    expected, so they are not flagged.
+    Validation catches a misspelled required key because the real one is
+    then missing. A misspelled optional key is otherwise dropped in
+    silence: ``scenario_caveat`` for ``scenario_caveats`` removes every
+    scenario caveat from the page and still exits 0.
     """
+    sections = list(CONTENT_REQUIRED_FIELDS)
+    found = [
+        f"unknown top-level key {key!r} is ignored{_close_match_hint(key, sections)}."
+        for key in content
+        if key not in CONTENT_REQUIRED_FIELDS
+    ]
+    for name in sections:
+        section = content.get(name)
+        if not isinstance(section, dict):
+            continue
+        known = [
+            *CONTENT_REQUIRED_FIELDS[name],
+            *CONTENT_OPTIONAL_FIELDS.get(name, {}),
+            *(SCENARIO_TEXT_MAPS if name == "scenarios_section" else ()),
+        ]
+        found.extend(
+            f"unknown key {key!r} in {name} is ignored"
+            f"{_close_match_hint(str(key), known)}."
+            for key in cast("dict[Any, Any]", section)
+            if key not in known
+        )
+    return found
+
+
+def content_warnings(model: dict[str, Any], content: dict[str, Any]) -> list[str]:
+    """Return non-fatal problems in validated content.
+
+    Unknown keys come first (see ``unknown_content_keys``). Prose is
+    written by hand, so it also goes stale if the model is re-run after it
+    was drafted. Only the machine-readable band can be checked: a stated
+    range that excludes the model's own final median is almost always
+    stale or mistyped. Scenario medians outside the band are expected, so
+    they are not flagged.
+    """
+    found = unknown_content_keys(content)
     prediction = content["prediction"]
     low = float(prediction["range_low"])
     high = float(prediction["range_high"])
     final_median = float(model["median_positions"][-1])
-    if low - 1e-9 <= final_median <= high + 1e-9:
-        return []
-    return [
-        f"prediction range {low:g}-{high:g} excludes the model's final "
-        f"median ({final_median:g}). If the model was re-run after the prose "
-        "was written, re-check every number the prose quotes."
-    ]
+    if not low - 1e-9 <= final_median <= high + 1e-9:
+        found.append(
+            f"prediction range {low:g}-{high:g} excludes the model's final "
+            f"median ({final_median:g}). If the model was re-run after the prose "
+            "was written, re-check every number the prose quotes."
+        )
+    return found
 
 
 def build_scenarios_for_template(
@@ -1042,6 +1083,29 @@ def build_actor_table(model: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda a: a["pos"])
 
 
+# Reader labels for a Q neighbor whose median says little about robustness.
+Q_FLAG_LABELS = {
+    "NO_DISAGREEMENT": "no disagreement",
+    "POST_CONVERGENCE_OSCILLATION": "positions oscillate after settling",
+}
+
+
+def q_row_flags(row: dict[str, Any]) -> list[str]:
+    """Why a Q neighbor's median is not a usable robustness check, if it isn't.
+
+    A neighbor is flagged when its run is degenerate or its median does not
+    settle. Its other cautions (a knife edge, the tie rule) apply to the
+    baseline as well and are shown there, so they are not repeated here.
+    """
+    codes: list[str] = [
+        str(warning).split(":", 1)[0] for warning in row["degeneracy_warnings"]
+    ]
+    flags = [Q_FLAG_LABELS.get(code, code) for code in codes]
+    if not row["median_stability"]["stable"]:
+        flags.append("the median doesn't settle")
+    return flags
+
+
 def build_q_table(model: dict[str, Any]) -> list[dict[str, Any]]:
     """The Q sweep plus the baseline, by Q: the Q chart's data table."""
     rows: list[dict[str, Any]] = [
@@ -1051,6 +1115,7 @@ def build_q_table(model: dict[str, Any]) -> list[dict[str, Any]]:
             "mean": row.get("final_weighted_mean"),
             "convergence_round": row.get("convergence_round"),
             "baseline": False,
+            "flags": q_row_flags(row),
         }
         for row in model.get("q_sensitivity") or []
     ]
@@ -1061,6 +1126,7 @@ def build_q_table(model: dict[str, Any]) -> list[dict[str, Any]]:
             "mean": model["weighted_means"][-1],
             "convergence_round": model["convergence_round"],
             "baseline": True,
+            "flags": [],
         }
     )
     return sorted(rows, key=lambda row: row["q"])
@@ -1097,10 +1163,19 @@ def collect_cautions(model_data: dict[str, Any]) -> list[str]:
 
     TOTAL_CONVERGENCE, LOW_POLARIZATION, UNSTABLE_MEDIAN,
     KNIFE_EDGE_MEDIAN and TIE_RULE_SENSITIVE say how far to trust a median;
-    they never stop a render. Call it on a model that passed
-    ``validate_model()``.
+    they never stop a render. Each Q-sweep row's warnings and cautions
+    follow, labeled ``[Q=0.30]``: the sweep is not the forecast, so even a
+    degenerate neighbor is only a caution, but it should not set an end of
+    the range. Call it on a model that passed ``validate_model()``.
     """
-    return _labeled_run_messages(model_data, "cautions")
+    found = _labeled_run_messages(model_data, "cautions")
+    for row in model_data.get("q_sensitivity") or []:
+        label = f"[Q={row['q']:.2f}]"
+        found.extend(
+            f"{label} {message}"
+            for message in [*row["degeneracy_warnings"], *row["cautions"]]
+        )
+    return found
 
 
 def reader_cautions(run: dict[str, Any]) -> list[dict[str, str]]:
