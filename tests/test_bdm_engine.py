@@ -330,7 +330,8 @@ def _oscillation_model() -> BDMModel:
     """7-actor Q=0.7 configuration that converges by round 5 then re-explodes.
 
     Reproducer captured from a random search probe; see
-    methodology.md POST_CONVERGENCE_OSCILLATION ledger entry.
+    the post-convergence oscillation row of the methodology.md section 7
+    failure-mode table.
     """
     model = BDMModel(status_quo_probability=0.7, convergence_epsilon=1e-3)
     for name, pos, cap, sal in [

@@ -12,8 +12,10 @@ the Table 2 results and documents the deviation in
 
 "Scholz appendix step N" below refers to step N of the algorithm
 enumerated in the appendix of Scholz, Calbert & Smith (2011), not to a
-section of the paper labeled "Appendix N". The 11 steps are also listed
-in plain English in ``skill/references/methodology.md`` Section 3.
+section of the paper labeled "Appendix N". Step numbers follow the
+13-step appendix of the ICAART 2011 version of the paper; the steps are
+also listed in plain English in ``skill/references/methodology.md``
+Section 3.
 
 * Scholz appendix steps 1-2 -> ``__init__`` and ``add_actor`` seed the
   issue scale and actor parameters; ``_risk_neutral_map`` initializes the
@@ -24,19 +26,21 @@ in plain English in ``skill/references/methodology.md`` Section 3.
 * Scholz appendix step 4 -> ``_base_utilities()`` calculates ``U_s``,
   ``U_f``, ``U_b``, ``U_w``, and ``U_sq`` on the fixed issue scale.
 * Scholz appendix step 5 -> ``alliance_probability()`` calculates
-  ``P_i_i`` using a global-triple-sum denominator (matches jmckib's
-  reverse-engineering of Scholz's original code). The paper's literal
+  ``P_i_i`` using a global-triple-sum denominator (jmckib's
+  normalization, which his comments describe as faithful to Scholz's
+  code) over linear, risk-free votes. The paper's literal
   eq. (31) yields P > 1 for the EEC-9 benchmark and so cannot be the
   formula Scholz actually ran.
 * Scholz appendix steps 6-9 -> ``_expected_utility_matrix()`` runs the
-  neutral EU pass, ``_risk_propensities()`` transforms security scores
-  into endogenous ``r_i``, and the final EU pass uses actor-specific risk
-  for the risk-propensity and no-challenge utility calculations.
-* Scholz appendix step 10 -> ``_offers_for_round()`` and
+  neutral EU pass (``r_i = 1``) and ``_risk_propensities()`` transforms
+  security scores into endogenous ``r_i``.
+* Scholz appendix step 10 -> the second ``_expected_utility_matrix()``
+  pass recomputes EUs with each actor's own ``r_i``.
+* Scholz appendix step 11 -> ``_offers_for_round()`` and
   ``_select_moves()`` classify conflict/compromise/capitulation/stalemate
-  offers and apply simultaneous accepted moves with deterministic tie
-  handling.
-* Scholz appendix step 11 -> ``_run_round()`` advances the round,
+  offers (both EUs with the receiver's risk) and apply simultaneous
+  accepted moves with deterministic tie handling.
+* Scholz appendix steps 12-13 -> ``_run_round()`` advances the round,
   recording the median, weighted mean, position history, risk
   propensities, security scores, EU matrix, offers, accepted moves, and
   convergence status.
@@ -54,17 +58,18 @@ Named ambiguity decisions:
 * Equal Condorcet margins choose the lower position.
 * CONFLICT movement is deterministic-full: the target moves to the
   challenger's position. The paper's "uncertain outcome" lottery language
-  collapses to its more-probable branch (all external implementations and
-  the Scholz Table 2 reproduction use this reading).
+  collapses to its more-probable branch, as in jmckib's Table 2
+  reproduction.
 * Offer **classification** uses the target's (receiver's) risk for both
   challenger_eu and target_eu. The paper's eq. (25a/25b) describe pairwise
   risk; the published Table 2 trajectory can only be reproduced under the
-  single-receiver-risk reading. Risk propensity itself and the
-  no-challenge utility branch keep pairwise risk.
+  receiver-risk reading. The challenger's whole EU, including the
+  no-challenge branch, is recomputed with the target's risk; the neutral
+  pass that derives risk propensities uses ``r_i = 1`` for everyone.
 * Offer **selection** is category-first (CONFLICT > COMPROMISE >
   CAPITULATION > STALEMATE). Within CONFLICT/CAPITULATION, ties break to
-  least movement. Within COMPROMISE, ties break by Scholz's
-  weighted-center sort
+  least movement. Within COMPROMISE, the smallest Scholz
+  weighted-center key wins
   ``(|target_eu|*x_target + |challenger_eu|*x_challenger) /
    (|target_eu| + |challenger_eu|)``,
   which jmckib calls "bizarre" but which is what reproduces the round-6
@@ -250,7 +255,8 @@ class BDMModel:
             raise TypeError(
                 "status_quo_probability is required.\n"
                 "Choose Q as an explicit analytical judgment: lower values "
-                "(roughly 0.3-0.5) model active crisis or collapsing equilibrium, "
+                "(roughly 0.3-0.5, a heuristic rather than a published calibration) "
+                "model active crisis or collapsing equilibrium, "
                 "mid values (0.6-0.8) model moderate status-quo bias, and high "
                 "values (0.9-1.0) model entrenched inertia.\n"
                 "Pass q_rationale with a short explanation of the choice."
@@ -559,8 +565,9 @@ class BDMModel:
             denominator = sum over (k, a1, a2) of |vote_k(a1_pos, a2_pos)|
             P_i_i       = clamp(numerator / denominator, 0, 1)
 
-        Notes: Adopts Scholz's published-code reading per jmckib's reverse
-        engineering. The paper's literal eq. (31) denominator yields P > 1
+        Notes: Adopts jmckib's normalization, which his comments describe
+        as faithful to Scholz's code. The paper's literal eq. (31)
+        denominator yields P > 1
         for the EEC-9 benchmark (uninterpretable), so it cannot be the
         formula Scholz actually ran. Same-position pairs and zero-
         denominator contests are recorded as the neutral 0.5. See ambiguity
@@ -724,7 +731,7 @@ class BDMModel:
         return risks, security_scores, False
 
     # =================================================================
-    # Section 10 -- Offer classification and movement (Scholz appendix step 10)
+    # Section 11 -- Offer classification and movement (Scholz appendix step 11)
     # =================================================================
 
     def _classify_offer(
@@ -738,7 +745,7 @@ class BDMModel:
     ) -> Offer:
         """Classify a challenger-target pair and compute the target move.
 
-        Scholz et al. (2011), appendix step 10 (classifier core).
+        Scholz et al. (2011), appendix step 11 (classifier core).
 
         Categorizes the pair as conflict, compromise, capitulation, or
         stalemate based on the signs and relative magnitudes of the two
@@ -749,8 +756,8 @@ class BDMModel:
 
         Notes: CONFLICT movement is deterministic-full -- the target adopts
         the challenger's position. The paper's Section 6.1 lottery language
-        collapses to its more-probable branch in every external
-        reconstruction. COMPROMISE concession follows Scholz eq. (35): the
+        collapses to its more-probable branch, as in jmckib's Table 2
+        reproduction. COMPROMISE concession follows Scholz eq. (35): the
         target moves by |target_eu| / challenger_eu of the gap to the
         challenger. See ambiguity ledger row 'Conflict movement'.
 
@@ -810,7 +817,7 @@ class BDMModel:
     ) -> Offer:
         """Build an Offer from challenger to target using receiver-risk EU.
 
-        Scholz et al. (2011), appendix step 10 (per-pair wrapper).
+        Scholz et al. (2011), appendix step 11 (per-pair wrapper).
 
         Recomputes the challenger's EU using the target's risk and reads
         the target's own EU from `eu_matrix` (which was built using each
@@ -819,10 +826,11 @@ class BDMModel:
         Notes: This receiver-risk classification is jmckib's reverse
         engineering of Scholz's published code. The paper's eq. (25a/25b)
         describe pairwise risk, but the published Table 2 trajectory can
-        only be reproduced under this single-receiver-risk reading. Risk
-        propensity derivation itself and the no-challenge utility branch
-        keep pairwise risk. See ambiguity ledger row 'EU classification
-        risk'.
+        only be reproduced under this receiver-risk reading. The
+        recomputed challenger EU includes the no-challenge branch, so both
+        sides of the classification use the target's risk; the exported
+        own-risk `eu_matrix` rows are not what drove it. See ambiguity
+        ledger row 'EU classification risk'.
         """
         target_risk = risks[target]
         challenger_entry = self._expected_utility(
@@ -850,7 +858,7 @@ class BDMModel:
     ) -> list[Offer]:
         """Build the round's full Offer list, skipping stalemates.
 
-        Scholz et al. (2011), appendix step 10 (per-round dispatcher).
+        Scholz et al. (2011), appendix step 11 (per-round dispatcher).
 
         Iterates all ordered (challenger, target) pairs, calling
         `_offer_for_pair` for each. Drops the self-pair and any stalemate
@@ -874,7 +882,7 @@ class BDMModel:
     ) -> tuple[dict[str, ActorData], list[Offer], float]:
         """Apply category-first selection and simultaneous movement.
 
-        Scholz et al. (2011), appendix step 10 (selection + movement).
+        Scholz et al. (2011), appendix step 11 (selection + movement).
 
         For each target, picks the single binding incoming offer using
         category priority (CONFLICT > COMPROMISE > CAPITULATION) and
@@ -956,7 +964,7 @@ class BDMModel:
         return new_actors, accepted, max_shift
 
     # =================================================================
-    # Section 11 -- Round advancement (Scholz appendix step 11)
+    # Section 12-13 -- Round advancement (Scholz appendix steps 12-13)
     # =================================================================
 
     def _run_round(
@@ -968,8 +976,8 @@ class BDMModel:
 
         Pipeline: median (appendix step 3) -> neutral-risk EU matrix
         (appendix steps 6-7) -> derive endogenous risk (appendix steps 8-9)
-        -> final-risk EU matrix (appendix steps 6-7) -> classify offers and
-        select moves (appendix step 10) -> compute round diagnostics.
+        -> final-risk EU matrix (appendix step 10) -> classify offers and
+        select moves (appendix step 11) -> compute round diagnostics.
         Returns the new actor positions and a `RoundDiagnostics` record.
 
         This method is the file's reading map: each step calls into one
@@ -1090,7 +1098,11 @@ class BDMModel:
         num_rounds: int = 8,
         deltas: tuple[float, ...] = (-0.2, 0.2),
     ) -> list[QSensitivityResult]:
-        """Run neighboring Q values against the current actor/scenario setup."""
+        """Re-run the baseline actors at neighboring Q values.
+
+        Each delta is added to the model's Q and clamped to [0, 1]; values
+        equal to the baseline Q are skipped. Scenarios are not swept.
+        """
         baseline_q = self.status_quo_probability
         candidates = sorted(
             {
@@ -1280,8 +1292,11 @@ class BDMModel:
         if unique_final == 1 and len(names) > 1:
             warnings_out.append(
                 f"TOTAL_CONVERGENCE: all {len(names)} actors share final "
-                f"position {final_positions[0]}. This is mathematical "
-                "collapse, not strategic equilibrium. Consolidate actors."
+                f"position {final_positions[0]}. This may be a real consensus "
+                "or an artifact of a bloc that faces no modeled opposition. "
+                "Check for an omitted actor with leverage before treating it "
+                "as a forecast; don't change the actor list just to clear "
+                "this warning."
             )
 
         if rounds:
@@ -1307,9 +1322,10 @@ class BDMModel:
                     f"converge at round {first_converged_round} "
                     f"(max_shift <= {self.convergence_epsilon:g}) but a "
                     f"later round re-moved by up to {max_later_shift:.3f}. "
-                    "Apparent convergence was a transient. Common in the "
-                    "Q-near-1 stalemate regime; not a valid strategic "
-                    "prediction. Consolidate actors or adjust Q."
+                    "Apparent convergence was a transient, so the final "
+                    "positions are not a stable forecast. Compare neighboring "
+                    "Q values and check the actor list for an omitted or "
+                    "double-counted actor."
                 )
 
         return warnings_out

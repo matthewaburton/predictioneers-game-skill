@@ -28,7 +28,7 @@ Context-setting. What happened, where things stand, why it matters. Keep it tigh
 
 **Elements:**
 - Brief narrative paragraphs (3-4 max)
-- Key facts grid (6-8 cards with big numbers and sourcing)
+- Key facts grid (exactly 6 cards, 3 x 2, with big numbers and sourcing)
 - No interactivity needed — this is the setup
 
 **Important:** Source your numbers. If a figure comes from an NGO estimate vs. an official count, say so. If figures are disputed, note the dispute.
@@ -64,7 +64,7 @@ The "aha moment." Animated convergence across rounds.
 **Elements:**
 - Round control buttons (Initial, R1-R8, Play)
 - The same spectrum visualization from Act III, but positions update per round
-- Median/Condorcet outcome display that updates with each round (weighted mean shown alongside as a diagnostic baseline)
+- Median/Condorcet outcome display that updates with each round
 - Callout box with the key finding
 - Explanatory text about why positions moved the way they did
 - A note about model precision (the number is directional, not exact)
@@ -135,15 +135,15 @@ The palette is deliberately monochromatic — gold on near-black with neutral mi
 Actor colors should be distinct but muted — they appear on a dark background and shouldn't compete with the gold accent. Avoid pure red, blue, or green. Desaturated, earthy tones work best. Give each as a 6-digit hex string (`#rrggbb`): the dot glow appends a two-digit alpha suffix, so `add_actor()` and the renderer reject shorthand, 8-digit and named colors.
 
 **Typography scale:**
-- Hero title: clamp(36px, 6vw, 58px)
-- Section headers (h2): 32px
+- Hero title: clamp(38px, 6vw, 64px)
+- Section headers (h2): 34px
 - Subheaders (h3): 22px
 - Lead paragraphs: 19px
 - Body: 17px
 - Monospace labels: 10-12px
 
 **Layout:**
-- Max content width: 820px, centered
+- Max content width: 840px, centered
 - Section padding: 80px vertical
 - Scroll-triggered fade-in animations (IntersectionObserver, threshold 0.1), scoped to `.js .fade-in` so the text is visible by default
 - Subtle noise texture overlay on body (SVG filter, opacity 0.03)
@@ -216,17 +216,14 @@ The template is designed to be topic-agnostic. When generating for a new analysi
 - Actor name labels compress on mobile (100px vs 160px)
 - Influence percentage column hides on mobile
 - Scenario tabs stack vertically on mobile
-- Prediction range uses flex-wrap on mobile
-- Provenance grid collapses to a single column on mobile
+- Prediction range stacks vertically on mobile
 - Test on 380px viewport width minimum
 
 ## 7. Trust Layer
 
 Trust-layer features compensate for the absence of an institutional byline. They are first-class design elements, not afterthoughts. Each has a specific job:
 
-**Voice tags** (`.voice-tag-analyst`, `.voice-tag-model`) — small monospace chips attached to every callout, framework card, and key value display. ANALYST tags signal editorial commentary by the human author (Q rationale, key finding interpretation, scenario descriptions, bottom line, inline caveats). MODEL tags signal direct engine output (status quo Q, convergence diagnostic, polarization index, Q-sensitivity cells, prediction range numerics). The reader can tell at a glance which sentences are derived and which are interpreted.
-
-**Inline caveats** (`.inline-caveat`) — short italic blocks with a gold left rule and an ANALYST chip, rendered next to the claim they qualify. Two slots:
+**Inline caveats** (`.inline-caveat`) — short italic blocks with a gold left rule, rendered next to the claim they qualify. Two slots:
 
 - `dynamics_section.key_finding_caveat` — below the Key Finding callout in Act IV. Describes what would have to change for the finding to break (legitimacy collapse, capability shock, etc.).
 - `scenarios_section.scenario_caveats` (per scenario) — below each scenario card in Act V. Swaps with the active tab.
@@ -235,15 +232,14 @@ The terminal `prediction.caveats` list remains as the consolidated reference ind
 
 **Prediction band** — a translucent gold band drawn behind the prediction marker on (a) the scenario outcome bar in Act V and (b) a mini-axis under the prediction range number in the prediction box. Driven by `prediction.range_low` and `prediction.range_high` (both required, numeric, in `[0, 100]`). For a point estimate, set them equal — the band collapses to a thin marker. Honest uncertainty is communicated visually, not just as a confidence percentage.
 
-**Provenance footer** (`<section id="provenance">`) — six-row grid + citation `<pre>` + raw model download. Sits between the closing `</footer>` and the script block. Carries:
+**Provenance footer** (`<section id="provenance">`) — a one-sentence blurb, a citation `<pre>`, a Copy button, and a raw model download. It sits after Act V and before the optional `<footer>`. The citation block is five lines of plain text, suitable for pasting into a document or message:
 
-1. Skill version (resolved from package metadata or stamped at build)
-2. Methodology label (Scholz, Calbert & Smith (2011) BDM reconstruction)
-3. Run timestamp (`model.generated_at`; falls back to "not recorded" for older JSONs)
-4. Status-quo Q
-5. Scope (N actors / N rounds / N scenarios)
-6. `Download model.json` link, encoded as a `data:application/json;base64,…` URI so the model data travels inside the single HTML file and the analysis is reproducible from it.
+1. Title
+2. Attribution
+3. Skill version (resolved from package metadata or stamped at build) and the methodology label (Scholz, Calbert & Smith (2011) BDM reconstruction)
+4. Status-quo Q and scope (N actors / N rounds / N scenarios)
+5. Run timestamp (`model.generated_at`; falls back to "not recorded" for older JSONs)
 
-The citation block is preformatted plain text suitable for pasting into a document or message; the Copy button uses the clipboard API with a `file://`-safe fallback.
+The `Download model.json` link is encoded as a `data:application/json;base64,…` URI, so the model data travels inside the single HTML file and the analysis is reproducible from it. The Copy button uses the clipboard API with a `file://`-safe fallback.
 
 **Print stylesheet** — `@media print` switches to white background and a system serif (Georgia) so the analysis archives cleanly to PDF. A `<div class="print-note">` at the top of the body shows skill version + timestamp inline. The `beforeprint` event walks every `.fade-in` element and adds `.visible` so content below the fold (which the IntersectionObserver would otherwise leave hidden) prints correctly. The print view captures whatever round/scenario is currently displayed on screen — the reader selects the view, then prints. The Copy button, round buttons, scenario tabs, tooltip, and noise overlay are all hidden in print.
