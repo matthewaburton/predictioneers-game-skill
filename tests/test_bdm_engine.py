@@ -326,6 +326,181 @@ def test_detect_degeneracy_skips_total_convergence_for_single_actor() -> None:
     assert not any("TOTAL_CONVERGENCE" in w for w in warnings_out)
 
 
+@pytest.mark.parametrize(
+    "positions",
+    [
+        pytest.param((49.96, 50.04), id="across-a-rounding-edge"),
+        pytest.param((49.94, 49.96), id="inside-one-old-bucket-edge"),
+    ],
+)
+def test_total_convergence_uses_a_spread_tolerance(
+    positions: tuple[float, float],
+) -> None:
+    """Rounding to 0.1 used to catch 49.96/50.04 but miss 49.94/49.96."""
+    model = _two_actor_model()
+    actors = {"Alpha": _actor(positions[0]), "Beta": _actor(positions[1])}
+    assert any("TOTAL_CONVERGENCE" in w for w in model._detect_degeneracy(actors))
+
+
+def test_total_convergence_tolerance_scales_with_the_issue_range() -> None:
+    """On a 0-1 scale, 0.26 and 0.34 are 8% of the range apart, not one position."""
+    model = BDMModel(status_quo_probability=0.7, issue_min=0.0, issue_max=1.0)
+    actors = {"Alpha": _actor(0.26), "Beta": _actor(0.34)}
+    assert model._detect_degeneracy(actors) == []
+
+
+def test_total_convergence_says_when_actors_start_together() -> None:
+    model = BDMModel(status_quo_probability=0.7)
+    for name in ("A", "B", "C"):
+        model.add_actor(name, position=50, capability=50, salience=50)
+    with pytest.warns(UserWarning, match="TOTAL_CONVERGENCE"):
+        results = model.run(num_rounds=2)
+    (warning,) = results["degeneracy_warnings"]
+    assert "start at position 50.0" in warning
+    assert "no disagreement" in warning
+
+
+def test_low_polarization_is_detected_by_the_engine() -> None:
+    """Agents check degeneracy_warnings before writing prose, so it must be there."""
+    model = BDMModel(status_quo_probability=0.7)
+    for name, pos in (("A", 48), ("B", 50), ("C", 52)):
+        model.add_actor(name, position=pos, capability=50, salience=50)
+    with pytest.warns(UserWarning, match="LOW_POLARIZATION"):
+        results = model.run(num_rounds=0)
+    assert any("LOW_POLARIZATION" in w for w in results["degeneracy_warnings"])
+    assert results["polarization_index"] < 0.05
+
+
+def test_low_polarization_skips_zero_power_models() -> None:
+    """polarization_index() returns 0.0 as a sentinel when nobody has power."""
+    model = _two_actor_model()
+    actors = {"A": _actor(0.0, cap=0.0), "B": _actor(100.0, cap=0.0)}
+    assert model._detect_degeneracy(actors) == []
+
+
+def test_median_stability_runs_extra_rounds_without_exporting_them() -> None:
+    model = _emissions_model(q=1.0)
+    results = model.run(num_rounds=8)
+    stability = results["median_stability"]
+    assert len(results["median_positions"]) == 9
+    assert all(len(h) == 9 for h in results["position_history"].values())
+    assert stability["extra_rounds"] == 8
+    assert stability["min"] <= results["final_median_position"] <= stability["max"]
+
+
+def test_eec9_at_q1_is_flagged_unstable_as_scholz_observed() -> None:
+    """Scholz et al.: "In general the results do not stabilise."
+
+    The Table 2 trajectory climbs to 9.96, collapses to 7.5 in round 6 and
+    climbs again, so the round-8 value is one point in a cycle.
+    """
+    model = _emissions_model(q=1.0)
+    results = model.run(num_rounds=8)
+    assert results["median_stability"]["stable"] is False
+    assert results["median_stability"]["range"] > 0.05 * model.issue_range
+    assert any(c.startswith("UNSTABLE_MEDIAN") for c in results["cautions"])
+    assert not any("UNSTABLE_MEDIAN" in w for w in results["degeneracy_warnings"])
+
+
+def test_stable_median_raises_no_stability_caution() -> None:
+    model = _emissions_model(q=0.5)
+    results = model.run(num_rounds=8)
+    assert results["median_stability"]["stable"] is True
+    assert not any(c.startswith("UNSTABLE_MEDIAN") for c in results["cautions"])
+
+
+def test_median_pivot_slack_is_the_margin_to_half_the_power() -> None:
+    model = _two_actor_model()
+    actors = {
+        "Low": _actor(0.0, cap=40.0, sal=100.0),
+        "Mid": _actor(50.0, cap=20.0, sal=100.0),
+        "High": _actor(100.0, cap=40.0, sal=100.0),
+    }
+    pivot = model._median_pivot(actors, actors)
+    assert pivot["position"] == 50.0
+    assert pivot["actors"] == ["Mid"]
+    assert pivot["slack_share"] == pytest.approx(0.1)
+    assert pivot["step"] == 5.0
+    assert pivot["flips"] == []
+
+
+def test_median_pivot_lists_the_changes_that_flip_a_knife_edge() -> None:
+    model = _two_actor_model()
+    actors = {
+        "Low": _actor(0.0, cap=49.0, sal=100.0),
+        "Mid": _actor(50.0, cap=2.0, sal=100.0),
+        "High": _actor(100.0, cap=49.0, sal=100.0),
+    }
+    pivot = model._median_pivot(actors, actors)
+    assert pivot["slack_share"] == pytest.approx(0.01)
+    assert {
+        "actor": "Low",
+        "parameter": "capability",
+        "value": 54.0,
+        "start_median": 0.0,
+        "end_median": 0.0,
+    } in pivot["flips"]
+    # Each listed change really does move the engine's own median.
+    for flip in pivot["flips"]:
+        key = "cap" if flip["parameter"] == "capability" else "sal"
+        changed = {
+            **actors,
+            flip["actor"]: {**actors[flip["actor"]], key: flip["value"]},
+        }
+        assert model.median_position(cast(Any, changed)) == flip["end_median"]
+
+
+def test_median_pivot_checks_the_starting_positions_too() -> None:
+    # The final positions have slack, but the starting median sits on a
+    # knife edge: the change that tips it is a flip, with each median
+    # reported where it was measured.
+    model = _two_actor_model()
+    start = {
+        "Low": _actor(0.0, cap=49.0, sal=100.0),
+        "Mid": _actor(50.0, cap=2.0, sal=100.0),
+        "High": _actor(100.0, cap=49.0, sal=100.0),
+    }
+    end = {
+        "Low": _actor(50.0, cap=49.0, sal=100.0),
+        "Mid": _actor(50.0, cap=2.0, sal=100.0),
+        "High": _actor(50.0, cap=49.0, sal=100.0),
+    }
+    pivot = model._median_pivot(start, end)
+    assert pivot["position"] == 50.0
+    assert pivot["slack_share"] == pytest.approx(0.5)
+    assert {
+        "actor": "High",
+        "parameter": "capability",
+        "value": 54.0,
+        "start_median": 100.0,
+        "end_median": 50.0,
+    } in pivot["flips"]
+
+
+def test_knife_edge_median_is_a_caution_not_degeneracy() -> None:
+    model = BDMModel(status_quo_probability=0.7)
+    model.add_actor("Low", position=0, capability=49, salience=100)
+    model.add_actor("Mid", position=50, capability=2, salience=100)
+    model.add_actor("High", position=100, capability=49, salience=100)
+    with pytest.warns(UserWarning, match="KNIFE_EDGE_MEDIAN"):
+        results = model.run(num_rounds=0)
+    (caution,) = [c for c in results["cautions"] if c.startswith("KNIFE_EDGE")]
+    assert "Low capability to 54" in caution
+    assert "Run a scenario at that value" in caution
+    assert " gives " not in caution  # flips are static; no settled outcome
+    assert results["degeneracy_warnings"] == []
+
+
+def test_export_carries_stability_pivot_and_cautions_per_scenario() -> None:
+    model = _active_crisis_model(q=0.5)
+    model.create_scenario("Shift", changes={next(iter(model.actors)): {"salience": 90}})
+    exported = json.loads(model.export_model(model.run_all_scenarios(num_rounds=3)))
+    for section in [exported, *exported["scenarios"].values()]:
+        assert section["median_stability"]["extra_rounds"] == 3
+        assert isinstance(section["median_pivot"]["slack_share"], float)
+        assert isinstance(section["cautions"], list)
+
+
 def _oscillation_model() -> BDMModel:
     """7-actor Q=0.7 configuration that converges by round 5 then re-explodes.
 
@@ -721,6 +896,9 @@ def test_export_model_schema() -> None:
         "convergence_round",
         "polarization_index",
         "degeneracy_warnings",
+        "median_stability",
+        "median_pivot",
+        "cautions",
         "scenarios",
     }
     assert exported["methodology"] == "scholz_2011_bdm_reconstruction"

@@ -24,7 +24,7 @@ situation:
       description: "Two principals plus institutional arbiter, cabinet moderate, two loyalist factions, two rebel factions, a labor bloc, and an external spoiler."
     - number: "8"
       label: "Rounds simulated"
-      description: "Standard confrontation horizon: long enough for risk propensities to stabilize, short enough that capability stays approximately fixed."
+      description: "The skill's standard horizon, matching the eight rounds of Scholz et al.'s worked example. The engine then runs eight more as a check: the baseline median stays at 50 throughout."
     - number: "0.5"
       label: "Status quo probability (Q)"
       description: "Active-crisis band per SKILL.md operational guidance — neither sticky equilibrium nor imminent collapse."
@@ -92,7 +92,7 @@ dynamics_section:
     forecast.
   closing_paragraphs:
     - "Three persistent clusters are the defining feature of this baseline: a loyalist bloc at 5, an institutional center at 45/50, and a rebel bloc at 95. Hard factions on both flanks pull their moderate counterparts all the way to the bloc extreme rather than to a negotiated middle. SoftRebels alone at 60 is the only actor not swallowed into a bloc extreme. A polarization index of 0.76 reflects this near-maximal split."
-    - "Read the convergence number with care. The median's stability at 50.0 reflects the structural weight of the institutional arbiter rather than an emergent agreement among the actors. If the arbiter loses legitimacy mid-crisis — a scenario the model does not endogenize — the median can move sharply, as the External Intervention scenario below demonstrates."
+    - "Read the convergence number with care. The median's stability at 50.0 reflects the structural weight of the institutional arbiter rather than an emergent agreement among the actors: the arbiter holds the balance of power, and neither side of it reaches half. Shift enough power across that line and the median moves, whether through a loss of legitimacy the model does not endogenize or through outside pressure, which the External Intervention scenario below tests."
 
 scenarios_section:
   intro: "Three scenarios test the robustness of the baseline. Each perturbs exactly one parameter while holding everything else constant. The point is not to enumerate every possibility but to identify which structural moves shift the outcome materially."
@@ -101,26 +101,27 @@ scenarios_section:
     "Loyalist Defection": "Loyalist Defection"
     "External Intervention": "External Intervention"
   scenario_caveats:
-    "External Intervention": "Capability +15 for the external spoiler is a stand-in for a coordinated diplomatic-plus-economic push. If the escalation looks more like sanctions alone or more like a military commitment, the capability delta is wrong and the median shift is unreliable."
+    "External Intervention": "This result is a threshold, not a forecast of 60. The outcome stays at 50 while the spoiler's capability is 49.6 or less and jumps to 60 at 49.7 or more, so the scenario's value of 50 sits just past the line. Capability +15 is a stand-in for a coordinated diplomatic-plus-economic push; whether real pressure clears the line matters more than its exact size."
     "Loyalist Defection": "The model treats SoftLoyalists moving from 25 to 40 as exogenous. In practice that move is triggered by signals (polling, capital flight, peer pressure) the model does not represent — the scenario's interest is in what happens after the move, not in predicting whether it occurs."
 
 prediction:
   range: "50–60"
   range_low: 50.0
   range_high: 60.0
-  range_label: "Baseline holds at 50; moderate external pressure shifts the median to 60 because the External Spoiler's added capability tips the Condorcet vote."
+  range_label: "The baseline holds at 50. External pressure that lifts the spoiler's capability from 35 to 49.7 or more tips the outcome to 60; short of that, it stays at 50."
   items:
     - "The baseline outcome holds at 50.0 if the institutional arbiter retains legitimacy. The active blocs polarize sharply (loyalist bloc to 5, rebel bloc to 95) but the arbiter anchors the median at 50."
     - "A soft-loyalist defection (SoftLoyalists shifting from 25 to 40) does not move the median (still 50.0), but the now-larger loyalist bloc pulls the CabinetModerate all the way down to 5 in addition to swallowing SoftLoyalists. The InstitutionalArbiter still anchors the median; the weighted mean drops to 49.4 as the loyalist bloc gains numerical weight."
-    - "Moderate external pressure (ExternalSpoiler capability rising from 35 to 50) DOES move the median: from 50 to 60. The escalated capability pulls the CabinetModerate AND the InstitutionalArbiter all the way down into the loyalist bloc at 5, leaving SoftRebels at 60 as the new Condorcet median. This is the most informative scenario — it shows where the institutional anchor breaks under capability shocks to external spoilers."
-    - "Q sensitivity is robust at the median level: the median remains at 50.0 whether the analyst sets Q=0.3 (more fragile equilibrium) or Q=0.7 (more sticky equilibrium). The forecast is structural, not Q-dependent."
+    - "External pressure moves the outcome only past a threshold. Raising the ExternalSpoiler's capability from 35 leaves the median at 50 up to 49.6; from 49.7 it is 60. The jump happens at the starting positions, before any bargaining: enough power then sits above 50 to move the weighted median from the arbiter to SoftRebels. During bargaining the CabinetModerate and InstitutionalArbiter are pulled down to the loyalist bloc at 5, which leaves the loyalist side just short of half the power, so 60 holds by 0.03% of it. A 5-point change to the capability or salience of any one of the ten actors tips it, and every such change we re-ran settled back at 50. Treat 60 as the far side of a tipping point, not a stable second forecast."
+    - "The median stays at 50.0 at both neighboring Q values tested, Q=0.3 (more fragile equilibrium) and Q=0.7 (more sticky equilibrium). Two values cannot show that the forecast is independent of Q; a finer sweep would be needed before calling it structural."
   confidence_pct: 55
-  confidence_note: "Moderate confidence. The structural finding (institutional median anchoring at 50) is robust against the loyalist-defection perturbation and Q sensitivity, but the External Intervention scenario shows the anchor can break under capability shocks to spoiler actors."
+  confidence_note: "The analyst's judgment, not a model output: moderate confidence. The 50 result holds under the loyalist-defection scenario and at Q=0.3 and 0.7, but it sits about 15 capability points from a tipping point: external pressure that lifts the spoiler's capability to 49.7 moves the outcome to 60."
   bottom_line: |
-    The crisis most likely settles at 50 on the spectrum if the institutional arbiter
-    retains legitimacy. A moderate capability boost to an external spoiler is enough to
-    shift the Condorcet outcome from 50 to 60 — the institutional anchor is not
-    unconditional. Polarization is sharp throughout (0.76+ in every scenario).
+    The crisis most likely settles at 50 on the spectrum while the institutional arbiter
+    retains legitimacy. The result has a known breaking point: external pressure that lifts
+    the spoiler's capability from 35 to about 50 tips the outcome to 60, and on the far side
+    of that line the result is fragile. Polarization is sharp throughout (0.76+ in every
+    scenario).
   caveats:
     - "Parameter estimates are illustrative analytical judgments authored for the sample, not measurements from a real situation."
     - "Capability is held constant across rounds. In a real crisis, capability can degrade rapidly (capital flight, security-service defections, sanctions enforcement) or escalate suddenly (foreign intervention)."

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import warnings
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -23,9 +24,11 @@ from predictioneers_game.generate_presentation import (
     _resolve_skill_version,
     _script_json,
     check_degeneracy,
+    collect_cautions,
     content_warnings,
     default_template_dir,
     main,
+    reader_cautions,
     render,
     validate_content,
     validate_model,
@@ -34,17 +37,50 @@ from predictioneers_game.generate_presentation import (
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def _minimal_model_json(tmp_path: Path, *, include_q_sensitivity: bool = False) -> Path:
+MINIMAL_ACTORS = (
+    ("Alpha", 80, 60, 80),
+    ("Beta", 20, 50, 70),
+    ("Gamma", 50, 55, 60),
+)
+# Inputs for which the engine itself raises each warning (one round, to
+# match the round_narratives in minimal_content.yaml).
+COLOCATED_ACTORS = (("Alpha", 50, 60, 70), ("Beta", 50, 40, 80), ("Gamma", 50, 50, 50))
+NEAR_AGREEMENT_ACTORS = (
+    ("Alpha", 48, 60, 70),
+    ("Beta", 50, 40, 80),
+    ("Gamma", 52, 50, 50),
+)
+KNIFE_EDGE_ACTORS = (("Alpha", 0, 50, 100), ("Beta", 100, 50, 100), ("Gamma", 50, 1, 1))
+
+
+def _minimal_model_json(
+    tmp_path: Path,
+    *,
+    include_q_sensitivity: bool = False,
+    actors: tuple[tuple[str, float, float, float], ...] = MINIMAL_ACTORS,
+) -> Path:
     model = BDMModel(
         status_quo_probability=0.6,
         q_rationale="Moderate status-quo bias for presentation smoke test",
     )
-    model.add_actor("Alpha", position=80, capability=60, salience=80, color="#4a7fb5")
-    model.add_actor("Beta", position=20, capability=50, salience=70, color="#2d6060")
-    model.add_actor("Gamma", position=50, capability=55, salience=60, color="#a87232")
-    if include_q_sensitivity:
-        model.run_q_sensitivity(num_rounds=1)
-    results = model.run(num_rounds=1)
+    colors = ("#4a7fb5", "#2d6060", "#a87232")
+    for (name, position, capability, salience), color in zip(
+        actors, colors, strict=True
+    ):
+        model.add_actor(
+            name,
+            position=position,
+            capability=capability,
+            salience=salience,
+            color=color,
+        )
+    # Tests that build a degenerate or knife-edge model check the renderer's
+    # output, not the engine's UserWarnings.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        if include_q_sensitivity:
+            model.run_q_sensitivity(num_rounds=1)
+        results = model.run(num_rounds=1)
     all_results = {"baseline": results}
     path = tmp_path / "model.json"
     path.write_text(model.export_model(all_results), encoding="utf-8")
@@ -526,28 +562,53 @@ def test_check_degeneracy_returns_empty_when_clean() -> None:
     assert check_degeneracy(data) == []
 
 
-def test_check_degeneracy_labels_baseline_and_scenarios() -> None:
+def test_check_degeneracy_labels_each_run_once() -> None:
+    # export_model() writes the baseline twice: at the top level and under
+    # scenarios["baseline"]. Its warnings must be reported once.
     data = {
         "degeneracy_warnings": ["TOTAL_CONVERGENCE: all at 50.0."],
-        "position_history": {"A": [50.0], "B": [50.0]},
+        "scenarios": {
+            "baseline": {"degeneracy_warnings": ["TOTAL_CONVERGENCE: all at 50.0."]},
+            "alt": {"degeneracy_warnings": ["LOW_POLARIZATION: span 0.03."]},
+        },
+    }
+    assert check_degeneracy(data) == [
+        "[baseline] TOTAL_CONVERGENCE: all at 50.0.",
+        "[alt] LOW_POLARIZATION: span 0.03.",
+    ]
+
+
+def test_check_degeneracy_does_not_rederive_engine_checks() -> None:
+    # The engine is the only detector: identical final positions and a low
+    # polarization index are not flagged unless the engine flagged them.
+    data = {
+        "degeneracy_warnings": [],
+        "position_history": {"A": [40.0, 50.0], "B": [60.0, 50.0]},
         "polarization_index": 0.0,
         "scenarios": {
-            "baseline": {
+            "alt": {
                 "actors": {"A": 50.0, "B": 50.0},
                 "degeneracy_warnings": [],
-                "polarization_index": 0.0,
-            },
-            "alt": {
-                "actors": {"A": 60.0, "B": 50.0},
-                "degeneracy_warnings": [],
-                "polarization_index": 0.03,
+                "polarization_index": 0.01,
             },
         },
     }
-    out = check_degeneracy(data)
-    assert any("[baseline] TOTAL_CONVERGENCE" in w for w in out)
-    assert any("[alt] LOW_POLARIZATION" in w for w in out)
-    assert all(w.startswith("[") for w in out)
+    assert check_degeneracy(data) == []
+
+
+def test_collect_cautions_labels_each_run_once() -> None:
+    data = {
+        "cautions": ["UNSTABLE_MEDIAN: moves."],
+        "scenarios": {
+            "baseline": {"cautions": ["UNSTABLE_MEDIAN: moves."]},
+            "alt": {"cautions": ["KNIFE_EDGE_MEDIAN: tips."]},
+            "calm": {"cautions": []},
+        },
+    }
+    assert collect_cautions(data) == [
+        "[baseline] UNSTABLE_MEDIAN: moves.",
+        "[alt] KNIFE_EDGE_MEDIAN: tips.",
+    ]
 
 
 def test_main_refuses_to_render_degenerate(
@@ -612,16 +673,9 @@ def test_main_detects_per_scenario_degeneracy(
     model_path = _minimal_model_json(tmp_path)
     model = json.loads(model_path.read_text(encoding="utf-8"))
     model["scenarios"]["alt_scenario"] = {
+        **model["scenarios"]["baseline"],
         "title": "Alt",
         "description": "Synthetic test scenario",
-        "prediction": 50.0,
-        "median": 50.0,
-        "mean": 50.0,
-        "actors": {"Alpha": 50.0, "Beta": 50.0, "Gamma": 50.0},
-        "converged": True,
-        "ever_moved": True,
-        "convergence_round": 1,
-        "polarization_index": 0.0,
         "degeneracy_warnings": ["TOTAL_CONVERGENCE: all 3 actors share position."],
     }
     model_path.write_text(json.dumps(model), encoding="utf-8")
@@ -641,68 +695,270 @@ def test_main_detects_per_scenario_degeneracy(
     assert "[alt_scenario] TOTAL_CONVERGENCE" in err
 
 
-def test_main_backstop_total_convergence(
+@pytest.mark.parametrize(
+    ("actors", "code"),
+    [
+        (COLOCATED_ACTORS, "TOTAL_CONVERGENCE"),
+        (NEAR_AGREEMENT_ACTORS, "LOW_POLARIZATION"),
+    ],
+)
+def test_main_refuses_what_the_engine_flags(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    actors: tuple[tuple[str, float, float, float], ...],
+    code: str,
+) -> None:
+    # End to end: the engine detects, export_model() records, main() refuses.
+    model_path = _minimal_model_json(tmp_path, actors=actors)
+    output_path = tmp_path / "presentation.html"
+
+    exit_code = _run_main(
+        monkeypatch,
+        [model_path, FIXTURES / "minimal_content.yaml", "-o", output_path],
+    )
+
+    assert exit_code == EXIT_DEGENERATE
+    assert not output_path.exists()
+    err = capsys.readouterr().err
+    assert f"[baseline] {code}" in err
+    assert err.count(f"] {code}") == 1  # the baseline's copy is not repeated
+
+
+def test_main_rejects_a_model_from_an_older_engine(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    # Engines before 0.7.0 did not check LOW_POLARIZATION, so their files
+    # cannot be trusted to have passed every degeneracy check.
     model_path = _minimal_model_json(tmp_path)
     model = json.loads(model_path.read_text(encoding="utf-8"))
-    model.pop("degeneracy_warnings", None)
-    for scen in model["scenarios"].values():
-        scen.pop("degeneracy_warnings", None)
-    # Keep round 0: validation checks it against each actor's pos.
-    for actor_name, history in list(model["position_history"].items()):
-        model["position_history"][actor_name] = [history[0]] + [50.0] * (
-            len(history) - 1
+    for section in (model, *model["scenarios"].values()):
+        for key in ("cautions", "median_stability", "median_pivot"):
+            section.pop(key)
+    _write_json(model_path, model)
+
+    exit_code = _run_main(
+        monkeypatch,
+        [
+            model_path,
+            FIXTURES / "minimal_content.yaml",
+            "-o",
+            tmp_path / "presentation.html",
+        ],
+    )
+
+    assert exit_code == EXIT_INPUT_VALIDATION
+    err = capsys.readouterr().err
+    assert "older than 0.7.0" in err
+    assert "cautions, median_pivot, median_stability" in err
+
+
+def test_main_prints_cautions_and_still_renders(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_path = _minimal_model_json(tmp_path, actors=KNIFE_EDGE_ACTORS)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    assert model["cautions"]  # the fixture must exercise the caution path
+    output_path = tmp_path / "presentation.html"
+
+    exit_code = _run_main(
+        monkeypatch,
+        [model_path, FIXTURES / "minimal_content.yaml", "-o", output_path],
+    )
+
+    assert exit_code == EXIT_OK
+    err = capsys.readouterr().err
+    for caution in model["cautions"]:
+        assert f"CAUTION: [baseline] {caution}" in err
+    assert "Degenerate" not in err
+    html = output_path.read_text(encoding="utf-8")
+    assert '<span class="model-cautions-label">Model cautions</span>' in html
+
+
+def test_render_shows_degenerate_banner_and_citation_line(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    model["degeneracy_warnings"] = ["TOTAL_CONVERGENCE: <b>Alpha</b> & co agree."]
+    _write_json(model_path, model)
+
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
+
+    # Once in the hero, once in the prediction box.
+    assert html.count('aria-label="Degenerate run warning"') == 2
+    assert "Degenerate run · not a valid forecast" in html
+    assert (
+        "[baseline] TOTAL_CONVERGENCE: &lt;b&gt;Alpha&lt;/b&gt; &amp; co agree." in html
+    )
+    assert "<b>Alpha</b>" not in html
+    citation = re.search(r'id="citationBlock">(.*?)</pre>', html, re.S)
+    assert citation is not None
+    assert (
+        citation.group(1)
+        .rstrip()
+        .endswith(
+            "DEGENERATE RUN: rendered despite degeneracy warnings; not a valid forecast"
         )
-    for scen in model["scenarios"].values():
-        scen["actors"] = dict.fromkeys(scen["actors"], 50.0)
-    model_path.write_text(json.dumps(model), encoding="utf-8")
-
-    exit_code = _run_main(
-        monkeypatch,
-        [
-            model_path,
-            FIXTURES / "minimal_content.yaml",
-            "-o",
-            tmp_path / "presentation.html",
-        ],
     )
 
-    assert exit_code == EXIT_DEGENERATE
-    err = capsys.readouterr().err
-    assert "TOTAL_CONVERGENCE" in err
-    assert "(derived)" in err
+
+def test_render_clean_run_has_no_banner_or_cautions(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    assert model["degeneracy_warnings"] == []
+    assert model["cautions"] == []
+
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
+
+    assert 'aria-label="Degenerate run warning"' not in html
+    assert "DEGENERATE RUN" not in html
+    assert '<span class="model-cautions-label">Model cautions</span>' not in html
+    assert 'class="prediction-axis-spread"' not in html
 
 
-def test_main_backstop_low_polarization(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def _flip(
+    actor: str, parameter: str, value: float, start: float, end: float
+) -> dict[str, Any]:
+    return {
+        "actor": actor,
+        "parameter": parameter,
+        "value": value,
+        "start_median": start,
+        "end_median": end,
+    }
+
+
+def test_reader_cautions_follow_the_engine_fields() -> None:
+    run = {
+        "median_stability": {
+            "extra_rounds": 8,
+            "min": 7.0,
+            "max": 9.899,
+            "range": 2.899,
+            "stable": False,
+        },
+        "median_pivot": {
+            "position": 9.699,
+            "actors": ["France"],
+            "slack_share": 0.0037,
+            "step": 5.0,
+            "flips": [
+                _flip("A", "capability", 45.0, 4.0, 4.0),
+                _flip("A", "salience", 95.0, 10.0, 9.699),
+                _flip("C", "capability", 0.0, 9.699, 10.0),
+                _flip("D", "salience", 5.0, 4.0, 4.0),
+            ],
+        },
+    }
+
+    notes = reader_cautions(run)
+
+    assert [note["label"] for note in notes] == ["Unstable median", "Knife-edge median"]
+    assert "8 more rounds moves the median between 7.0 and 9.9" in notes[0]["text"]
+    assert "0.37% of total effective power" in notes[1]["text"]
+    assert "a 5-point change" in notes[1]["text"]
+    assert "one of 3 actors tips it" in notes[1]["text"]
+    assert (
+        "A's capability at 45; A's salience at 95; C's capability at 0; and 1 more)"
+        in notes[1]["text"]
+    )
+    # Flips are static checks: the note never claims a settled outcome.
+    assert "gives" not in notes[1]["text"]
+    assert "takes a new run of the model" in notes[1]["text"]
+
+    run["median_stability"]["stable"] = True
+    run["median_pivot"]["flips"] = []
+    assert reader_cautions(run) == []
+
+
+def test_render_shows_model_cautions_escaped(tmp_path: Path) -> None:
+    actors = (("<Alpha>", 0, 50, 100), *KNIFE_EDGE_ACTORS[1:])
+    model_path = _minimal_model_json(tmp_path, actors=actors)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    assert not model["median_stability"]["stable"]
+    assert model["median_pivot"]["flips"]
+
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
+
+    box = html[html.index('<div class="prediction-box') :]
+    box = box[: box.index('<ul class="prediction-items">')]
+    assert "<strong>Unstable median.</strong>" in box
+    assert "<strong>Knife-edge median.</strong>" in box
+    assert "<Alpha>" not in box
+    assert 'class="prediction-axis-spread"' in box
+    # Every scenario carries its own reader notes for the scenario card.
+    match = re.search(r"const scenarioData = (\{.*?\});\n", html, re.S)
+    assert match is not None
+    scenarios = json.loads(match.group(1))
+    assert [note["label"] for note in scenarios["baseline"]["cautions"]] == [
+        "Unstable median",
+        "Knife-edge median",
+    ]
+
+
+def test_render_marks_the_model_median_on_the_prediction_axis(tmp_path: Path) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    final_median = model["median_positions"][-1]
+
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
+
+    assert (
+        f'<div class="prediction-axis-median" style="left:{final_median:.2f}%;"></div>'
+        in html
+    )
+    assert f"Model median {final_median:.1f}" in html
+    assert "Analyst's range 45\u201355" in html  # en dash
+
+
+@pytest.mark.parametrize(
+    ("stability", "expected"),
+    [
+        (
+            {"extra_rounds": 1, "min": 50.0, "max": 50.0, "range": 0.0, "stable": True},
+            "1 more round leave the median at 50.0.",
+        ),
+        (
+            {"extra_rounds": 1, "min": 49.0, "max": 51.0, "range": 2.0, "stable": True},
+            "1 more round keep the median between 49.0 and 51.0.",
+        ),
+        (
+            {
+                "extra_rounds": 1,
+                "min": 40.0,
+                "max": 60.0,
+                "range": 20.0,
+                "stable": False,
+            },
+            "1 more round move the median between 40.0 and 60.0; see the cautions",
+        ),
+    ],
+)
+def test_render_convergence_card_reports_median_stability(
+    tmp_path: Path, stability: dict[str, Any], expected: str
 ) -> None:
     model_path = _minimal_model_json(tmp_path)
     model = json.loads(model_path.read_text(encoding="utf-8"))
-    model.pop("degeneracy_warnings", None)
-    for scen in model["scenarios"].values():
-        scen.pop("degeneracy_warnings", None)
-        scen["polarization_index"] = 0.02
-    model["polarization_index"] = 0.02
-    model_path.write_text(json.dumps(model), encoding="utf-8")
+    model["median_stability"] = stability
+    _write_json(model_path, model)
 
-    exit_code = _run_main(
-        monkeypatch,
-        [
-            model_path,
-            FIXTURES / "minimal_content.yaml",
-            "-o",
-            tmp_path / "presentation.html",
-        ],
-    )
+    html = render(model_path, FIXTURES / "minimal_content.yaml")
 
-    assert exit_code == EXIT_DEGENERATE
-    err = capsys.readouterr().err
-    assert "LOW_POLARIZATION" in err
+    # The positions sentence ends with a full stop and a space, not a
+    # round number run into the next sentence ("round 4.8 more rounds").
+    assert re.search(r"(round \d+|final round)\. " + re.escape(expected), html)
+    assert "Did not converge" not in html
+
+
+def test_render_labels_confidence_as_the_analysts(tmp_path: Path) -> None:
+    html = render(_minimal_model_json(tmp_path), FIXTURES / "minimal_content.yaml")
+
+    assert "Analyst Confidence" in html
+    assert "Model Confidence" not in html
+    assert "no published out-of-sample validation" in html
 
 
 def _set_path(data: dict[str, Any], dotted: str, value: Any) -> None:
@@ -896,6 +1152,43 @@ def _drop_scenario_actor(model: dict[str, Any]) -> None:
             lambda m: m["actors"].append(dict(m["actors"][0])),
             "'Alpha' appears more than once",
             id="duplicate-actor",
+        ),
+        pytest.param(
+            lambda m: m["scenarios"]["baseline"].pop("degeneracy_warnings"),
+            r"scenarios\['baseline'\] missing keys: \['degeneracy_warnings'\]",
+            id="scenario-without-warnings",
+        ),
+        pytest.param(
+            lambda m: m.update(cautions=None),
+            "cautions must be a list of strings, got null",
+            id="cautions-null",
+        ),
+        pytest.param(
+            lambda m: m["median_stability"].update(stable="yes"),
+            r"median_stability\.stable must be true or false",
+            id="stability-flag-text",
+        ),
+        pytest.param(
+            lambda m: m["median_stability"].update(extra_rounds=None),
+            r"median_stability\.extra_rounds must be an integer",
+            id="stability-rounds-null",
+        ),
+        pytest.param(
+            lambda m: m["scenarios"]["baseline"].update(median_pivot=[]),
+            r"scenarios\['baseline'\]\.median_pivot must be a mapping",
+            id="scenario-pivot-list",
+        ),
+        pytest.param(
+            lambda m: m["median_pivot"].update(
+                flips=[_flip("Alpha", "position", 1, 2, 2)]
+            ),
+            r"median_pivot\.flips\[0\] must have",
+            id="pivot-flip-bad-parameter",
+        ),
+        pytest.param(
+            lambda m: m["median_pivot"].pop("step"),
+            r"median_pivot\.step must be a number",
+            id="pivot-without-step",
         ),
     ],
 )

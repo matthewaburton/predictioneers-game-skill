@@ -61,13 +61,16 @@ their 2011 paper [*Unravelling Bueno De Mesquita's Group Decision Model*](https:
 The skill's [methodology documentation](skill/references/methodology.md)
 provides details on interpretation choices for Q (status-quo probability),
 zero-denominator probabilities, tie handling, and offer selection. It also
-lists the six known failure modes (total convergence, post-convergence
-oscillation, Q-near-1 stalemate, clustered-position median rigidity,
-uniform-risk degeneracy, and orientation sensitivity) so analysts know when
-a numerical result needs a closer look before it is treated as a
-prediction. The engine detects the first two automatically
-(`TOTAL_CONVERGENCE`, `POST_CONVERGENCE_OSCILLATION`), and the renderer
-refuses to build a report from a flagged run unless overridden. The other
+lists the known failure modes (total convergence, post-convergence
+oscillation, low polarization, an unstable median, a knife-edge median,
+Q-near-1 stalemate, clustered-position median rigidity, uniform-risk
+degeneracy, and orientation sensitivity) so analysts know when a numerical
+result needs a closer look before it is treated as a prediction. The engine
+detects the first five. Three are degeneracy warnings (`TOTAL_CONVERGENCE`,
+`POST_CONVERGENCE_OSCILLATION`, `LOW_POLARIZATION`): the renderer refuses
+to build a report from a flagged run unless overridden. Two are cautions
+(`UNSTABLE_MEDIAN`, `KNIFE_EDGE_MEDIAN`): the report shows them next to the
+forecast, which should then be read as a range or a threshold. The other
 four are diagnostics the analyst checks by hand.
 
 ### Agent Skill Packaging

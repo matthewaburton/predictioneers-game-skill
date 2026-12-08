@@ -222,8 +222,8 @@ def build_model() -> BDMModel:
         description=(
             "Foreign-government pressure escalates from diplomatic to "
             "economic tools, raising effective capability from 35 to 50. "
-            "Tests how a moderate escalation of external leverage shifts "
-            "the outcome without overwhelming the institutional center."
+            "Tests whether a moderate escalation of external leverage is "
+            "enough to move the outcome off the institutional center."
         ),
     )
     return model

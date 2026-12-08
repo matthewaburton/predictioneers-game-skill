@@ -4,7 +4,7 @@ This document describes the YAML/JSON schema expected by `scripts/generate_prese
 
 The generator consumes two files:
 
-1. **Model JSON** — produced by `BDMModel.export_model(all_results)`. Contains the numerical results (actors, parameters, position history, median/Condorcet trajectory, scenarios, diagnostic weighted means, Q rationale, convergence diagnostics, polarization index, and optional Q sensitivity). Each scenario entry also records its parameter `changes` and its `median_positions` trajectory, and `engine_version` records the skill version at export, so the file holds everything needed to re-run the baseline and every scenario.
+1. **Model JSON** — produced by `BDMModel.export_model(all_results)`. Contains the numerical results (actors, parameters, position history, median/Condorcet trajectory, scenarios, diagnostic weighted means, Q rationale, convergence diagnostics, polarization index, and optional Q sensitivity). Each scenario entry also records its parameter `changes` and its `median_positions` trajectory, and `engine_version` records the skill version at export, so the file holds everything needed to re-run the baseline and every scenario. The baseline and every scenario also carry four run diagnostics, all required: `degeneracy_warnings` (block rendering), `cautions` (shown on the page, never block), and the `median_stability` and `median_pivot` measurements behind the cautions (`references/methodology.md` section 7). A file exported before 0.7.0 lacks them and must be re-exported.
 2. **Content YAML** — written by Claude after the analysis is complete. Contains all human-written prose, fact cards, and narrative framing.
 
 The split is intentional. The model is mechanical and deterministic; the content is editorial. Keeping them separate keeps prose out of the math, but it does not keep prose current: the prediction range, items and bottom line, round narratives, key finding, and scenario descriptions and caveats usually quote model numbers. **After every re-run, re-check every number the prose quotes.** The renderer warns, without failing, when `prediction.range_low`–`range_high` excludes the model's final median; it cannot check numbers inside prose.
@@ -214,9 +214,10 @@ prediction:
 
 **Notes:**
 - `range` is the human-readable label; use whatever notation reads best (`"28–38"`, `"45-55"`, `"~30"`).
-- `range_low` and `range_high` are the machine-readable band rendered as a translucent overlay on the prediction bar. Both must be floats in `[0, 100]` and `range_low <= range_high`. For a single point estimate, set them equal — the band collapses to a thin marker.
+- `range_low` and `range_high` are the machine-readable band rendered as a translucent overlay on the prediction bar. Both must be floats in `[0, 100]` and `range_low <= range_high`. For a single point estimate, set them equal — the band collapses to a thin marker. The prediction axis also marks the model's final median, and, when the engine raised `UNSTABLE_MEDIAN`, the span that more rounds move it across. If the band leaves out either, the prose should say why.
 - `items` should be parallel in structure (e.g. all start with verbs, or all are noun phrases).
-- `confidence_pct` drives both the bar fill and the displayed percentage.
+- `confidence_pct` is the analyst's subjective probability, in percent, that the outcome falls inside `range_low`–`range_high`. The model doesn't produce it, and the page labels it "Analyst Confidence". It drives both the bar fill and the displayed percentage; `confidence_note` should say what it rests on.
+- The prediction box also lists the engine's cautions for the baseline (unstable or knife-edge median), and each scenario card lists that scenario's. Their text comes from `model.json`, so the prose needn't repeat it, but it shouldn't contradict it: a knife-edge result reads as a threshold, not a point.
 - `caveats` is critical for intellectual honesty. Always include at minimum: parameter uncertainty, static-capability assumption, missing escalation thresholds, perishability. The terminal `caveats` list is the consolidated reference; per-claim caveats live inline via `dynamics_section.key_finding_caveat` and `scenarios_section.scenario_caveats`.
 
 ---

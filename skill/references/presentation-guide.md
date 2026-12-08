@@ -84,7 +84,8 @@ Sensitivity analysis as "what if" questions, followed by the synthesis.
 - Actor comparison bars showing final positions per scenario
 - Q-sensitivity microchart (when `q_sensitivity` is populated)
 - Prediction box with range, plain-language outcomes, and caveats
-- Confidence meter
+- Model cautions (unstable or knife-edge median) in the prediction box and on the scenario card, when the engine raised them
+- Analyst Confidence meter: the analyst's subjective probability that the outcome falls in the range, never labeled as the model's
 - Bottom line callout
 
 **Design notes:**
@@ -230,9 +231,13 @@ Trust-layer features compensate for the absence of an institutional byline. They
 
 The terminal `prediction.caveats` list remains as the consolidated reference index, not the primary surface.
 
-**Prediction band** — a translucent gold band drawn behind the prediction marker on (a) the scenario outcome bar in Act V and (b) a mini-axis under the prediction range number in the prediction box. Driven by `prediction.range_low` and `prediction.range_high` (both required, numeric, in `[0, 100]`). For a point estimate, set them equal — the band collapses to a thin marker. Honest uncertainty is communicated visually, not just as a confidence percentage.
+**Prediction band** — a translucent gold band drawn behind the prediction marker on (a) the scenario outcome bar in Act V and (b) a mini-axis under the prediction range number in the prediction box. Driven by `prediction.range_low` and `prediction.range_high` (both required, numeric, in `[0, 100]`). For a point estimate, set them equal — the band collapses to a thin marker. Honest uncertainty is communicated visually, not just as a confidence percentage. The mini-axis also draws the model's final median as a thin vertical tick and, when the engine raised `UNSTABLE_MEDIAN`, a bar for the span that more rounds move it across, with a key underneath. A reader can then see whether the analyst's band covers what the model says.
 
-**Provenance footer** (`<section id="provenance">`) — a one-sentence blurb, a citation `<pre>`, a Copy button, and a raw model download. It sits after Act V and before the optional `<footer>`. The citation block is five lines of plain text, suitable for pasting into a document or message:
+**Model cautions** (`.model-cautions`) — a dashed gold box listing the engine's non-blocking cautions in reader language: one in the prediction box for the baseline, and one under the scenario card that swaps with the active tab. The text is built from `median_stability` and `median_pivot`, not from the engine's caution strings, which address the analyst. It is set with `textContent` or `|e`, because it names actors.
+
+**Degenerate-run banner** (`.degenerate-banner`) — shown only when the page was rendered despite degeneracy warnings (`--allow-degenerate`): once in the hero and once at the top of the prediction box, listing each warning. It never fades in, so it shows without JavaScript and in print. It is gold, not red, because the palette has no alarm colors. The citation gains a sixth line, `DEGENERATE RUN: …`, so the warning survives a copy and paste.
+
+**Provenance footer** (`<section id="provenance">`) — two short paragraphs, a citation `<pre>`, a Copy button, and a raw model download. It sits after Act V and before the optional `<footer>`. The second paragraph is fixed text: this reconstruction has no published out-of-sample validation, so the result is a structured analysis, not a calibrated probability. The citation block is five lines of plain text, suitable for pasting into a document or message:
 
 1. Title
 2. Attribution
