@@ -4,6 +4,10 @@ Every release of the predictioneers-game skill, newest first. The version policy
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-09
+
+The report's charts now show in Windows high contrast and in a printout made with the browser's default settings, where every bar and dot used to vanish, and the page's colors were measured as a whole: text at 4.5:1 and data marks at 3:1, on screen, in print and in forced colors. The engine's tie reading is magenta rather than an amber that looked like the page's emphasis, the degenerate-run banner looks like a warning, and the renderer notes actor colors a reader may not see. The same inputs give the same forecasts as 0.8.0, and every spec, content file and `model.json` that worked still renders.
+
 ### Added
 
 - **The renderer notes actor colors a reader may not see.** Each actor's color is drawn as a dot and a bar on the page's dark background and, in print, on white paper, and a color must stand out at 3:1 from both to be seen (relative luminance between about 0.11 and 0.30). For each that doesn't, `scripts/generate_presentation.py` prints a `NOTE:` naming the actor, where its color falls short and a color of the same hue that passes (`#205070` becomes `#3d6c8d`), aiming at 3.5:1 so it still stands out from the glow each dot wears on the page. Notes never block and never appear on the page, and colors are not part of the model's fingerprint, so changing one in the spec or in `model.json` changes no number. `references/presentation-guide.md` ("Actor colors") gives the rule.
