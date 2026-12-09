@@ -362,6 +362,34 @@ def test_strict_tie_reading_flips_only_ties(
     assert utilities["t_better"] == t_better
 
 
+@pytest.mark.parametrize(
+    ("i_pos", "j_pos", "median"),
+    [
+        # 0.4 - 0.3 is 0.10000000000000003 but 0.3 - 0.2 is 0.09999999999999998.
+        pytest.param(0.3, 0.2, 0.4, id="noise-puts-the-median-farther"),
+        # 0.3 - 0.2 is 0.09999999999999998 but 0.2 - 0.1 is 0.1.
+        pytest.param(0.2, 0.1, 0.3, id="noise-puts-the-median-nearer"),
+    ],
+)
+@pytest.mark.parametrize(("strict", "t_better"), [(False, 1), (True, 0)])
+def test_no_challenge_tie_is_a_tie_on_an_inexact_scale(
+    i_pos: float, j_pos: float, median: float, strict: bool, t_better: int
+) -> None:
+    """A tie that rounding noise splits still follows the tie rule.
+
+    On 0-1 these target-mirrors-median geometries are off by an ulp, in one
+    direction or the other, so comparing the raw distances let noise pick T.
+    """
+    model = BDMModel(status_quo_probability=0.5, issue_min=0.0, issue_max=1.0)
+    model.add_actor("I", position=i_pos, capability=50, salience=50)
+    model.add_actor("J", position=j_pos, capability=50, salience=50)
+    model._strict_no_challenge_tie = strict
+    utilities = model._base_utilities(
+        model.actors, perspective="I", target="J", median=median, risk=1.0
+    )
+    assert utilities["t_better"] == t_better
+
+
 def test_tie_rule_check_flags_the_sample() -> None:
     """The sample holds at 50 under `<=` and ends at 60 under the strict reading."""
     model = _active_crisis_model(q=0.5)
@@ -972,6 +1000,47 @@ def test_equal_eus_at_distinct_positions_is_stalemate() -> None:
     model = _two_actor_model()
     offer = model._classify_offer(80.0, 20.0, "Alpha", "Beta", 0.5, 0.5)
     assert offer["offer_type"] == "stalemate"
+
+
+def test_positions_a_billionth_of_the_range_apart_are_co_located() -> None:
+    # Compromise arithmetic can leave a target a few billionths of a point
+    # from its challenger. Through 0.7.1 co-location was an absolute 1e-12,
+    # so this pair made a 3e-9 "conflict" that, as the least movement in the
+    # top category, beat every real offer to the target.
+    model = _two_actor_model()
+    offer = model._classify_offer(
+        0.0, 3.4185889879545864e-09, "Alpha", "Beta", 6.454e-06, 2.003e-06
+    )
+    assert offer["offer_type"] == "stalemate"
+
+
+def test_eus_equal_up_to_noise_classify_as_equal() -> None:
+    # Mirror-image pairs have EU_ij == EU_ji in exact arithmetic; noise of an
+    # ulp must not turn the stalemate into a conflict, or the capitulation
+    # (challenger EU equal to the target's loss) into a compromise.
+    model = _two_actor_model()
+    eu = 0.1015166878546182
+    above = math.nextafter(eu, 1.0)
+    assert (
+        model._classify_offer(80.0, 20.0, "Alpha", "Beta", above, eu)["offer_type"]
+        == "stalemate"
+    )
+    assert (
+        model._classify_offer(80.0, 20.0, "Alpha", "Beta", above, -eu)["offer_type"]
+        == "capitulation"
+    )
+
+
+def test_small_real_eus_still_classify() -> None:
+    # EUs shrink with distance, so actors about to converge have EUs near
+    # 1e-9. Those are real, not noise, and must classify as usual.
+    model = _two_actor_model()
+    conflict = model._classify_offer(50.0, 50.000001, "Alpha", "Beta", 1.3e-9, 7.4e-10)
+    assert conflict["offer_type"] == "conflict"
+    compromise = model._classify_offer(
+        50.0, 50.000001, "Alpha", "Beta", 1.03e-9, -9.57e-10
+    )
+    assert compromise["offer_type"] == "compromise"
 
 
 def _orders_model(

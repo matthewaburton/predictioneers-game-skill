@@ -11,7 +11,6 @@ from __future__ import annotations
 import itertools
 import warnings
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -174,9 +173,10 @@ def test_rescaling_the_axis_rescales_the_run(
 
 
 # A target at 90 between challengers at 85 and 95: both moves are 5 points.
-# On 0-100 the distances are exactly equal and the documented tie-break
-# (challenger EU) decides; on 0-1 they are 0.05000000000000004 and
-# 0.04999999999999993, so rounding noise decides instead.
+# On 0-100 the distances are exactly equal; on 0-1 they are
+# 0.05000000000000004 and 0.04999999999999993. The engine compares them as
+# shares of the range with a tolerance, so the documented tie-break
+# (challenger EU) decides on both, not rounding noise.
 EQUIDISTANT_CAST: list[ActorSpec] = [
     ("A0", 90.0, 13.0, 2.0),
     ("A1", 0.0, 86.0, 26.0),
@@ -191,21 +191,50 @@ EQUIDISTANT_CAST: list[ActorSpec] = [
 ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Known bug, for 0.8.0 (it can change forecasts): conflict and "
-        "capitulation offers are chosen by exact float distance, so equal "
-        "moves on a scale that can't store the positions exactly are decided "
-        "by rounding noise, not the documented tie-break. Remove this mark "
-        "with the fix."
-    ),
-)
 def test_equal_moves_are_not_decided_by_rounding_noise() -> None:
     tolerance = 0.0005 * 100 + 0.0005 + 1e-9
     assert _agree(
         _run_on_scale(EQUIDISTANT_CAST, 0.8, 0.0, 100.0, num_rounds=1),
         _run_on_scale(EQUIDISTANT_CAST, 0.8, 0.0, 1.0, num_rounds=1),
+        tolerance,
+    )
+
+
+# Positions on 5-point steps, which binary floating point can't store
+# exactly on these scales (0.05 is not a binary fraction). A run on 0-100
+# and its copy on one of them meet ties that are exact on one side and an
+# ulp off on the other: equal moves, the no-challenge T, co-located actors
+# and mirror-image EUs. Ties are compared with a tolerance, so both must
+# take the same branch. Through 0.7.1 about one cast in ten split on 0-1.
+# Casts need five or more actors for these examples to hit such ties.
+FIVE_POINT_POSITIONS = [float(position) for position in range(0, 101, 5)]
+INEXACT_SCALES = [(0.0, 1.0), (20.0, 30.0), (0.0, 10.0)]
+
+five_point_specs = st.integers(min_value=5, max_value=10).flatmap(
+    lambda n: st.tuples(
+        *[
+            st.tuples(
+                st.just(f"A{index}"),
+                st.sampled_from(FIVE_POINT_POSITIONS),
+                st.sampled_from(GRID_WEIGHTS),
+                st.sampled_from(GRID_WEIGHTS),
+            )
+            for index in range(n)
+        ]
+    )
+)
+
+
+@PROPERTY_SETTINGS
+@given(actors=five_point_specs, q=q_values, scale=st.sampled_from(INEXACT_SCALES))
+def test_rescaling_to_an_inexact_scale_rescales_the_run(
+    actors: tuple[ActorSpec, ...], q: float, scale: tuple[float, float]
+) -> None:
+    issue_min, issue_max = scale
+    tolerance = 0.0005 * 100 / (issue_max - issue_min) + 0.0005 + 1e-9
+    assert _agree(
+        _run_on_scale(actors, q, 0.0, 100.0),
+        _run_on_scale(actors, q, issue_min, issue_max),
         tolerance,
     )
 
