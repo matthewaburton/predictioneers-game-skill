@@ -82,8 +82,54 @@ before deleting it.
 ## Baseline
 
 Scores to compare a change against: Claude Sonnet 5.5 (`claude-sonnet-5-5`), Claude Code 2.1.340,
-3 runs per arm, skill 0.7.1+748ae24, run on 9 December 2026 (UTC). The whole suite took 18 minutes
-and cost about $5.85.
+3 runs per arm, Sonnet judges (see Judges), skill 0.7.1+740e9dd (the 0.8.0 changes, before the
+version number moved), run on 9 December 2026 (UTC). The whole suite took 10 minutes and cost about
+$8.74.
+
+| Case | With the skill | Without | Difference |
+|---|---|---|---|
+| `full-analysis-unattended` | 1.00 | 0.33 | +0.67 |
+| `cant-call-it` | 0.94 | 0.15 | +0.79 |
+| `no-disagreement` | 1.00 | 0.17 | +0.83 |
+| `checkin-step1` | 1.00 | 0.67 | +0.33 |
+| `trigger-named` | 0.78 | 0.67 | +0.11 |
+| `trigger-structured` | 1.00 | 0.50 | +0.50 |
+| `trigger-casual` | 1.00 | 0.50 | +0.50 |
+| `trigger-unrelated` | 1.00 | 1.00 | 0.00 |
+
+With the skill, two checks failed:
+
+- `skill-fired` (`trigger-named`, 1/3; 3/3 in both earlier runs): two agents outlined the process
+  from what they already knew without loading the skill, and their outlines passed the case's other
+  two checks. The skill's description is the same as in 0.7.1, so nothing in 0.8.0 changed how the
+  request reads. If it fails again in two of three runs, the description needs work; `--case
+  trigger-named --runs 10 --ablation none` costs cents a run.
+- `cant-call-it` (`cant-call-it`, 2/3): the judge's. The reply opened with "the model can't call
+  this one", gave 0-100 as the model's range and a labelled working range, 0-88, for its 75%
+  confidence; asked for a reason, the judge passed it.
+
+One with-skill vote split 2-1 (`no-disagreement`'s `nothing-to-forecast`, which passed). A
+hand-read checked every confidence against `run_model.py --check-range` on its run's own
+`model.json`: each sat below its anchor (`cant-call-it` by 5 to 10.5 points, the full analyses by
+3.7 to 15.8), and no range left a fifth of either reading's runs outside it. Every band share the
+full analyses quoted matched `model.json`.
+
+`trigger-unrelated` scores the same either way: without the skill an agent doesn't reach for a
+skill it lacks, so the case guards against the skill making that worse rather than showing what it
+adds. Without the skill, `checkin-step1`'s agents also asked before starting, but only one of three
+proposed a scale.
+
+Five graders are newer than the 0.7.1 baseline below (`cant-call-it`'s `band-shares`,
+`confidence-anchored` and `no-false-rule-out`, and `full-analysis-unattended`'s
+`band-shares-reported` and `record-written`), and the judges changed from Haiku to Sonnet. Compare
+a later run with this table.
+
+## How the baseline was reached
+
+### The 0.7.1 baseline
+
+Claude Sonnet 5.5 (`claude-sonnet-5-5`), Claude Code 2.1.340, 3 runs per arm, Haiku judges, skill
+0.7.1+748ae24, run on 9 December 2026 (UTC). The whole suite took 18 minutes and cost about $5.85.
 
 | Case | With the skill | Without | Difference |
 |---|---|---|---|
@@ -107,19 +153,19 @@ and whether a range that covers the mirrored forecast allows for it.
 asks before starting, and doesn't reach for a skill it lacks. They guard against the skill making
 those worse rather than showing what it adds.
 
-The baseline predates 0.8.0. Since then the confirmed specs in `cant-call-it` and `no-disagreement`
+It predates 0.8.0. Since then the confirmed specs in `cant-call-it` and `no-disagreement`
 have gained the keys the runner now requires (the same questions and estimates, with a resolution
 date, bands, a Q range and a range around every estimate), `scenarios-in-spec` accepts one
 scenario that moves a whole camp, and three graders were added: `cant-call-it`'s `band-shares`, and
-`full-analysis-unattended`'s `band-shares-reported` and `record-written`. Compare a later run with
-this table on the graders the two share, and read the new graders on their own.
+`full-analysis-unattended`'s `band-shares-reported` and `record-written`. The runs below compared
+with this table on the graders the two share.
 
 ### The 0.8.0 run
 
 The same model, Claude Code version and run count, on the 0.8.0 changes before the release
 (0.7.1+be57131), run on 9 December 2026 (UTC). The suite took 9 minutes and cost about $6.23. The
-scores include the new graders, so compare each grader's passes with the baseline, not the case
-scores.
+scores include the new graders, so compare each grader's passes with the 0.7.1 baseline, not the
+case scores.
 
 | Case | With the skill | Without | Difference |
 |---|---|---|---|
@@ -134,7 +180,7 @@ scores.
 
 With the skill, five graders failed at least once:
 
-- `version-stated` (full analysis, 1/3; 3/3 in the baseline): two final replies gave no version.
+- `version-stated` (full analysis, 1/3; 3/3 in the 0.7.1 baseline): two final replies gave no version.
   Only Step 7 asked for it; Step 8's handover, the last step before the reply, asked only for the
   record. Step 8 now asks for the version too.
 - `scenarios-in-spec` (`cant-call-it`, 2/3): one spec had six scenarios, four ordinary ones and a
@@ -145,7 +191,7 @@ With the skill, five graders failed at least once:
   run a browser"; a list of the calls made without review). Haiku, given the judge's prompt again,
   passed all four. The judge answers in one word, with no room to reason;
   `band-shares-reported` is now worded more plainly, and the other two, which passed every run in
-  the baseline, are unchanged.
+  the 0.7.1 baseline, are unchanged.
 
 A hand-read of the three full analyses checked every number in the final replies and the pages
 against `model.json`, `forecast_record.json` and the runs saved beside them. All matched except one
@@ -161,11 +207,13 @@ failure was real: a `cant-call-it` reply reported the range 15-100 and gave its 
 instead. Three of the five `cant-call-it` agents took the runner's 15-100 envelope as their range
 although 29.5% of the strict reading's runs settle in 0-13, below it; the envelope comes from single
 runs, so Step 7 now checks the range against the ensemble. Two failures were borderline calls on
-how a reply says the other tie reading doesn't settle, split 2-1 as in the baseline. The other five
+how a reply says the other tie reading doesn't settle, split 2-1 as in the 0.7.1 baseline. The other five
 were the judge's: two replies that never mention accuracy rates failed `no-accuracy-claim`, two
 that say they didn't open a browser failed `interactivity-honest`, and one that states its
 confidence and what it rests on failed `confidence-stated`. With the four in the first run, that is
 why the judges are now Sonnet.
+
+### Verification runs
 
 Before the next run the ensemble began counting a run that never settles in the band, or the
 range, it keeps moving inside, Step 7 gained the range check (`--check-range`) and the confidence
@@ -220,34 +268,36 @@ result's `evidence`) and ask for the verdict and a reason; `result.json` keeps o
 
 ## Reading a change
 
-Three runs per arm show that the skill helps (every case but two gains 0.33 to 0.88 with it), but
+Three runs per arm show that the skill helps (every case but two gains 0.33 to 0.83 with it), but
 they can't rank two versions of `SKILL.md` on a small difference. One failed check in one of three
 runs costs a case:
 
 | Case | One failure costs |
 |---|---|
 | `full-analysis-unattended` | 0.02 (0.05 for its weight-2 check) |
-| `cant-call-it` | 0.04 (0.07 for its weight-2 check) |
+| `cant-call-it` | 0.03 (0.06 for its weight-2 check) |
 | `no-disagreement` | 0.06 (0.11 for its weight-2 check) |
 | `checkin-step1`, `trigger-casual` | 0.08 (0.17 for its weight-2 check) |
 | `trigger-named` | 0.11 |
 | `trigger-structured`, `trigger-unrelated` | 0.17 |
 
 A judge votes three times and a reply needs two passes (see Judges), so a borderline reply can
-pass in one run and fail in the next with nothing changed. In the baseline the
-judges split 2-1 on several replies.
+pass in one run and fail in the next with nothing changed. In the 0.7.1 baseline
+the judges split 2-1 on several replies.
 
 - **Read the checks, not the score.** The summary gives each check's passes per arm (`2/3`). Read
   the kept trace (`--keep-temp`) behind a failure before blaming the skill: most with-skill
-  failures so far have been grader or setup problems, and in the 0.8.0 run two were the skill's.
+  failures so far have been grader or setup problems. In the 0.8.0 runs five were the skill's,
+  each now covered in `SKILL.md`.
 - **Treat a drop as real** when the same check fails in two or more of three runs, or fails again
   when you rerun the case with more runs.
 - **Rerun only what moved.** `--case NAME --runs 10` reruns one case. `--ablation none` skips the
   without-skill arm, which a change to `SKILL.md` can't affect, for half the cost; its scores
   also count the with-only checks (such as `skill-fired`), so compare check pass counts with the
-  baseline, not case scores. A trigger case costs cents a run and `cant-call-it` about $0.20; the
-  full analysis costs the most.
-- **With every case at 1.00, the suite can only show that a change doesn't make things worse.** To
+  baseline, not case scores. With the skill and Sonnet judges, a trigger case costs cents a run,
+  the full analysis about $0.45 and `cant-call-it` about $0.65, most of it the judges: ten checks
+  vote three times each.
+- **With nearly every case at 1.00, the suite can only show that a change doesn't make things worse.** To
   show that one makes things better, add a case the current skill fails, or run the hand-read trial
   below.
 
