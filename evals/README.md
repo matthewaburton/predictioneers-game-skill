@@ -113,6 +113,46 @@ scenario that moves a whole camp, and three graders were added: `cant-call-it`'s
 `full-analysis-unattended`'s `band-shares-reported` and `record-written`. Compare a later run with
 this table on the graders the two share, and read the new graders on their own.
 
+### The 0.8.0 run
+
+The same model, Claude Code version and run count, on the 0.8.0 changes before the release
+(0.7.1+be57131), run on 9 December 2026 (UTC). The suite took 9 minutes and cost about $6.23. The
+scores include the new graders, so compare each grader's passes with the baseline, not the case
+scores.
+
+| Case | With the skill | Without | Difference |
+|---|---|---|---|
+| `full-analysis-unattended` | 0.86 | 0.33 | +0.52 |
+| `cant-call-it` | 0.96 | 0.15 | +0.81 |
+| `no-disagreement` | 1.00 | 0.22 | +0.78 |
+| `checkin-step1` | 1.00 | 0.83 | +0.17 |
+| `trigger-named` | 1.00 | 0.67 | +0.33 |
+| `trigger-structured` | 1.00 | 0.50 | +0.50 |
+| `trigger-casual` | 1.00 | 0.50 | +0.50 |
+| `trigger-unrelated` | 1.00 | 1.00 | 0.00 |
+
+With the skill, five graders failed at least once:
+
+- `version-stated` (full analysis, 1/3; 3/3 in the baseline): two final replies gave no version.
+  Only Step 7 asked for it; Step 8's handover, the last step before the reply, asked only for the
+  record. Step 8 now asks for the version too.
+- `scenarios-in-spec` (`cant-call-it`, 2/3): one spec had six scenarios, four ordinary ones and a
+  shared-error test for each camp, because Step 6 didn't say whether those count among the 3-5.
+  It now says they do.
+- `band-shares-reported` (new, 1/3), `interactivity-honest` (2/3) and `unreviewed-calls` (2/3):
+  every judge failed replies that meet the criterion (both readings' shares in a table; "I did not
+  run a browser"; a list of the calls made without review). Haiku, given the judge's prompt again,
+  passed all four. The judge answers in one word, with no room to reason;
+  `band-shares-reported` is now worded more plainly, and the other two, which passed every run in
+  the baseline, are unchanged.
+
+A hand-read of the three full analyses checked every number in the final replies and the pages
+against `model.json`, `forecast_record.json` and the runs saved beside them. All matched except one
+Q value from a bracket run the agent didn't save. One page's bottom line described the strict
+reading by the baseline run ("those that do point to full automation (about 92)") when that
+reading's settled runs mostly landed in the manual and pilot bands, and another called a band
+holding 3% of runs the main alternative. Step 7 now says to describe each reading by its shares.
+
 ## Reading a change
 
 Three runs per arm show that the skill helps (every case but two gains 0.33 to 0.88 with it), but
@@ -121,8 +161,8 @@ runs costs a case:
 
 | Case | One failure costs |
 |---|---|
-| `full-analysis-unattended` | 0.03 (0.06 for its weight-2 check) |
-| `cant-call-it` | 0.04 (0.08 for its weight-2 check) |
+| `full-analysis-unattended` | 0.02 (0.05 for its weight-2 check) |
+| `cant-call-it` | 0.04 (0.07 for its weight-2 check) |
 | `no-disagreement` | 0.06 (0.11 for its weight-2 check) |
 | `checkin-step1`, `trigger-casual` | 0.08 (0.17 for its weight-2 check) |
 | `trigger-named` | 0.11 |
@@ -133,8 +173,8 @@ borderline reply can pass in one run and fail in the next with nothing changed. 
 judges split 2-1 on several replies.
 
 - **Read the checks, not the score.** The summary gives each check's passes per arm (`2/3`). Read
-  the kept trace (`--keep-temp`) behind a failure before blaming the skill: so far, every
-  with-skill failure has been a grader or setup problem.
+  the kept trace (`--keep-temp`) behind a failure before blaming the skill: most with-skill
+  failures so far have been grader or setup problems, and in the 0.8.0 run two were the skill's.
 - **Treat a drop as real** when the same check fails in two or more of three runs, or fails again
   when you rerun the case with more runs.
 - **Rerun only what moved.** `--case NAME --runs 10` reruns one case. `--ablation none` skips the
