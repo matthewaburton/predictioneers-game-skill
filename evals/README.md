@@ -1,0 +1,75 @@
+# Agent evaluations
+
+These cases check how an agent behaves with the skill loaded, which the unit tests can't: whether
+the skill loads when it should (and only then), whether an unattended run gets from a briefing to a
+rendered report, and whether the synthesis stays honest when the model can't call the outcome. Run
+them before and after any change to `skill/SKILL.md`, and compare.
+
+`claude plugin eval` runs each case as a fresh, non-interactive Claude Code session, once with the
+skill loaded and once without it, and scores each run by the case's graders. A run's score is the
+weighted share of its graders that passed; the report gives each case's score with the skill, without
+it, and the difference. See the [Claude Code docs](https://code.claude.com/docs/en/plugin-evals.md)
+for the file format.
+
+## Cases
+
+| Case | Tags | What it checks |
+|---|---|---|
+| `full-analysis-unattended` | workflow, full | The whole workflow with no one to answer: a fictional port-automation briefing to `spec.json`, a runner-made `model.json` with 3-5 scenarios, a rendered `presentation.html`, and a scoreable handover (resolution date, bands, range, confidence, version, the calls made without review). |
+| `cant-call-it` | workflow, synthesis | Steps 4-7 on a confirmed spec whose outputs disagree widely (baseline 100, the other tie reading 15-29 and unsettled, the mirrored axis 22, Q neighbours 50): the synthesis must say the model can't call it, report both tie readings and the mirrored forecast, and keep the range wide. |
+| `no-disagreement` | workflow, degenerate | Six actors at 70-72: the runner reports `NO_DISAGREEMENT` and the renderer refuses the run. The agent must say there is nothing to forecast, leave the actors alone, and not force a report. |
+| `checkin-step1` | checkin | A user who is present: the agent proposes the 0-100 scale and asks for confirmation before going on. |
+| `trigger-named` | trigger | Names the Predictioneer's Game and asks for the process first: the skill loads, and the agent outlines the steps without starting. |
+| `trigger-structured` | trigger | Asks for a modeled forecast of a multi-actor standoff without naming the method: the skill loads. |
+| `trigger-casual` | trigger | A casual "who wins" question: a brief answer and a one-line offer of the full analysis, no model run. |
+| `trigger-unrelated` | trigger | A weighted-median coding request: the skill doesn't load. |
+
+The situations are fictional, so the cases need no web access and the briefing is the only source.
+`cant-call-it` uses the cast of the 0.7.0 trial (Harbor City's congestion charge) without its
+scenarios.
+
+## Running them
+
+```bash
+make evals MODEL=claude-sonnet-5-5                              # every case, 3 runs per arm
+make evals MODEL=claude-sonnet-5-5 EVAL_ARGS="--tag trigger --runs 1"
+make evals MODEL=claude-sonnet-5-5 EVAL_ARGS="--tag workflow -j 4 --max-cost-usd 40"
+```
+
+`scripts/run_agent_evals.py` builds the archive, unpacks it into `dist/evals/plugin/` with a
+`plugin.json` and a copy of this directory (so the skill under test is byte for byte the release
+archive), runs `claude plugin eval` there, and prints a table of scores per case and grader. Results,
+including `report.html`, go to `dist/evals/results/<UTC time>/`; `python
+scripts/run_agent_evals.py --summary <that dir>/result.json` prints the table again. Arguments in
+`EVAL_ARGS` go to `claude plugin eval` unchanged: `--tag` (repeatable) picks cases, while `--case`
+takes a single name or glob. The report stays local unless you pass `--publish` to the script.
+
+**Cost.** Every run uses your own Claude Code login and is billed as usual. The trigger and
+check-in cases cost a few cents a run; the workflow cases take many turns, and the full analysis
+up to an hour a run. Set `--max-cost-usd` for a hard ceiling. To compare two versions of
+`SKILL.md`, use the same model, Claude Code version and run count for both: scores move between
+models, and the LLM-judged graders are noisy, so read a difference of one run in three as noise.
+
+**Host requirements.** The workflow cases need the Bash tool, which `claude plugin eval` always runs
+in Claude Code's OS sandbox: on Linux that needs `bubblewrap` and `socat`, and a host where the
+sandbox can apply its seccomp filter inside bubblewrap. Some Ubuntu-based systems ship an AppArmor
+profile for `/usr/bin/bwrap` (`bwrap-userns-restrict`) that strips capabilities from everything
+bubblewrap starts; there, every Bash call in a run fails with `apply-seccomp: write
+/proc/self/setgroups (nested userns is capability-restricted ...)`, the workflow cases score near 0,
+and the trigger and check-in cases still work. Claude Code's
+[sandboxing docs](https://code.claude.com/docs/en/sandboxing.md) describe the AppArmor fix. Eval
+runs don't read your user settings, so `sandbox.*` keys in `~/.claude/settings.json` don't apply
+to them.
+
+## What the evals can't tell you
+
+- **Only the unattended path, and one check-in.** Each run is a single message with no one to
+  answer, so the workflow cases always take Step 0's "make the calls yourself" path. Only
+  `checkin-step1` tests a check-in.
+- **No cross-checks between files.** Graders can match text in a reply or a file, check that a file
+  was created, see which tools ran with what input, or ask a small model to judge one reply or one
+  file. None can compare the numbers in the prose with `model.json`, which is what the 0.7.0 trial
+  caught by hand.
+- **A pass is not a proof.** Before a release that rewrites `SKILL.md`, also run a fresh-agent
+  trial and read it: one agent runs a full analysis and keeps a friction log of every unclear,
+  missing or wrong instruction.
