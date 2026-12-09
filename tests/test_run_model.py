@@ -174,9 +174,7 @@ def test_runner_writes_a_renderable_model_and_a_summary(
     ]
     for reading in ("engine", "strict"):
         total = sum(row[reading] for row in ensemble["band_shares"])
-        assert total + ensemble["does_not_settle"][reading] == pytest.approx(
-            1, abs=1e-3
-        )
+        assert total + ensemble["between_bands"][reading] == pytest.approx(1, abs=1e-3)
         assert [row[reading] for row in ensemble["band_shares"]] == (
             model["ensemble"]["band_shares"][reading]
         )
@@ -449,8 +447,7 @@ def test_range_check_counts_every_run_the_way_the_page_does(
         assert check["inside"] == share_in_range(model, low, high)
         for reading in ("engine", "strict"):
             total = sum(
-                check[key][reading]
-                for key in ("inside", "below", "above", "does_not_settle")
+                check[key][reading] for key in ("inside", "below", "above", "crossing")
             )
             assert total == pytest.approx(1.0, abs=1e-3)
         midpoint = (check["inside"]["engine"] + check["inside"]["strict"]) / 2
@@ -466,18 +463,25 @@ def test_range_check_counts_every_run_the_way_the_page_does(
     assert whole["outside_fifth"] == []
 
 
-def test_range_check_flags_a_reading_that_settles_outside(tmp_path: Path) -> None:
+def test_range_check_places_each_run_by_its_median_or_its_swing() -> None:
+    # Strict: 3 settle at 5 (below 10-60), 4 settle at 50 (inside), 1 never
+    # settles but stays within 20-55 (inside), 1 swings 50-90 (crossing),
+    # 1 swings 70-95 (above).
     outcomes = {
         "median": [50.0] * 10,
         "settled": [True] * 10,
-        "strict_median": [5.0] * 3 + [50.0] * 5 + [90.0] * 2,
-        "strict_settled": [True] * 8 + [False] * 2,
+        "median_min": [50.0] * 10,
+        "median_max": [50.0] * 10,
+        "strict_median": [5.0] * 3 + [50.0] * 4 + [40.0, 60.0, 80.0],
+        "strict_settled": [True] * 7 + [False] * 3,
+        "strict_min": [5.0] * 3 + [50.0] * 4 + [20.0, 50.0, 70.0],
+        "strict_max": [5.0] * 3 + [50.0] * 4 + [55.0, 90.0, 95.0],
     }
     check = range_check({"ensemble": {"outcomes": outcomes}}, 10, 60)
     assert check["inside"] == {"engine": 1.0, "strict": 0.5}
     assert check["below"] == {"engine": 0.0, "strict": 0.3}
-    assert check["above"] == {"engine": 0.0, "strict": 0.0}
-    assert check["does_not_settle"] == {"engine": 0.0, "strict": 0.2}
+    assert check["above"] == {"engine": 0.0, "strict": 0.1}
+    assert check["crossing"] == {"engine": 0.0, "strict": 0.1}
     assert check["anchor"] == 0.75
     assert check["outside_fifth"] == ["strict"]
 

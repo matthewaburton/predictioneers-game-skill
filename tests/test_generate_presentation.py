@@ -1961,14 +1961,24 @@ def _model_dict(tmp_path: Path, **kwargs: Any) -> dict[str, Any]:
     return json.loads(_minimal_model_json(tmp_path, **kwargs).read_text())
 
 
-def test_share_in_range_counts_settled_draws_inclusively(tmp_path: Path) -> None:
+def test_share_in_range_counts_settled_medians_and_spans_kept_inside(
+    tmp_path: Path,
+) -> None:
     model = _model_dict(tmp_path)
     outcomes = model["ensemble"]["outcomes"]
-    outcomes["median"] = [40.0, 50.0, 60.0, 70.0] * 5
-    outcomes["settled"] = [True, True, True, False] * 5
+    # Settled at each end of 40-60 (inside); unsettled within 42-58 (inside);
+    # unsettled across 60 (can't be placed); unsettled at 65-75 (above).
+    outcomes["median"] = [40.0, 60.0, 50.0, 58.0, 70.0] * 4
+    outcomes["settled"] = [True, True, False, False, False] * 4
+    outcomes["median_min"] = [40.0, 60.0, 42.0, 55.0, 65.0] * 4
+    outcomes["median_max"] = [40.0, 60.0, 58.0, 75.0, 75.0] * 4
+    # Strict: never settles, but always swings between 5 and 30 (below).
     outcomes["strict_median"] = [10.0] * 20
-    outcomes["strict_settled"] = [True] * 20
-    assert share_in_range(model, 40, 60) == {"engine": 0.75, "strict": 0.0}
+    outcomes["strict_settled"] = [False] * 20
+    outcomes["strict_min"] = [5.0] * 20
+    outcomes["strict_max"] = [30.0] * 20
+    assert share_in_range(model, 40, 60) == {"engine": 0.6, "strict": 0.0}
+    assert share_in_range(model, 0, 30) == {"engine": 0.0, "strict": 1.0}
 
 
 def test_page_leads_with_the_band_shares(tmp_path: Path) -> None:
@@ -1990,7 +2000,7 @@ def test_page_leads_with_the_band_shares(tmp_path: Path) -> None:
         assert str(band["description"]).replace("'", "&#39;") in framework
     assert "counts in the upper one" in framework
     # The forecast box compares the analyst's range with the runs.
-    assert "Model runs that settle inside 45\u201355" in html
+    assert "Model runs that land inside 45\u201355" in html
 
 
 def test_page_shows_one_reading_when_they_agree(tmp_path: Path) -> None:
@@ -2011,12 +2021,12 @@ def test_page_shows_both_readings_and_the_runs_that_never_settle(
     ensemble = model["ensemble"]
     ensemble["readings_agree"] = False
     ensemble["band_shares"] = {"engine": [0.0, 1.0, 0.0], "strict": [0.2, 0.3, 0.1]}
-    ensemble["unsettled_share"] = {"engine": 0.0, "strict": 0.4}
+    ensemble["between_bands"] = {"engine": 0.0, "strict": 0.4}
     html = render_validated(model, _load_minimal_content())
     hero = html.split("</style>", 1)[1].split('<section id="situation">', 1)[0]
     assert "Engine's tie reading" in hero
     assert "Strict tie reading" in hero
-    assert "Doesn't settle" in hero
+    assert "Moves between bands" in hero
     assert 'band-fill-strict" style="width:40.0%"' in hero
     assert "Strict reading: </span>40%" in hero
     assert "neither has a benchmark" in html.lower()
@@ -2050,7 +2060,7 @@ def test_main_writes_the_forecast_record_next_to_the_page(
         model["ensemble"]["band_shares"]["engine"]
     )
     assert record["model"]["draws"] == model["ensemble"]["draws"]
-    assert record["model"]["does_not_settle"] == model["ensemble"]["unsettled_share"]
+    assert record["model"]["between_bands"] == model["ensemble"]["between_bands"]
     assert record["analyst"]["range_low"] == 45.0
     assert record["analyst"]["confidence_pct"] == 50
     assert set(record["analyst"]["model_share_in_range"]) == {"engine", "strict"}
@@ -2118,16 +2128,28 @@ def test_citation_names_the_ensemble_and_the_inputs(tmp_path: Path) -> None:
 
 
 def _range_model(
-    strict_median: list[float], strict_settled: list[bool]
+    strict_median: list[float],
+    strict_settled: list[bool],
+    strict_spans: list[tuple[float, float]] | None = None,
 ) -> dict[str, Any]:
+    """Engine: every draw settles at 50. Strict: as given; an unsettled draw
+    swings across the whole scale unless ``strict_spans`` says otherwise."""
     draws = len(strict_median)
+    spans = strict_spans or [
+        (median, median) if settled else (0.0, 100.0)
+        for median, settled in zip(strict_median, strict_settled, strict=True)
+    ]
     return {
         "ensemble": {
             "outcomes": {
                 "median": [50.0] * draws,
                 "settled": [True] * draws,
+                "median_min": [50.0] * draws,
+                "median_max": [50.0] * draws,
                 "strict_median": strict_median,
                 "strict_settled": strict_settled,
+                "strict_min": [low for low, _ in spans],
+                "strict_max": [high for _, high in spans],
             }
         }
     }
@@ -2148,7 +2170,7 @@ def test_range_warnings_flag_runs_settling_outside_the_range() -> None:
     model = _range_model([5.0] * 3 + [50.0] * 7, [True] * 8 + [False] * 2)
     # Anchor: (100% + 50%) / 2 = 75%; 80% is within 10 points of it.
     (warning,) = range_warnings(model, _range_content(10, 60, 80))
-    assert warning.startswith("30% of the strict reading's runs settle outside")
+    assert warning.startswith("30% of the strict reading's runs land outside")
     assert "range_label" in warning
     assert range_warnings(model, _range_content(0, 60, 80)) == []
 
@@ -2174,6 +2196,24 @@ def test_range_warnings_report_both_checks_together() -> None:
     assert len(warnings_found) == 2
     assert warnings_found[0].startswith("40% of the strict reading's runs")
     assert "is 15 points above the model's anchor (80.0%" in warnings_found[1]
+
+
+def test_range_warnings_place_a_run_that_never_settles_by_its_span() -> None:
+    # Strict: 5 settle at 50; 3 never settle but stay within 40-58; 2 never
+    # settle and stay within 70-90. Engine: all settle at 50.
+    spans = [(50.0, 50.0)] * 5 + [(40.0, 58.0)] * 3 + [(70.0, 90.0)] * 2
+    model = _range_model(
+        [50.0] * 5 + [45.0] * 3 + [80.0] * 2, [True] * 5 + [False] * 5, spans
+    )
+    # 0-60: strict inside 80%, above 20% (a fifth); anchor (100 + 80) / 2 = 90.
+    (warning,) = range_warnings(model, _range_content(0, 60, 90))
+    assert warning.startswith("20% of the strict reading's runs land outside")
+    assert range_warnings(model, _range_content(0, 100, 100)) == []
+    # 0-55: the 40-58 swings cross 55, so they are placed nowhere: strict
+    # inside 50%, outside 20%; anchor 75, so 86 is 11 points above it.
+    found = range_warnings(model, _range_content(0, 55, 86))
+    assert len(found) == 2
+    assert "is 11 points above the model's anchor (75.0%" in found[1]
 
 
 def test_the_sample_passes_the_range_checks() -> None:

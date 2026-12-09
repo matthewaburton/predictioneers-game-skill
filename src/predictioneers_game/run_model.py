@@ -22,9 +22,10 @@ Usage (skill archive; run from the working directory, not the skill's):
         It re-runs everything, so give it the same -o: the results match)
     python3 <skill-dir>/scripts/run_model.py model.json --check-range 45 65
         (reads model.json and runs nothing: the share of each reading's runs
-        that settle inside, below and above 45-65 or don't settle, the
-        confidence anchor, and the readings with a fifth or more of their
-        runs outside; SKILL.md Step 7. The summary's
+        inside, below and above 45-65, placed by the median a run settles at
+        or, if it never settles, by its whole swing, and the share that
+        swings across an end; the confidence anchor; and the readings with a
+        fifth or more of their runs outside. SKILL.md Step 7. The summary's
         range_inputs.envelope_check gives the same for the envelope)
 
 Usage (installed package):
@@ -459,7 +460,7 @@ def _ensemble_summary(
             }
             for index, band in enumerate(bands)
         ],
-        "does_not_settle": dict(ensemble["unsettled_share"]),
+        "between_bands": dict(ensemble["between_bands"]),
         "readings_agree": ensemble["readings_agree"],
         "baseline_band": _band_name(bands[baseline]),
         "baseline_band_share": {
@@ -608,42 +609,51 @@ def _range_inputs(
 
 #: The tie-rule readings an ensemble reports, in the order the page shows them.
 READINGS = ("engine", "strict")
-#: A range leaves out too much when this share of either reading's runs settle
+#: A range leaves out too much when this share of either reading's runs land
 #: outside it (SKILL.md Step 7).
 RANGE_OUTSIDE_LIMIT = 0.2
 
 
 def range_check(export: Mapping[str, Any], low: float, high: float) -> dict[str, Any]:
-    """Where the ensemble's runs settle against the range ``[low, high]``.
+    """Where the ensemble's runs land against the range ``[low, high]``.
 
-    The count matches the page's share of runs inside the analyst's range: a
-    draw is inside when it settles at a median within ``[low, high]``, and
-    every share is of all draws, so per reading ``inside``, ``below``,
-    ``above`` and ``does_not_settle`` add up to 1. ``anchor`` is the midpoint
-    of the two readings' shares inside, where SKILL.md Step 7 starts the
-    analyst's confidence (neither reading has a benchmark); ``outside_fifth``
-    lists the readings with a fifth or more of their runs settling outside.
+    Per reading, every draw is ``inside``, ``below`` or ``above`` the range,
+    by its final median if it settles and by its whole span through the
+    extra rounds if it doesn't; or ``crossing``, when it doesn't settle and
+    its span crosses an end of the range, so the model can't place it.
+    Every share is of all draws, so the four add up to 1, and ``inside`` is
+    the share the page prints under the analyst's confidence. ``anchor`` is
+    the midpoint of the two readings' shares inside, where SKILL.md Step 7
+    starts the analyst's confidence (neither reading has a benchmark);
+    ``outside_fifth`` lists the readings with a fifth or more of their runs
+    below or above the range.
     """
     outcomes = export["ensemble"]["outcomes"]
     draws = len(outcomes["median"])
-    shares: dict[str, dict[str, float]] = {
-        key: {} for key in ("inside", "below", "above", "does_not_settle")
-    }
+    keys = ("inside", "below", "above", "crossing")
+    shares: dict[str, dict[str, float]] = {key: {} for key in keys}
     inside_counts: list[int] = []
-    for reading, medians, settled in (
-        (READINGS[0], outcomes["median"], outcomes["settled"]),
-        (READINGS[1], outcomes["strict_median"], outcomes["strict_settled"]),
+    for reading, prefix, span in (
+        (READINGS[0], "", "median"),
+        (READINGS[1], "strict_", "strict"),
     ):
-        counts = dict.fromkeys(shares, 0)
-        for median, is_settled in zip(medians, settled, strict=True):
-            if not is_settled:
-                counts["does_not_settle"] += 1
-            elif median < low:
+        counts = dict.fromkeys(keys, 0)
+        for median, settled, span_low, span_high in zip(
+            outcomes[f"{prefix}median"],
+            outcomes[f"{prefix}settled"],
+            outcomes[f"{span}_min"],
+            outcomes[f"{span}_max"],
+            strict=True,
+        ):
+            lowest, highest = (median, median) if settled else (span_low, span_high)
+            if highest < low:
                 counts["below"] += 1
-            elif median > high:
+            elif lowest > high:
                 counts["above"] += 1
-            else:
+            elif low <= lowest and highest <= high:
                 counts["inside"] += 1
+            else:
+                counts["crossing"] += 1
         for key, count in counts.items():
             shares[key][reading] = round(count / draws, 4)
         inside_counts.append(counts["inside"])
@@ -778,7 +788,16 @@ def _ensemble_outcome_problems(export: object) -> list[str]:
         ]
     lengths = set()
     problems = []
-    for key in ("median", "settled", "strict_median", "strict_settled"):
+    for key in (
+        "median",
+        "settled",
+        "median_min",
+        "median_max",
+        "strict_median",
+        "strict_settled",
+        "strict_min",
+        "strict_max",
+    ):
         values = outcomes.get(key)
         if not isinstance(values, list) or not values:
             problems.append(f"ensemble.outcomes.{key} is missing or empty.")
@@ -790,7 +809,7 @@ def _ensemble_outcome_problems(export: object) -> list[str]:
 
 
 def _check_range(model_path: Path, low: float, high: float) -> int:
-    """``--check-range``: print where a model.json's runs settle against a range."""
+    """``--check-range``: print where a model.json's runs land against a range."""
     if not model_path.is_file():
         print(f"ERROR: Model file not found: {model_path}", file=sys.stderr)
         return EXIT_MISSING_SPEC
@@ -846,7 +865,7 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         metavar=("LOW", "HIGH"),
         help="Read the model.json given in place of the spec, print where its "
-        "ensemble's runs settle against LOW-HIGH and the confidence anchor, "
+        "ensemble's runs land against LOW-HIGH and the confidence anchor, "
         "and exit; it runs nothing",
     )
     args = parser.parse_args(argv)

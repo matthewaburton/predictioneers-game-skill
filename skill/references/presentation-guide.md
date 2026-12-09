@@ -25,12 +25,12 @@ The presentation is a **data journalism piece** — not a dashboard, not an acad
 ## 2. Structure (Five Acts)
 
 ### The hero — the model's answer first
-Under the title, the page leads with where the model lands on the resolution date: the share of the ensemble's runs (`model.json` `ensemble`) that settle in each band (`forecast.bands`), with the analyst's range and confidence directly beneath and a link to the prediction box. The point forecast is not the headline, because it can sit in a band that holds a minority of runs.
+Under the title, the page leads with where the model lands on the resolution date: the share of the ensemble's runs (`model.json` `ensemble`) that land in each band (`forecast.bands`): settled there, or kept moving inside it, with the analyst's range and confidence directly beneath and a link to the prediction box. The point forecast is not the headline, because it can sit in a band that holds a minority of runs.
 
 **Elements:**
 - One row per band: its range and label, a tag on the point forecast's band, and one bar per reading of the open tie rule, each with its share printed beside it (`<1%` and `>99%` at the ends, so a sliver never reads as zero or a near-certainty as certain)
 - One bar per band when the two readings put every run in the same band (always at Q = 1); two, with a legend, when they don't
-- A "Doesn't settle" row when any run's median is still moving after the last round
+- A "Moves between bands" row when any run's median keeps crossing a band edge after the last round (`ensemble.between_bands`)
 - A sentence under the title saying how many runs there were, that each draws every estimate on its own, and that an error shared across a whole camp is not in the shares
 
 **Design notes:**
@@ -100,10 +100,10 @@ Sensitivity analysis as "what if" questions, followed by the synthesis.
 - Predicted outcome display (number + fill bar)
 - Actor comparison bars showing final positions per scenario
 - Q-sensitivity microchart (when `q_sensitivity` is populated)
-- Prediction box (`id="forecast"`, the hero's link target), opening with the band shares again, the sentence on how the runs were drawn, and notes: the point forecast and its band's share, why the readings differ, what a run that doesn't settle means, any degeneracy warnings by count, what the shares leave out (an error shared across a camp), and that they are not calibrated probabilities
+- Prediction box (`id="forecast"`, the hero's link target), opening with the band shares again, the sentence on how the runs were drawn, and notes: the point forecast and its band's share, why the readings differ, what a run that moves between bands means, any degeneracy warnings by count, what the shares leave out (an error shared across a camp), and that they are not calibrated probabilities
 - Range, plain-language outcomes, and caveats
 - Model cautions (unstable or knife-edge median) in the prediction box and on the scenario card, when the engine raised them
-- Analyst Confidence meter: the analyst's subjective probability that the outcome falls in the range, never labeled as the model's, with the share of runs that settle inside the range under each reading printed beneath it
+- Analyst Confidence meter: the analyst's subjective probability that the outcome falls in the range, never labeled as the model's, with the share of runs that land inside the range under each reading printed beneath it (settled inside, or kept moving inside it)
 - Bottom line callout
 
 **Design notes:**
@@ -270,7 +270,7 @@ The terminal `prediction.caveats` list remains as the consolidated reference ind
 
 The `Download model.json` link is encoded as a `data:application/json;base64,…` URI, so the model data travels inside the single HTML file. It holds the actor inputs, Q, issue bounds and each scenario's `changes`, which is everything needed to re-run the baseline and every scenario; the blurb says so, and it also says the prose is the analyst's reading of the run, because prose is written by hand and is not checked against the numbers. The Copy button uses the clipboard API with a `file://`-safe fallback.
 
-**Forecast record** — a second download, `forecast_record.json`, encoded the same way: the same file the renderer writes next to the page. It holds the title, the question, the resolution date, each band with the model's share under both readings, the share that doesn't settle, the point forecast, the analyst's range and confidence with the model's share inside that range, the provenance (skill and engine versions, the fingerprint, when the model ran and when the page was rendered), an empty `outcome` (the date observed, the band, the position, notes) and `how_to_score`, which explains the Brier score over the bands. A blurb above the links says the shares reproduce from the seed and asks the reader to keep the record and score the forecast after the resolution date.
+**Forecast record** — a second download, `forecast_record.json`, encoded the same way: the same file the renderer writes next to the page. It holds the title, the question, the resolution date, each band with the model's share under both readings, the share that moves between bands (`between_bands`), the point forecast, the analyst's range and confidence with the model's share inside that range, the provenance (skill and engine versions, the fingerprint, when the model ran and when the page was rendered), an empty `outcome` (the date observed, the band, the position, notes) and `how_to_score`, which explains the Brier score over the bands. A blurb above the links says the shares reproduce from the seed and asks the reader to keep the record and score the forecast after the resolution date.
 
 **Print stylesheet** — `@media print` switches to white background and a system serif (Georgia) so the analysis archives cleanly to PDF. A `<div class="print-note">` at the top of the body shows skill version + timestamp inline. The `beforeprint` event walks every `.fade-in` element and adds `.visible` so content below the fold (which the IntersectionObserver would otherwise leave hidden) prints correctly. The print view captures whatever round/scenario is currently displayed on screen — the reader selects the view, then prints. The Copy button, round buttons, scenario tabs, tooltip, and noise overlay are all hidden in print. The print block redefines the text and gold tokens (`--text-primary: #111111`, `--text-secondary: #333333`, `--text-muted: #555555`, `--accent-gold: #8a6f32`) so every token-colored element reads on white, and it keeps cards and boxes whole (`break-inside: avoid`) while letting long sections flow across pages.
 
@@ -284,4 +284,4 @@ A headless browser check an agent can run (Playwright with Chromium):
 - **Listen for errors** (`page.on("pageerror", ...)` and console errors) while clicking a round button and a scenario tab. A blocked font request logs `Failed to load resource`; ignore that one.
 - **Check print** (`page.emulate_media(media="print")`): the hero title and every section are visible.
 - **Find the provenance and the downloads:** the citation footer is `section#provenance`, and the downloads are `a.download-link[download="model.json"]` and `a.download-link[download="forecast_record.json"]`, whose `href`s are base64 `data:` URLs that decode to the `model.json` the page was built from and to the forecast record written beside it.
-- **Check the hero:** `.hero-forecast` holds one `.band-row` per band in `forecast.bands` (plus one for runs that don't settle, if any), and each share matches `ensemble.band_shares`.
+- **Check the hero:** `.hero-forecast` holds one `.band-row` per band in `forecast.bands` (plus one for runs that move between bands, if any), and each share matches `ensemble.band_shares`.

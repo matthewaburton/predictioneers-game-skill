@@ -14,6 +14,7 @@ from predictioneers_game.bdm_engine import (
     DEFAULT_ENSEMBLE_SEED,
     _triangular,
     band_index,
+    draw_band,
 )
 
 BANDS: list[dict[str, Any]] = [
@@ -100,6 +101,20 @@ def test_a_value_on_a_band_edge_counts_in_the_band_above() -> None:
     assert band_index(30, bands) == 1
     assert band_index(60, bands) == 2
     assert band_index(100, bands) == 2
+
+
+def test_a_draw_lands_where_it_settles_or_where_its_whole_span_stays() -> None:
+    model = _model()
+    assert model.forecast is not None
+    bands = model.forecast["bands"]
+    # Settled: the final median decides, even if the span grazes an edge.
+    assert draw_band(45, True, 28, 46, bands) == 1
+    # Unsettled but kept inside one band: that band.
+    assert draw_band(40, False, 31, 58, bands) == 1
+    assert draw_band(10, False, 0, 29.9, bands) == 0
+    # Unsettled and crossing an edge, including landing on one: no band.
+    assert draw_band(40, False, 25, 58, bands) is None
+    assert draw_band(40, False, 31, 60, bands) is None
 
 
 # -- define_forecast -------------------------------------------------------
@@ -269,17 +284,22 @@ def test_zero_width_ranges_repeat_the_point_run_in_every_draw() -> None:
     assert outcomes["q"] == [0.5] * 5
     assert outcomes["median"] == [run["final_median_position"]] * 5
     assert outcomes["settled"] == [run["median_stability"]["stable"]] * 5
+    stability = run["median_stability"]
+    assert outcomes["median_min"] == [stability["min"]] * 5
+    assert outcomes["median_max"] == [stability["max"]] * 5
     tie = run["tie_rule_check"]
     assert outcomes["strict_median"] == [tie["strict_final_median"]] * 5
     assert outcomes["strict_settled"] == [tie["strict_stable"]] * 5
+    assert outcomes["strict_min"] == [tie["strict_min"]] * 5
+    assert outcomes["strict_max"] == [tie["strict_max"]] * 5
 
 
-def test_each_readings_shares_and_unsettled_share_add_up_to_one() -> None:
+def test_each_readings_shares_and_between_bands_share_add_up_to_one() -> None:
     result = _run(_model(), draws=40)
     for reading in ("engine", "strict"):
         shares = result["band_shares"][reading]
         assert len(shares) == len(BANDS)
-        total = sum(shares) + result["unsettled_share"][reading]
+        total = sum(shares) + result["between_bands"][reading]
         assert total == pytest.approx(1.0, abs=1e-3)
     assert all(len(values) == 40 for values in result["outcomes"].values())
 
@@ -299,6 +319,8 @@ def test_at_q_one_the_readings_are_one() -> None:
     outcomes = result["outcomes"]
     assert outcomes["strict_median"] == outcomes["median"]
     assert outcomes["strict_settled"] == outcomes["settled"]
+    assert outcomes["strict_min"] == outcomes["median_min"]
+    assert outcomes["strict_max"] == outcomes["median_max"]
     assert result["readings_agree"]
     assert result["band_shares"]["strict"] == result["band_shares"]["engine"]
 
@@ -309,14 +331,41 @@ def test_run_ensemble_restores_q() -> None:
     assert model.status_quo_probability == 0.5
 
 
-def test_unsettled_draws_count_apart_from_the_bands() -> None:
+def test_each_draw_counts_in_the_band_it_lands_in_or_in_none() -> None:
     model = _model()
+    assert model.forecast is not None
+    bands = model.forecast["bands"]
     result = _run(model, draws=30)
     outcomes = result["outcomes"]
-    unsettled = sum(not settled for settled in outcomes["strict_settled"])
-    assert result["unsettled_share"]["strict"] == pytest.approx(
-        unsettled / 30, abs=1e-4
-    )
+    for reading, prefix, span in (
+        ("engine", "", "median"),
+        ("strict", "strict_", "strict"),
+    ):
+        placed = [
+            draw_band(median, settled, low, high, bands)
+            for median, settled, low, high in zip(
+                outcomes[f"{prefix}median"],
+                outcomes[f"{prefix}settled"],
+                outcomes[f"{span}_min"],
+                outcomes[f"{span}_max"],
+                strict=True,
+            )
+        ]
+        assert result["between_bands"][reading] == pytest.approx(
+            placed.count(None) / 30, abs=1e-4
+        )
+        for index, share in enumerate(result["band_shares"][reading]):
+            assert share == pytest.approx(placed.count(index) / 30, abs=1e-4)
+        # Every span holds its final median, and a settled draw's span is narrow.
+        for median, settled, low, high in zip(
+            outcomes[f"{prefix}median"],
+            outcomes[f"{prefix}settled"],
+            outcomes[f"{span}_min"],
+            outcomes[f"{span}_max"],
+            strict=True,
+        ):
+            assert low <= median <= high
+            assert not settled or high - low <= 5 + 1e-9
 
 
 # -- export ----------------------------------------------------------------

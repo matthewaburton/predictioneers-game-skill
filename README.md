@@ -80,8 +80,9 @@ should then be read as a judgment call, a range or a threshold. Tie-rule
 sensitivity matters most: below Q = 1 the paper leaves open how a tie is
 read, and the other reading changes most forecasts, so every run reports
 both. The report leads with the share of model runs, each drawing every input
-from the range the analyst gave it, that settle in each of the question's
-bands, under both readings. Each run draws every estimate on its own, so an
+from the range the analyst gave it, that land in each of the question's
+bands, under both readings (settled there, or still moving but never
+leaving the band). Each run draws every estimate on its own, so an
 error shared across a whole camp isn't in those shares; a scenario that moves
 the camp together tests it. Together with the Q sweep, the scenarios and the mirrored-axis check,
 that often leaves a range too wide to name one outcome (in random test casts
@@ -333,7 +334,7 @@ where the skill is installed):
    complete example), then run
    `python3 <skill-dir>/scripts/run_model.py spec.json -o model.json`. It
    validates the spec, runs the Q sweep, the ensemble (every input drawn from
-   the range the analyst gave it, counting the share of runs that settle in
+   the range the analyst gave it, counting the share of runs that land in
    each of the question's bands), the baseline and every scenario, writes
    `model.json`, and prints the diagnostics. The point forecast is
    `median_positions` / each scenario's `prediction`; `weighted_means` are
