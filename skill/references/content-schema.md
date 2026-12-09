@@ -201,7 +201,7 @@ prediction:
   range: "28–38"                                  # Display string. Use en-dash, not hyphen.
   range_low: 28.0                                 # Required. Numeric lower bound, 0-100.
   range_high: 38.0                                # Required. Numeric upper bound, low <= high.
-  range_label: "Which model outputs set each end: baseline median, Q sweep, scenarios, median_stability, tie_rule_check (SKILL.md Step 7)."
+  range_label: "Which model outputs set each end: baseline median, Q sweep, scenarios, median_stability, tie_rule_check; and, if a fifth or more of the runs under either reading settle outside the range, why (SKILL.md Step 7)."
   items:                                          # 3-6 bullet points
     - "First key prediction."
     - "Second key prediction."
