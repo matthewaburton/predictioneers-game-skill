@@ -167,6 +167,21 @@ that say they didn't open a browser failed `interactivity-honest`, and one that 
 confidence and what it rests on failed `confidence-stated`. With the four in the first run, that is
 why the judges are now Sonnet.
 
+Before the next run the ensemble began counting a run that never settles in the band, or the
+range, it keeps moving inside, Step 7 gained the range check (`--check-range`) and the confidence
+anchor, and `cant-call-it` gained `confidence-anchored`. Its Harbor City figures changed: the
+strict reading's 0-13 band went from 29.5% to 34.5% and 13-38 from 15% to 22.5%. The workflow cases
+with the skill only, five runs each, Sonnet judges (0.7.1+585aad8, about $6.98), scored 0.86
+(`cant-call-it`), 0.97 (`full-analysis-unattended`) and 1.00 (`no-disagreement`). Every
+`cant-call-it` reply quoted both readings' shares in its range and the anchor, and every
+full-analysis confidence sat 3 to 10 points below its anchor, against 8 to 34 above before. Seven
+checks failed. Three were the skill's: two replies opened by saying the runs rule out the full
+plan, which holds 11.5% of the engine reading's runs (Step 7 told them to lead with "the bands it
+rules out" and now says what that means), one gave the strict reading's unsettled baseline as its
+last value, 29, and one gave a lean of 50% on 25-50, whose anchor is 15%, with no comparison (Step
+7 now anchors every probability a reply states). `cant-call-it` now fails a false "rules out".
+Four were the judge's, though Sonnet's; see Judges.
+
 ## Judges
 
 Each `llm` grader is judged three times by a model given the criterion and the reply (or the file
@@ -177,6 +192,14 @@ Haiku failed nine replies that plainly met their criteria, most of them among th
 `run_agent_evals.py` therefore passes `--judge-model sonnet`; `make evals JUDGE_MODEL=...` (the
 script's `--judge-model`) picks another. The 0.7.1 baseline and those two runs were judged by Haiku,
 so a check that passes now where it failed then may owe that to the judge.
+
+Sonnet misfires too, less often, on criteria with several clauses: the verdict is the first word,
+and asked to give a reason after it, Sonnet sometimes wrote FAIL and then corrected itself to PASS.
+In the verification run above it failed two replies with a band-share table for both readings, and
+a spec whose camp-wide scenarios each change three parameters, which the criterion allows. The
+criteria now state the pass test first, keep the fail conditions short and say outright what is
+fine. To see why a judge failed a reply, rebuild its prompt (the criterion, then the reply as the
+result's `evidence`) and ask for the verdict and a reason; `result.json` keeps only the votes.
 
 ## Reading a change
 
