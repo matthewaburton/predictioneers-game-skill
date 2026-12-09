@@ -6,7 +6,10 @@
 
 Combines BDM engine output (JSON) with a content file (YAML or JSON) and
 produces a single-file interactive HTML presentation following the
-five-act structure.
+five-act structure, plus ``forecast_record.json`` next to it: the
+question, resolution date, bands, the model's share for each band, and the
+analyst's range and confidence, to keep and score on the resolution date
+(``--record`` writes it elsewhere).
 
 Two-file contract:
 
@@ -57,7 +60,7 @@ import json
 import math
 import re
 import sys
-from datetime import datetime
+from datetime import UTC, date, datetime
 from importlib.resources import files as resource_files
 from pathlib import Path
 from typing import Any, TypeGuard, cast
@@ -193,11 +196,15 @@ RUN_DIAGNOSTIC_KEYS = (
     "median_pivot",
     "tie_rule_check",
 )
+# What 0.8.0 added: the page leads with the ensemble's band shares, so a
+# model.json without them can't be rendered.
+FORECAST_KEYS = ("forecast", "ensemble", "input_fingerprint")
 # Keys validate_model() requires at the top level and in every scenario.
 # tests/test_generate_presentation.py checks both against the engine's
 # ModelExport and ScenarioExport, so the two sides can't drift apart.
 MODEL_REQUIRED_KEYS = frozenset(
     {
+        *FORECAST_KEYS,
         "methodology",
         "run_config",
         "actors",
@@ -384,12 +391,25 @@ def validate_model(model: dict[str, Any]) -> None:
     a 4..10 emissions scale) cannot be rendered.
     """
     missing = MODEL_REQUIRED_KEYS - set(model.keys())
-    if missing and missing <= set(RUN_DIAGNOSTIC_KEYS):
+    if (
+        missing
+        and missing & set(RUN_DIAGNOSTIC_KEYS)
+        and (missing <= {*RUN_DIAGNOSTIC_KEYS, *FORECAST_KEYS})
+    ):
         raise ValueError(
             f"Model JSON has no {', '.join(sorted(missing))}. It was exported "
             "by an engine older than 0.7.0, which did not run every "
             "degeneracy check. Re-run the model with this skill's "
             "bdm_engine.py and export it again."
+        )
+    if missing and missing <= set(FORECAST_KEYS):
+        raise ValueError(
+            f"Model JSON has no {', '.join(sorted(missing))}. The report "
+            "leads with the share of model runs in each band, which engines "
+            "before 0.8.0 didn't compute. Add resolution_date, bands, "
+            "q_range and every actor's position_range, capability_range and "
+            "salience_range to the spec and re-run scripts/run_model.py (or "
+            "call define_forecast() and run_ensemble() before export_model())."
         )
     if missing:
         raise ValueError(
@@ -432,6 +452,18 @@ def validate_model(model: dict[str, Any]) -> None:
         problems,
     )
     _check_q_sensitivity(model.get("q_sensitivity"), problems)
+    bands = _check_forecast(model["forecast"], problems)
+    _check_ensemble(
+        model["ensemble"],
+        None if bands is None else len(bands),
+        None if actors is None else [actor["name"] for actor in actors],
+        problems,
+    )
+    fingerprint = model["input_fingerprint"]
+    if not isinstance(fingerprint, str) or not re.fullmatch(
+        r"[0-9a-f]{64}", fingerprint
+    ):
+        problems.append("input_fingerprint must be a SHA-256 hex digest.")
 
     engine_version = model.get("engine_version")
     if engine_version is not None and not isinstance(engine_version, str):
@@ -742,6 +774,152 @@ def _check_q_sensitivity(rows: Any, problems: list[str]) -> None:
                     f"got {_type_label(row.get(field))}."
                 )
         _check_median_stability(row.get("median_stability"), f"{path}.", problems)
+
+
+def _check_forecast(forecast: Any, problems: list[str]) -> list[dict[str, Any]] | None:
+    """Check ``forecast``; return its bands when they are usable."""
+    if not isinstance(forecast, dict):
+        problems.append(f"forecast must be a mapping, got {_type_label(forecast)}.")
+        return None
+    data = cast("dict[str, Any]", forecast)
+    resolution_date = data.get("resolution_date")
+    if not isinstance(resolution_date, str) or not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}", resolution_date
+    ):
+        problems.append("forecast.resolution_date must be a date, YYYY-MM-DD.")
+    else:
+        try:
+            date.fromisoformat(resolution_date)
+        except ValueError:
+            problems.append(
+                f"forecast.resolution_date {resolution_date!r} is not a date."
+            )
+    bands = data.get("bands")
+    if not isinstance(bands, list) or len(cast("list[Any]", bands)) < 2:
+        problems.append("forecast.bands must list at least two bands.")
+        return None
+    checked: list[dict[str, Any]] = []
+    for index, band in enumerate(cast("list[Any]", bands)):
+        path = f"forecast.bands[{index}]"
+        if not isinstance(band, dict):
+            problems.append(f"{path} must be a mapping.")
+            continue
+        band_data = cast("dict[str, Any]", band)
+        fine = True
+        for key in ("low", "high"):
+            if not _is_number(band_data.get(key)):
+                problems.append(f"{path}.{key} must be a number.")
+                fine = False
+        for key in ("label", "description"):
+            if not isinstance(band_data.get(key), str) or not band_data[key].strip():
+                problems.append(f"{path}.{key} must be non-empty text.")
+                fine = False
+        if fine:
+            checked.append(band_data)
+    if len(checked) != len(cast("list[Any]", bands)):
+        return None
+    edges_ok = (
+        checked[0]["low"] == 0
+        and checked[-1]["high"] == 100
+        and all(
+            before["high"] == after["low"] and before["low"] < before["high"]
+            for before, after in zip(checked, [*checked[1:], {"low": 100}], strict=True)
+        )
+    )
+    if not edges_ok:
+        problems.append(
+            "forecast.bands must cover 0-100 in order, each starting where the "
+            "one before ends."
+        )
+        return None
+    return checked
+
+
+def _check_ensemble(
+    ensemble: Any,
+    n_bands: int | None,
+    actor_names: list[str] | None,
+    problems: list[str],
+) -> None:
+    if not isinstance(ensemble, dict):
+        problems.append(f"ensemble must be a mapping, got {_type_label(ensemble)}.")
+        return
+    data = cast("dict[str, Any]", ensemble)
+    draws = data.get("draws")
+    if not isinstance(draws, int) or isinstance(draws, bool) or draws < 1:
+        problems.append("ensemble.draws must be a whole number of at least 1.")
+        draws = None
+    seed = data.get("seed")
+    if not isinstance(seed, int) or isinstance(seed, bool) or seed < 0:
+        problems.append("ensemble.seed must be a whole number of at least 0.")
+    q_range = data.get("q_range")
+    if not _is_number_list(q_range) or len(cast("list[Any]", q_range)) != 2:
+        problems.append("ensemble.q_range must be [low, high].")
+    ranges = data.get("ranges")
+    if not isinstance(ranges, dict):
+        problems.append("ensemble.ranges must map each actor to its ranges.")
+    else:
+        range_map = cast("dict[str, Any]", ranges)
+        if actor_names is not None and set(range_map) != set(actor_names):
+            problems.append("ensemble.ranges must have one entry per actor.")
+        for name, actor_ranges in range_map.items():
+            if not isinstance(actor_ranges, dict) or not all(
+                _is_number_list(cast("dict[str, Any]", actor_ranges).get(field))
+                and len(cast("dict[str, Any]", actor_ranges)[field]) == 2
+                for field in ("position", "capability", "salience")
+            ):
+                problems.append(
+                    f"ensemble.ranges[{name!r}] must give position, capability "
+                    "and salience as [low, high]."
+                )
+    outcomes = data.get("outcomes")
+    if not isinstance(outcomes, dict):
+        problems.append("ensemble.outcomes must be a mapping.")
+    else:
+        outcome_map = cast("dict[str, Any]", outcomes)
+        for field in ("q", "median", "strict_median"):
+            values = outcome_map.get(field)
+            if not _is_number_list(values) or (
+                draws is not None and len(cast("list[Any]", values)) != draws
+            ):
+                problems.append(
+                    f"ensemble.outcomes.{field} must list one number per draw."
+                )
+        for field in ("settled", "strict_settled"):
+            values = outcome_map.get(field)
+            if (
+                not isinstance(values, list)
+                or not all(
+                    isinstance(value, bool) for value in cast("list[Any]", values)
+                )
+                or (draws is not None and len(cast("list[Any]", values)) != draws)
+            ):
+                problems.append(
+                    f"ensemble.outcomes.{field} must list true or false per draw."
+                )
+    for field, kind in (("band_shares", "list"), ("unsettled_share", "number")):
+        value = data.get(field)
+        if not isinstance(value, dict):
+            problems.append(f"ensemble.{field} must map engine and strict to values.")
+            continue
+        for reading in ("engine", "strict"):
+            item = cast("dict[str, Any]", value).get(reading)
+            ok = (
+                _is_number_list(item)
+                and (n_bands is None or len(cast("list[Any]", item)) == n_bands)
+                if kind == "list"
+                else _is_number(item)
+            )
+            if not ok:
+                detail = "one share per band" if kind == "list" else "a share"
+                problems.append(f"ensemble.{field}.{reading} must be {detail}.")
+    if not isinstance(data.get("readings_agree"), bool):
+        problems.append("ensemble.readings_agree must be true or false.")
+    counts = data.get("warning_counts")
+    if not isinstance(counts, dict) or not all(
+        isinstance(count, int) for count in cast("dict[str, Any]", counts).values()
+    ):
+        problems.append("ensemble.warning_counts must map warning codes to counts.")
 
 
 def validate_content(
@@ -1323,6 +1501,187 @@ def reader_cautions(run: dict[str, Any]) -> list[dict[str, str]]:
     return notes
 
 
+READINGS = ("engine", "strict")
+# The record's own format version, separate from the skill's: bump it when a
+# field changes meaning, so a scoring script can tell records apart.
+RECORD_FORMAT = 1
+
+
+def _band_index(value: float, bands: list[dict[str, Any]]) -> int:
+    """The band holding ``value``; mirrors ``bdm_engine.band_index``.
+
+    A band's low edge is inside it and its high edge in the next band; the
+    last band includes its high edge.
+    """
+    for index, band in enumerate(bands[:-1]):
+        if value < band["high"]:
+            return index
+    return len(bands) - 1
+
+
+def _percent(share: float) -> str:
+    """A share as a whole percentage that never rounds to 0% or 100% wrongly."""
+    # Six places first, so a share such as 0.575 (57.49999... in binary)
+    # rounds half up as written.
+    percent = round(share * 100, 6)
+    if 0 < percent < 1:
+        return "<1%"
+    if 99 < percent < 100:
+        return ">99%"
+    return f"{math.floor(percent + 0.5)}%"
+
+
+def _date_text(iso_date: str) -> str:
+    day = date.fromisoformat(iso_date)
+    return f"{day.day} {day.strftime('%B')} {day.year}"
+
+
+def share_in_range(model: dict[str, Any], low: float, high: float) -> dict[str, float]:
+    """Each reading's share of draws that settle within ``[low, high]``."""
+    outcomes = model["ensemble"]["outcomes"]
+    draws = len(outcomes["median"])
+    result: dict[str, float] = {}
+    for reading, medians, settled in (
+        ("engine", outcomes["median"], outcomes["settled"]),
+        ("strict", outcomes["strict_median"], outcomes["strict_settled"]),
+    ):
+        inside = sum(
+            1
+            for median, is_settled in zip(medians, settled, strict=True)
+            if is_settled and low <= median <= high
+        )
+        result[reading] = round(inside / draws, 4)
+    return result
+
+
+def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str, Any]:
+    """What the page's band chart, hero and forecast box show."""
+    forecast = model["forecast"]
+    ensemble = model["ensemble"]
+    bands = forecast["bands"]
+    shares = ensemble["band_shares"]
+    point = model["median_positions"][-1]
+    point_index = _band_index(point, bands)
+    rows = [
+        {
+            "low": band["low"],
+            "high": band["high"],
+            "label": band["label"],
+            "description": band["description"],
+            "is_point": index == point_index,
+            "shares": {
+                reading: {
+                    "text": _percent(shares[reading][index]),
+                    "width": round(shares[reading][index] * 100, 2),
+                }
+                for reading in READINGS
+            },
+        }
+        for index, band in enumerate(bands)
+    ]
+    unsettled = ensemble["unsettled_share"]
+    prediction = content["prediction"]
+    in_range = share_in_range(model, prediction["range_low"], prediction["range_high"])
+    return {
+        "rows": rows,
+        "readings_agree": ensemble["readings_agree"],
+        "unsettled": {
+            reading: {
+                "text": _percent(unsettled[reading]),
+                "width": round(unsettled[reading] * 100, 2),
+            }
+            for reading in READINGS
+        },
+        "any_unsettled": any(unsettled[reading] > 0 for reading in READINGS),
+        "point": round(point, 1),
+        "point_label": bands[point_index]["label"],
+        "point_share": {
+            reading: _percent(shares[reading][point_index]) for reading in READINGS
+        },
+        "in_range": {reading: _percent(in_range[reading]) for reading in READINGS},
+        "draws": ensemble["draws"],
+        "seed": ensemble["seed"],
+        "q_range": ensemble["q_range"],
+        "warning_counts": ensemble["warning_counts"],
+        "resolution_date": forecast["resolution_date"],
+        "resolution_date_text": _date_text(forecast["resolution_date"]),
+        "fingerprint": model["input_fingerprint"],
+    }
+
+
+def build_forecast_record(
+    model: dict[str, Any], content: dict[str, Any], skill_version: str
+) -> dict[str, Any]:
+    """The forecast as a record to keep and score on the resolution date.
+
+    It holds what scoring needs and nothing else: the question, the date,
+    the bands and what each looks like, the model's share for each band
+    under each tie reading, the analyst's range and confidence, and what
+    identifies the run. ``outcome`` is left for the user to fill in.
+    """
+    forecast = model["forecast"]
+    ensemble = model["ensemble"]
+    bands = forecast["bands"]
+    shares = ensemble["band_shares"]
+    prediction = content["prediction"]
+    point = model["median_positions"][-1]
+    return {
+        "record_format": RECORD_FORMAT,
+        "title": content["metadata"]["title"],
+        "question": content["framework"]["master_question"],
+        "resolution_date": forecast["resolution_date"],
+        "bands": [
+            {
+                "low": band["low"],
+                "high": band["high"],
+                "label": band["label"],
+                "description": band["description"],
+                "model_share": {
+                    reading: shares[reading][index] for reading in READINGS
+                },
+            }
+            for index, band in enumerate(bands)
+        ],
+        "model": {
+            "does_not_settle": dict(ensemble["unsettled_share"]),
+            "readings_agree": ensemble["readings_agree"],
+            "point_forecast": point,
+            "point_forecast_band": bands[_band_index(point, bands)]["label"],
+            "status_quo_probability": model["run_config"]["status_quo_probability"],
+            "q_range": ensemble["q_range"],
+            "draws": ensemble["draws"],
+            "seed": ensemble["seed"],
+        },
+        "analyst": {
+            "range": prediction["range"],
+            "range_low": prediction["range_low"],
+            "range_high": prediction["range_high"],
+            "confidence_pct": prediction["confidence_pct"],
+            "model_share_in_range": share_in_range(
+                model, prediction["range_low"], prediction["range_high"]
+            ),
+        },
+        "provenance": {
+            "skill_version": skill_version,
+            "engine_version": model.get("engine_version", "unknown"),
+            "model_generated_at": model.get("generated_at"),
+            "input_fingerprint": model["input_fingerprint"],
+            "rendered_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        },
+        "outcome": {"observed_on": None, "band": None, "position": None, "notes": ""},
+        "how_to_score": (
+            "On the resolution date, set outcome.band to the label of the band "
+            "that describes what happened (and outcome.position if you can "
+            "place it). The analyst's call is right if the outcome lies in "
+            "range_low-range_high. For the model, a reading's Brier score is "
+            "the sum over bands of (model_share - 1)^2 for the band that "
+            "happened and model_share^2 for the others, plus does_not_settle^2: "
+            "0 is perfect, 2 is the worst; compare it with a forecast that "
+            "gives every band the same share."
+        ),
+    }
+
+
 def render(
     model_path: Path,
     content_path: Path,
@@ -1349,9 +1708,13 @@ def render_validated(
     content: dict[str, Any],
     template_dir: Path | None = None,
     template_name: str = DEFAULT_TEMPLATE_NAME,
+    record: dict[str, Any] | None = None,
 ) -> str:
     """Render inputs that already passed ``validate_model()`` and
     ``validate_content(content, model)``; return the HTML string.
+
+    The page offers ``record`` (``build_forecast_record()`` by default) as
+    a download, so ``main()`` passes the record it also writes to disk.
 
     The Jinja environment is configured with ``StrictUndefined`` and
     ``autoescape=False`` -- see the module docstring for the rationale.
@@ -1405,6 +1768,10 @@ def render_validated(
             f"Q = {q_value:.2f} | {n_actors} actors | "
             f"{n_rounds} rounds | {n_scenarios} scenarios"
         ),
+        (
+            f"Ensemble: {model['ensemble']['draws']} runs, seed "
+            f"{model['ensemble']['seed']} | inputs {model['input_fingerprint'][:12]}"
+        ),
         f"Run: {generated_at}",
     ]
     if degeneracy_warnings:
@@ -1414,6 +1781,11 @@ def render_validated(
     model_b64 = base64.b64encode(
         json.dumps(model, separators=(",", ":")).encode("utf-8")
     ).decode("ascii")
+    if record is None:
+        record = build_forecast_record(model, content, skill_version)
+    record_b64 = base64.b64encode(json.dumps(record, indent=2).encode("utf-8")).decode(
+        "ascii"
+    )
 
     ctx: dict[str, Any] = {
         "skill_version": skill_version,
@@ -1435,6 +1807,7 @@ def render_validated(
         "degeneracy_warnings": degeneracy_warnings,
         "model_cautions": reader_cautions(model),
         "median_stability": model["median_stability"],
+        "band_view": build_band_view(model, content),
         "q_sensitivity": model.get("q_sensitivity") or [],
         "q_table": build_q_table(model),
         "actor_table": build_actor_table(model),
@@ -1463,6 +1836,7 @@ def render_validated(
             "n_scenarios": n_scenarios,
             "citation_text": citation_text,
             "model_b64": model_b64,
+            "record_b64": record_b64,
         },
     }
 
@@ -1502,6 +1876,16 @@ def main() -> int:
         type=Path,
         default=Path("presentation.html"),
         help="Output HTML path (default: presentation.html)",
+    )
+    parser.add_argument(
+        "--record",
+        type=Path,
+        default=None,
+        help=(
+            "Where to write the forecast record, the JSON to keep and score "
+            "on the resolution date (default: forecast_record.json next to "
+            "the output HTML). The page offers the same file as a download."
+        ),
     )
     parser.add_argument(
         "--template-dir",
@@ -1590,11 +1974,15 @@ def main() -> int:
         print(f"WARNING: {warning_text}", file=sys.stderr)
 
     try:
+        record = build_forecast_record(
+            model_data, content_data, _resolve_skill_version()
+        )
         html = render_validated(
             model_data,
             content_data,
             template_dir=tdir,
             template_name=args.template_name,
+            record=record,
         )
     except (ValueError, KeyError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
@@ -1610,6 +1998,17 @@ def main() -> int:
         print(f"ERROR: Could not write output file {args.output}: {e}", file=sys.stderr)
         return EXIT_OUTPUT_ERROR
     print(f"Rendered {args.output} ({size_kb:.1f} KB)")
+
+    record_path = args.record or args.output.parent / "forecast_record.json"
+    try:
+        record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    except OSError as e:
+        print(
+            f"ERROR: Could not write the forecast record {record_path}: {e}",
+            file=sys.stderr,
+        )
+        return EXIT_OUTPUT_ERROR
+    print(f"Wrote the forecast record {record_path}: keep it to score the forecast.")
     return EXIT_OK
 
 

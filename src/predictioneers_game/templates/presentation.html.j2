@@ -65,7 +65,7 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
-    padding: 80px 0 60px;
+    padding: 80px 0 120px; /* clears the scroll cue, 32px up and about 60px tall */
     position: relative;
     overflow: hidden;
   }
@@ -761,6 +761,102 @@
   .key-spread { width: 14px; height: 4px; border-radius: 2px; background: var(--text-secondary); }
   .key-band { width: 14px; height: 10px; background: var(--accent-gold-band); border: 1px dashed var(--accent-gold-dim); }
 
+  /* BAND SHARES: the share of ensemble runs that settle in each band, one
+     bar per tie reading. Amber is the engine's reading and blue the strict
+     one: a categorical pair checked for color-vision deficiency on the dark
+     surfaces and on paper. Every bar prints its own figure, so the color
+     never carries the number alone. Bars are square at the baseline with a
+     4px rounded end; a share of 0 draws nothing. */
+  .band-shares-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent-gold);
+    margin-bottom: 6px;
+  }
+  .band-shares-sub { font-size: 14px; line-height: 1.55; color: var(--text-secondary); margin: 0 0 16px; max-width: 640px; }
+  .band-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin: 0 0 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+  .band-key > span { display: inline-flex; align-items: center; gap: 7px; }
+  .band-swatch { display: inline-block; width: 14px; height: 8px; border-radius: 0 4px 4px 0; }
+  .band-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .band-row {
+    display: grid;
+    grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+    gap: 4px 20px;
+    align-items: center;
+  }
+  .band-name { font-size: 14px; line-height: 1.35; color: var(--text-primary); }
+  .band-range {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-right: 8px;
+    white-space: nowrap;
+  }
+  .band-point {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 1px 6px;
+    border: 1px solid var(--border-medium);
+    border-radius: 3px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+  .band-bars { display: grid; gap: 4px; }
+  .band-bar { display: grid; grid-template-columns: minmax(0, 1fr) 3.4rem; gap: 12px; align-items: center; }
+  .band-track { display: block; height: 10px; background: var(--border-subtle); }
+  .band-fill { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+  .band-fill-engine, .band-swatch-engine { background: #d28e05; }
+  .band-fill-strict, .band-swatch-strict { background: #338ced; }
+  .band-fill, .band-swatch { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .band-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .band-row-unsettled .band-name { color: var(--text-secondary); font-style: italic; }
+  .band-notes { margin: 16px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
+  .band-notes li + li { margin-top: 6px; }
+  .hero-forecast {
+    margin-top: 44px;
+    padding: 24px 28px;
+    max-width: 760px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-medium);
+    border-radius: 2px;
+    opacity: 0;
+    animation: fadeUp 0.8s ease 1s forwards;
+  }
+  .hero-call { margin: 18px 0 0; font-size: 15px; color: var(--text-secondary); }
+  .hero-call strong { color: var(--text-primary); }
+  .hero-call a { color: var(--accent-gold); }
+  .forecast-shares { margin-bottom: 28px; padding-bottom: 24px; border-bottom: 1px solid var(--border-medium); }
+  .confidence-model { font-size: 14px; color: var(--text-secondary); margin: -12px 0 8px; }
+  .band-defs { margin: 20px 0 8px; display: grid; gap: 10px; }
+  .band-def { display: grid; grid-template-columns: minmax(0, 16rem) minmax(0, 1fr); gap: 4px 20px; }
+  .band-def dt { font-size: 14px; color: var(--text-primary); }
+  .band-def dd { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
+  .band-defs-note { font-size: 13px; color: var(--text-muted); }
+  @media (max-width: 640px) {
+    .band-row, .band-def { grid-template-columns: minmax(0, 1fr); }
+    .hero-forecast { padding: 18px; }
+  }
+
   /* DEGENERATE-RUN BANNER and MODEL CAUTIONS. Gold, like every other
      emphasis on the page: the palette has no alarm colors. */
   .degenerate-banner {
@@ -946,6 +1042,7 @@
     transition: border-bottom-style 0.15s;
   }
   .download-link:hover { border-bottom-style: solid; }
+  .download-link + .download-link { margin-left: 28px; }
   .download-link::before {
     content: "\2193";
     font-size: 12px;
@@ -1068,6 +1165,13 @@
     .prediction-axis-median, .key-median { background: #111 !important; }
     .prediction-axis-spread, .key-spread { background: #555 !important; }
     .key-band { background: rgba(138,111,50,0.18) !important; border-color: #8a6f32 !important; }
+    .hero-forecast { opacity: 1 !important; animation: none !important; background: #fff !important; border: 1px solid #ccc !important; }
+    .band-track { background: #e6e6e6 !important; }
+    .band-name, .band-value, .band-def dt, .hero-call strong { color: #111 !important; }
+    .band-shares-sub, .band-notes, .band-def dd, .band-range, .band-point,
+    .hero-call, .confidence-model, .band-defs-note, .band-key { color: #333 !important; }
+    .band-shares-title { color: #8a6f32 !important; }
+    .band-row, .band-def { break-inside: avoid; page-break-inside: avoid; }
     section { border-bottom: 1px solid #ccc !important; }
     /* Keep boxes whole, but let long sections flow across pages. */
     .fact-card, .fw-card, .scenario-card, .prediction-box, .bottom-line,
@@ -1090,7 +1194,7 @@
       transition: none !important;
     }
     .hero-eyebrow, .hero h1, .hero-subtitle, .hero-meta, .hero-scroll,
-    .js .fade-in {
+    .hero-forecast, .js .fade-in {
       opacity: 1 !important;
       transform: none !important;
     }
@@ -1124,6 +1228,42 @@
   </ul>
 </aside>
 {% endmacro %}
+{% macro band_bar(reading, share, agree) %}
+<span class="band-bar">
+  <span class="band-track" aria-hidden="true"><span class="band-fill band-fill-{{ reading }}" style="width:{{ share.width }}%"></span></span>
+  <span class="band-value">{% if not agree %}<span class="sr-only">{{ "Engine's reading" if reading == "engine" else "Strict reading" }}: </span>{% endif %}{{ share.text }}</span>
+</span>
+{% endmacro %}
+{% macro band_shares(view) %}
+<div class="band-shares">
+  {% if not view.readings_agree %}
+  <div class="band-key" aria-hidden="true">
+    <span><span class="band-swatch band-swatch-engine"></span>Engine's tie reading</span>
+    <span><span class="band-swatch band-swatch-strict"></span>Strict tie reading</span>
+  </div>
+  {% endif %}
+  <ul class="band-list">
+    {% for row in view.rows %}
+    <li class="band-row">
+      <span class="band-name"><span class="band-range">{{ "%g"|format(row.low) }}–{{ "%g"|format(row.high) }}</span>{{ row.label | e }}{% if row.is_point %}<span class="band-point">Point forecast {{ "%g"|format(view.point) }}</span>{% endif %}</span>
+      <span class="band-bars">
+        {{ band_bar("engine", row.shares.engine, view.readings_agree) }}
+        {% if not view.readings_agree %}{{ band_bar("strict", row.shares.strict, false) }}{% endif %}
+      </span>
+    </li>
+    {% endfor %}
+    {% if view.any_unsettled %}
+    <li class="band-row band-row-unsettled">
+      <span class="band-name">Doesn't settle</span>
+      <span class="band-bars">
+        {{ band_bar("engine", view.unsettled.engine, view.readings_agree) }}
+        {% if not view.readings_agree %}{{ band_bar("strict", view.unsettled.strict, false) }}{% endif %}
+      </span>
+    </li>
+    {% endif %}
+  </ul>
+</div>
+{% endmacro %}
 
 <div class="print-note">Static snapshot. The interactive view selects round/scenario by click; print captures the currently displayed view. Skill version: {{ skill_version }} | Generated: {{ provenance.generated_at }}.</div>
 
@@ -1142,6 +1282,13 @@
     <p class="hero-subtitle">{{ metadata.subtitle }}</p>
     <div class="hero-meta">{{ metadata.meta_line }}</div>
     {% if degeneracy_warnings %}{{ degenerate_banner(degeneracy_warnings) }}{% endif %}
+    {% set bv = band_view %}
+    <div class="hero-forecast" role="group" aria-label="Where the model lands on {{ bv.resolution_date_text }}">
+      <div class="band-shares-title">Where the model lands on {{ bv.resolution_date_text }}</div>
+      <p class="band-shares-sub">Share of {{ bv.draws }} model runs, each drawing every estimate from the analyst's range on its own{% if not bv.readings_agree %}, under both readings of a tie rule the method leaves open{% endif %}. An error shared across a whole camp is not in these shares.</p>
+      {{ band_shares(bv) }}
+      <p class="hero-call">Analyst's call: <strong>{{ prediction.range }}</strong>, {{ prediction.confidence_pct }}% confident. <a href="#forecast">The forecast and how it was reached</a></p>
+    </div>
   </div>
   <div class="hero-scroll">
     <span>Scroll</span>
@@ -1201,6 +1348,15 @@
       <p>{{ framework.master_question }}</p>
     </div>
     <p class="fade-in">{{ framework.spectrum_explanation | safe }}</p>
+    <dl class="band-defs fade-in" aria-label="The bands the forecast is scored on">
+      {% for row in band_view.rows %}
+      <div class="band-def">
+        <dt><span class="band-range">{{ "%g"|format(row.low) }}–{{ "%g"|format(row.high) }}</span>{{ row.label | e }}</dt>
+        <dd>{{ row.description | e }}</dd>
+      </div>
+      {% endfor %}
+    </dl>
+    <p class="band-defs-note fade-in">The question resolves on {{ band_view.resolution_date_text }}: the bands say what each stretch of the scale would look like that day. A position exactly on the line between two bands counts in the upper one.</p>
     <p class="fade-in" style="font-size:14px; color:var(--text-secondary); font-style:italic;">{{ framework.disclaimer }}</p>
   </div>
 </section>
@@ -1395,8 +1551,22 @@
       {% endif %}
     </div>
     {% endif %}
-    <div class="prediction-box fade-in">
+    <div class="prediction-box fade-in" id="forecast">
       {% if degeneracy_warnings %}{{ degenerate_banner(degeneracy_warnings) }}{% endif %}
+      {% set bv = band_view %}
+      <div class="forecast-shares">
+        <div class="band-shares-title">The model's answer, {{ bv.resolution_date_text }}</div>
+        <p class="band-shares-sub">The model was run {{ bv.draws }} times, each time drawing every actor's position, capability and salience, and Q (from {{ "%g"|format(bv.q_range[0]) }} to {{ "%g"|format(bv.q_range[1]) }}), from the range the analyst gave it, likeliest at the estimate. Each bar is the share of those runs that settle in the band.</p>
+        {{ band_shares(bv) }}
+        <ul class="band-notes">
+          <li>The point forecast, {{ "%g"|format(bv.point) }}, uses every estimate as given; it lies in {{ bv.point_label | e }}, where {{ bv.point_share.engine }} of runs settle{% if not bv.readings_agree %} under the engine's reading and {{ bv.point_share.strict }} under the strict one{% endif %}.</li>
+          {% if not bv.readings_agree %}<li>The two readings differ on a tie the method leaves open: whether a challenger scores a target's move as a success or a failure when the median and the target are equally far away. Neither has a benchmark, so both are shown.</li>{% endif %}
+          {% if bv.any_unsettled %}<li>A run that doesn't settle is still moving after round {{ provenance.n_rounds }} and keeps moving with more rounds, so it gives no answer.</li>{% endif %}
+          {% if bv.warning_counts %}<li>Some runs raised degeneracy warnings: {% for code, count in bv.warning_counts.items() %}{{ code }} in {{ count }}{% if not loop.last %}, {% endif %}{% endfor %}. They count in their band.</li>{% endif %}
+          <li>Each run draws every estimate on its own, so errors in different estimates partly cancel out. An error shared by many estimates, such as sources that overrate a whole camp, doesn't cancel, and the runs leave it out: the shares can look surer than the research behind them. A scenario that shifts the whole camp tests it.</li>
+          <li>These are the model's answers across the analyst's ranges, not calibrated probabilities; with {{ bv.draws }} runs a share near 50% is good to about {{ "%.0f"|format(98 / bv.draws ** 0.5) }} points either way, and closer near 0% or 100%.</li>
+        </ul>
+      </div>
       <div class="prediction-range">
         <span class="prediction-range-num">{{ prediction.range }}</span>
         <p class="prediction-range-label">{{ prediction.range_label | safe }}</p>
@@ -1440,6 +1610,7 @@
       </div>
       <span class="confidence-pct">{{ prediction.confidence_pct }}%</span>
     </div>
+    <p class="confidence-model fade-in">Model runs that settle inside {{ "%g"|format(prediction.range_low) }}–{{ "%g"|format(prediction.range_high) }}: {{ band_view.in_range.engine }}{% if not band_view.readings_agree %} under the engine's reading, {{ band_view.in_range.strict }} under the strict one{% endif %}.</p>
     <p class="fade-in" style="font-size:13px; color:var(--text-secondary); font-style:italic; margin-top:8px;">{{ prediction.confidence_note }}</p>
     <div class="bottom-line fade-in">
       <span class="bottom-line-label">Bottom Line</span>
@@ -1459,14 +1630,16 @@
   <div class="container">
     <div class="provenance-sub">Provenance &amp; Citation</div>
     <h2>How this was produced</h2>
-    <p class="provenance-blurb">Every chart and model value on this page comes from a single model run; the prose is the analyst's reading of it. The citation below names the run, and model.json holds the inputs needed to re-run it.</p>
+    <p class="provenance-blurb">Every chart and model value on this page comes from one model file; the prose is the analyst's reading of it. The citation below identifies it, and model.json holds the inputs needed to re-run it, the band-share runs included.</p>
     <p class="provenance-blurb">This open reconstruction of the model has no published out-of-sample validation, and the accuracy figures quoted for Bueno de Mesquita's proprietary models don't carry over to it. Treat the result as a structured way to reason about the actors, not as a calibrated probability.</p>
     <p class="provenance-blurb" id="affiliationNote">Made with predictioneers-game, an unofficial open-source reconstruction. It is not affiliated with or endorsed by Bruce Bueno de Mesquita, his firms, or the publisher of <em>The Predictioneer's Game</em>.</p>
     <div class="citation-block-wrap">
       <pre class="citation-block" id="citationBlock">{{ provenance.citation_text }}</pre>
       <button type="button" class="copy-btn" id="copyCitationBtn" aria-label="Copy citation to clipboard">Copy</button>
     </div>
+    <p class="provenance-blurb">The band shares come from {{ band_view.draws }} runs drawn with seed {{ band_view.seed }}, so the same inputs give the same shares. The forecast record holds the question, the date, the bands, the model's shares and the analyst's call: keep it, and score the forecast once {{ band_view.resolution_date_text }} has passed.</p>
     <a class="download-link" download="model.json" href="data:application/json;base64,{{ provenance.model_b64 }}">Download model.json</a>
+    <a class="download-link" download="forecast_record.json" href="data:application/json;base64,{{ provenance.record_b64 }}">Download forecast_record.json</a>
   </div>
 </section>
 </main>

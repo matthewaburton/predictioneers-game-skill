@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import sys
@@ -26,8 +27,10 @@ from predictioneers_game.generate_presentation import (
     EXIT_OUTPUT_ERROR,
     MODEL_REQUIRED_KEYS,
     SCENARIO_REQUIRED_KEYS,
+    _percent,
     _resolve_skill_version,
     _script_json,
+    build_band_view,
     check_degeneracy,
     collect_cautions,
     content_warnings,
@@ -36,6 +39,8 @@ from predictioneers_game.generate_presentation import (
     main,
     reader_cautions,
     render,
+    render_validated,
+    share_in_range,
     validate_content,
     validate_model,
 )
@@ -96,7 +101,7 @@ def _minimal_model_json(
     tmp_path: Path,
     *,
     include_q_sensitivity: bool = False,
-    include_ensemble: bool = False,
+    include_ensemble: bool = True,
     actors: tuple[tuple[str, float, float, float], ...] = MINIMAL_ACTORS,
 ) -> Path:
     model = BDMModel(
@@ -452,6 +457,14 @@ def test_render_cannot_be_broken_out_of_by_actor_names(tmp_path: Path) -> None:
     model.add_actor(hostile, position=80, capability=60, salience=80)
     model.add_actor("A & B <Corp>", position=20, capability=50, salience=70)
     model.add_actor("Gamma", position=50, capability=55, salience=60)
+    _define_and_run_ensemble(model, num_rounds=1)
+    model.define_forecast(
+        "2027-06-30",
+        [
+            {**TEST_BANDS[0], "label": hostile, "description": "A & B <Corp>"},
+            *TEST_BANDS[1:],
+        ],
+    )
     model_path = tmp_path / "model.json"
     model_path.write_text(
         model.export_model({"baseline": model.run(num_rounds=1)}), encoding="utf-8"
@@ -461,6 +474,9 @@ def test_render_cannot_be_broken_out_of_by_actor_names(tmp_path: Path) -> None:
     assert "<img src=x" not in html
     assert "A & B <Corp>" not in html
     assert "A \\u0026 B \\u003cCorp\\u003e" in html
+    # Band labels and descriptions are text too.
+    assert "&lt;/script&gt;&lt;img src=x" in html
+    assert "A &amp; B &lt;Corp&gt;" in html
 
 
 def test_render_font_stylesheet_does_not_block_rendering(tmp_path: Path) -> None:
@@ -1713,6 +1729,7 @@ def test_validate_model_accepts_engine_export_with_new_scenario_fields() -> None
     model.add_actor("Gamma", position=50, capability=55, salience=60, color="#a87232")
     model.create_scenario("Beta Moderates", changes={"Beta": {"position": 40}})
     model.run_q_sensitivity(num_rounds=2)
+    _define_and_run_ensemble(model, num_rounds=2)
     exported = json.loads(model.export_model(model.run_all_scenarios(num_rounds=2)))
 
     validate_model(exported)
@@ -1869,3 +1886,231 @@ def test_print_reveals_the_hero() -> None:
     assert reveal is not None
     for selector in (".fade-in", ".hero-eyebrow", ".hero h1", ".hero-subtitle"):
         assert selector in reveal.group(1)
+
+
+# -- 0.8.0: the ensemble's band shares and the forecast record ---------------
+
+
+def test_validate_model_names_what_a_model_before_0_8_needs(tmp_path: Path) -> None:
+    model = json.loads(
+        _minimal_model_json(tmp_path, include_ensemble=False).read_text()
+    )
+    with pytest.raises(ValueError, match=r"no ensemble, forecast\..*0\.8\.0") as info:
+        validate_model(model)
+    assert "position_range" in str(info.value)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda m: m["forecast"].update(resolution_date="June 2027"),
+            "resolution_date must be a date",
+        ),
+        (
+            lambda m: m["forecast"]["bands"][1].update(low=45),
+            "must cover 0-100 in order",
+        ),
+        (
+            lambda m: m["forecast"]["bands"][0].update(label=""),
+            r"bands\[0\]\.label must be non-empty text",
+        ),
+        (
+            lambda m: m["ensemble"]["outcomes"]["median"].pop(),
+            "outcomes.median must list one number per draw",
+        ),
+        (
+            lambda m: m["ensemble"]["outcomes"]["settled"].__setitem__(0, 1),
+            "outcomes.settled must list true or false per draw",
+        ),
+        (
+            lambda m: m["ensemble"]["band_shares"]["strict"].pop(),
+            "band_shares.strict must be one share per band",
+        ),
+        (
+            lambda m: m["ensemble"]["ranges"].pop("Alpha"),
+            "ensemble.ranges must have one entry per actor",
+        ),
+        (
+            lambda m: m["ensemble"].update(readings_agree="yes"),
+            "readings_agree must be true or false",
+        ),
+        (lambda m: m.update(input_fingerprint="abc"), "input_fingerprint must be"),
+    ],
+)
+def test_validate_model_checks_the_forecast_and_the_ensemble(
+    tmp_path: Path, mutate: Any, message: str
+) -> None:
+    model = json.loads(_minimal_model_json(tmp_path).read_text())
+    mutate(model)
+    with pytest.raises(ValueError, match=message):
+        validate_model(model)
+
+
+def test_percent_never_rounds_to_none_or_all_wrongly() -> None:
+    assert _percent(0.0) == "0%"
+    assert _percent(0.004) == "<1%"
+    assert _percent(0.125) == "13%"
+    assert _percent(0.575) == "58%"
+    assert _percent(0.996) == ">99%"
+    assert _percent(1.0) == "100%"
+
+
+def _model_dict(tmp_path: Path, **kwargs: Any) -> dict[str, Any]:
+    return json.loads(_minimal_model_json(tmp_path, **kwargs).read_text())
+
+
+def test_share_in_range_counts_settled_draws_inclusively(tmp_path: Path) -> None:
+    model = _model_dict(tmp_path)
+    outcomes = model["ensemble"]["outcomes"]
+    outcomes["median"] = [40.0, 50.0, 60.0, 70.0] * 5
+    outcomes["settled"] = [True, True, True, False] * 5
+    outcomes["strict_median"] = [10.0] * 20
+    outcomes["strict_settled"] = [True] * 20
+    assert share_in_range(model, 40, 60) == {"engine": 0.75, "strict": 0.0}
+
+
+def test_page_leads_with_the_band_shares(tmp_path: Path) -> None:
+    model = _model_dict(tmp_path)
+    content = _load_minimal_content()
+    view = build_band_view(model, content)
+    html = render_validated(model, content)
+    hero = html.split('<section id="situation">', 1)[0]
+    assert "Where the model lands on 30 June 2027" in hero
+    assert f"Share of {view['draws']} model runs" in hero
+    for band in TEST_BANDS:
+        assert str(band["label"]).replace("'", "&#39;") in hero
+    assert "Analyst's call" in hero
+    assert 'href="#forecast"' in hero
+    assert 'id="forecast"' in html
+    # Act II lists every band with what it looks like.
+    framework = html.split('<section id="framework">', 1)[1].split("</section>", 1)[0]
+    for band in TEST_BANDS:
+        assert str(band["description"]).replace("'", "&#39;") in framework
+    assert "counts in the upper one" in framework
+    # The forecast box compares the analyst's range with the runs.
+    assert "Model runs that settle inside 45\u201355" in html
+
+
+def test_page_shows_one_reading_when_they_agree(tmp_path: Path) -> None:
+    model = _model_dict(tmp_path)
+    ensemble = model["ensemble"]
+    ensemble["readings_agree"] = True
+    ensemble["band_shares"]["strict"] = list(ensemble["band_shares"]["engine"])
+    html = render_validated(model, _load_minimal_content())
+    assert "band-fill-strict" not in html.split("</style>", 1)[1]
+    assert "Strict tie reading" not in html
+    assert "band-fill-engine" in html.split("</style>", 1)[1]
+
+
+def test_page_shows_both_readings_and_the_runs_that_never_settle(
+    tmp_path: Path,
+) -> None:
+    model = _model_dict(tmp_path)
+    ensemble = model["ensemble"]
+    ensemble["readings_agree"] = False
+    ensemble["band_shares"] = {"engine": [0.0, 1.0, 0.0], "strict": [0.2, 0.3, 0.1]}
+    ensemble["unsettled_share"] = {"engine": 0.0, "strict": 0.4}
+    html = render_validated(model, _load_minimal_content())
+    hero = html.split("</style>", 1)[1].split('<section id="situation">', 1)[0]
+    assert "Engine's tie reading" in hero
+    assert "Strict tie reading" in hero
+    assert "Doesn't settle" in hero
+    assert 'band-fill-strict" style="width:40.0%"' in hero
+    assert "Strict reading: </span>40%" in hero
+    assert "neither has a benchmark" in html.lower()
+
+
+def test_main_writes_the_forecast_record_next_to_the_page(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_path = _minimal_model_json(tmp_path)
+    output = tmp_path / "out" / "report.html"
+    output.parent.mkdir()
+
+    exit_code = _run_main(
+        monkeypatch, [model_path, FIXTURES / "minimal_content.yaml", "-o", output]
+    )
+
+    assert exit_code == EXIT_OK
+    record_path = output.parent / "forecast_record.json"
+    assert "forecast_record.json" in capsys.readouterr().out
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    assert record["record_format"] == 1
+    assert record["question"] == "Where does the outcome settle on the spectrum?"
+    assert record["resolution_date"] == "2027-06-30"
+    assert [band["label"] for band in record["bands"]] == [
+        band["label"] for band in TEST_BANDS
+    ]
+    assert [band["model_share"]["engine"] for band in record["bands"]] == (
+        model["ensemble"]["band_shares"]["engine"]
+    )
+    assert record["model"]["draws"] == model["ensemble"]["draws"]
+    assert record["model"]["does_not_settle"] == model["ensemble"]["unsettled_share"]
+    assert record["analyst"]["range_low"] == 45.0
+    assert record["analyst"]["confidence_pct"] == 50
+    assert set(record["analyst"]["model_share_in_range"]) == {"engine", "strict"}
+    assert record["provenance"]["input_fingerprint"] == model["input_fingerprint"]
+    assert record["outcome"]["band"] is None
+    assert "Brier" in record["how_to_score"]
+    # The page offers the same record as a download.
+    html = output.read_text(encoding="utf-8")
+    match = re.search(
+        r'download="forecast_record\.json" href="data:application/json;base64,([^"]+)"',
+        html,
+    )
+    assert match
+    assert json.loads(base64.b64decode(match.group(1))) == record
+
+
+def test_main_writes_the_record_where_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_path = tmp_path / "records" / "crisis.json"
+    record_path.parent.mkdir()
+    exit_code = _run_main(
+        monkeypatch,
+        [
+            _minimal_model_json(tmp_path),
+            FIXTURES / "minimal_content.yaml",
+            "-o",
+            tmp_path / "out.html",
+            "--record",
+            record_path,
+        ],
+    )
+    assert exit_code == EXIT_OK
+    assert json.loads(record_path.read_text(encoding="utf-8"))["record_format"] == 1
+    assert not (tmp_path / "forecast_record.json").exists()
+
+
+def test_main_exits_40_when_the_record_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    taken = tmp_path / "taken"
+    taken.mkdir()
+    exit_code = _run_main(
+        monkeypatch,
+        [
+            _minimal_model_json(tmp_path),
+            FIXTURES / "minimal_content.yaml",
+            "-o",
+            tmp_path / "out.html",
+            "--record",
+            taken,
+        ],
+    )
+    assert exit_code == EXIT_OUTPUT_ERROR
+
+
+def test_citation_names_the_ensemble_and_the_inputs(tmp_path: Path) -> None:
+    model = _model_dict(tmp_path)
+    html = render_validated(model, _load_minimal_content())
+    citation = html.split('id="citationBlock">', 1)[1].split("</pre>", 1)[0]
+    assert (
+        f"Ensemble: {model['ensemble']['draws']} runs, seed {model['ensemble']['seed']}"
+        f" | inputs {model['input_fingerprint'][:12]}"
+    ) in citation
