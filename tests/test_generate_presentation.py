@@ -69,10 +69,34 @@ CONVERGING_ACTORS = (
 )
 
 
+TEST_BANDS = [
+    {"low": 0, "high": 40, "label": "Beta's way", "description": "Close to Beta."},
+    {"low": 40, "high": 65, "label": "Split", "description": "Between the two."},
+    {"low": 65, "high": 100, "label": "Alpha's way", "description": "Close to Alpha."},
+]
+
+
+def _define_and_run_ensemble(model: BDMModel, num_rounds: int) -> None:
+    model.define_forecast("2027-06-30", TEST_BANDS)
+    ranges = {
+        name: {
+            "position": [max(0.0, data["pos"] - 5), min(100.0, data["pos"] + 5)],
+            "capability": [max(0.0, data["cap"] - 5), min(100.0, data["cap"] + 5)],
+            "salience": [max(0.0, data["sal"] - 5), min(100.0, data["sal"] + 5)],
+        }
+        for name, data in model.actors.items()
+    }
+    q = model.status_quo_probability
+    model.run_ensemble(
+        num_rounds, ranges=ranges, q_range=[max(0.0, q - 0.1), q], draws=20
+    )
+
+
 def _minimal_model_json(
     tmp_path: Path,
     *,
     include_q_sensitivity: bool = False,
+    include_ensemble: bool = False,
     actors: tuple[tuple[str, float, float, float], ...] = MINIMAL_ACTORS,
 ) -> Path:
     model = BDMModel(
@@ -96,6 +120,8 @@ def _minimal_model_json(
         warnings.simplefilter("ignore", UserWarning)
         if include_q_sensitivity:
             model.run_q_sensitivity(num_rounds=1)
+        if include_ensemble:
+            _define_and_run_ensemble(model, num_rounds=1)
         results = model.run(num_rounds=1)
     all_results = {"baseline": results}
     path = tmp_path / "model.json"
@@ -124,7 +150,9 @@ def test_export_types_match_the_export_and_the_validator(tmp_path: Path) -> None
     """export_model() writes exactly the keys its TypedDicts declare, and
     the renderer requires none that they don't."""
     model = json.loads(
-        _minimal_model_json(tmp_path, include_q_sensitivity=True).read_text()
+        _minimal_model_json(
+            tmp_path, include_q_sensitivity=True, include_ensemble=True
+        ).read_text()
     )
     assert set(model) == _declared_keys(ModelExport)
     for scenario in model["scenarios"].values():

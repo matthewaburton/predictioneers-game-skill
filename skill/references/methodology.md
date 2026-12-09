@@ -20,6 +20,23 @@ Each actor has three parameters:
 
 Effective influence is `capability * normalized_salience`. The weighted mean is still exported as a diagnostic baseline, but it is not the BdM forecast.
 
+### Ranges, bands and the ensemble
+
+The forecast is defined before the model runs (`define_forecast()`): a resolution date and 2-7 bands that tile the scale, each with a label and the events an observer would see on that date if the outcome lies in it. A value on an edge between two bands counts in the upper one.
+
+Each point estimate also has a range: every actor's position, capability and salience, and Q. `run_ensemble()` draws each value from a triangular distribution over its range, peaked at the point estimate, and plays the rounds once per draw under both readings of the no-challenge tie (Section 5, "No-challenge T at ties"), with the extra rounds that `median_stability` uses. For each reading it reports the share of draws whose median settles in each band and the share whose median doesn't settle. The defaults are 200 draws and seed 1.
+
+What the shares are, and are not:
+
+- **The model's answer under the analyst's stated uncertainty, not a calibrated probability.** They carry every limit in Sections 8 and 9, and the ranges are judgments too. Wider ranges spread the draws over more bands; a zero-width range says the analyst is sure of the value, and an ensemble of zero-width ranges repeats the point run in every draw.
+- **Draws are independent across actors and parameters.** An error shared by several estimates, such as underrating a whole bloc, isn't represented; a scenario covers that.
+- **The triangular shape is an assumption.** It treats the point estimate as the likeliest value and the ends of the range as rare, the usual reading of a low, likeliest, high estimate.
+- **A draw that doesn't settle counts in no band.** For those inputs the model gives no answer at the exported round. Below `Q = 1` the strict reading often doesn't settle.
+- **Both readings, side by side.** No benchmark settles the tie, so mixing the readings would present a modeling choice as a coin flip, and using one would hide it. At `Q = 1` they are one reading.
+- **Shares by band, not a percentile interval.** The median is always some actor's position, so outcomes tend to jump between actors rather than spread smoothly, and an interval would bridge two outcomes that never occur in between.
+- **Precision.** With 200 draws a share is good to about 7 points either way, 95% of the time.
+- **Reproducible.** The same inputs and seed give the same draws. Each actor has its own random stream in each draw, so changing one actor's inputs leaves the other actors' draws in place, and a difference between two runs comes from the change.
+
 ## 3. Formula Ledger
 
 The engine maps the Scholz appendix to code as follows. The numbering follows the 13-step algorithm in the appendix of the ICAART 2011 version of the paper.
@@ -130,6 +147,11 @@ The Scholz reconstruction is the public target specification, but several operat
 - `engine_version`, the skill version that exported the file
 - optional `q_sensitivity` rows when `run_q_sensitivity()` has been called. Each row carries its run's final median, weighted mean, trajectory and convergence fields, and its own `polarization_index`, `degeneracy_warnings`, `cautions` and `median_stability`. A neighbor's warnings never block rendering, because the sweep is not the forecast, but a degenerate or unsettled neighbor says little about robustness to Q (Section 7)
 - `scenarios`, where each scenario's `prediction` is the final median/Condorcet outcome; each scenario also carries its `changes`, its `median_positions`, and its own copy of the diagnostics above
+- `input_fingerprint`, a SHA-256 of the numbers that decide the export (actors' names and parameters, Q, issue bounds, epsilon, round count, scenario changes, the Q sweep's values, the ensemble's settings and ranges, the resolution date and band edges), so a forecast record can name the run it came from; editing prose or colors keeps it
+- optional `forecast` when `define_forecast()` has been called: `resolution_date` and `bands`
+- optional `ensemble` when `run_ensemble()` has been called (Section 2): `draws`, `seed`, `distribution`, `q_range`, each actor's `ranges`, the per-draw `outcomes` (Q, and each reading's median and whether it settled), `band_shares` and `unsettled_share` for each reading, `readings_agree`, and `warning_counts` of degeneracy codes across draws (draws that raise one still count in their band)
+
+The `ModelExport` TypedDict in `bdm_engine.py` declares these keys, and `BDMModel.export_model_dict()` returns the document as a dict.
 
 Presentations should describe the final median/Condorcet result as the model prediction. Weighted mean should be labeled as a naive or diagnostic baseline only.
 
