@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 import sys
 import warnings
@@ -16,6 +17,9 @@ import pytest
 from predictioneers_game import BDMModel
 from predictioneers_game.bdm_engine import ModelExport, ScenarioExport
 from predictioneers_game.generate_presentation import (
+    ACTOR_COLOR_MIN_CONTRAST,
+    ACTOR_COLOR_SUGGESTED_CONTRAST,
+    ACTOR_COLOR_SURFACES,
     CONTENT_REQUIRED_FIELDS,
     EXIT_DEGENERATE,
     EXIT_INPUT_VALIDATION,
@@ -27,13 +31,16 @@ from predictioneers_game.generate_presentation import (
     EXIT_OUTPUT_ERROR,
     MODEL_REQUIRED_KEYS,
     SCENARIO_REQUIRED_KEYS,
+    _oklab,
     _percent,
     _resolve_skill_version,
     _script_json,
+    actor_color_notes,
     build_band_view,
     check_degeneracy,
     collect_cautions,
     content_warnings,
+    contrast_ratio,
     default_template_dir,
     load_yaml_or_json,
     main,
@@ -42,11 +49,14 @@ from predictioneers_game.generate_presentation import (
     render,
     render_validated,
     share_in_range,
+    suggest_actor_color,
     validate_content,
     validate_model,
 )
+from predictioneers_game.run_model import DEFAULT_COLORS
 
 FIXTURES = Path(__file__).parent / "fixtures"
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 MINIMAL_ACTORS = (
@@ -1804,6 +1814,94 @@ def test_print_tokens_meet_wcag_aa_on_white() -> None:
     tokens = _tokens(root.group(1))
     for name in TEXT_TOKENS:
         assert _contrast(tokens[name], "#ffffff") >= 4.5, name
+
+
+def test_actor_colors_are_checked_against_the_template_background() -> None:
+    template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    root = re.search(r":root \{(.*?)\}", template, re.S)
+    assert root is not None
+    surfaces = dict(ACTOR_COLOR_SURFACES)
+    assert surfaces["the page"] == _tokens(root.group(1))["--bg-deep"]
+    assert surfaces["paper"] == "#ffffff"
+
+
+@pytest.mark.parametrize(
+    "color",
+    ["#205070", "#883333", "#2d6060", "#000000", "#f0f0f0", "#0000ff", "#ffff00"],
+)
+def test_suggested_actor_color_reads_on_the_page_and_on_paper(color: str) -> None:
+    suggestion = suggest_actor_color(color)
+    assert suggestion is not None
+    for where, surface in ACTOR_COLOR_SURFACES:
+        ratio = contrast_ratio(suggestion, surface)
+        assert ratio >= ACTOR_COLOR_SUGGESTED_CONTRAST, f"{suggestion} on {where}"
+
+
+@pytest.mark.parametrize("color", ["#205070", "#883333", "#2d6060", "#f0c0c0"])
+def test_suggested_actor_color_keeps_the_hue(color: str) -> None:
+    def hue(value: str) -> float:
+        _, a, b = _oklab(value)
+        return math.degrees(math.atan2(b, a)) % 360
+
+    suggestion = suggest_actor_color(color)
+    assert suggestion is not None
+    gap = abs(hue(suggestion) - hue(color))
+    assert min(gap, 360 - gap) < 5
+
+
+def test_shipped_actor_colors_need_no_suggestion() -> None:
+    spec = json.loads((REPO_ROOT / "examples" / "sample" / "spec.json").read_text())
+    shipped = {
+        *DEFAULT_COLORS,
+        "#888888",
+        *(actor["color"] for actor in spec["actors"]),
+    }
+    page = ACTOR_COLOR_SURFACES[0][1]
+    for color in sorted(shipped):
+        for where, surface in ACTOR_COLOR_SURFACES:
+            ratio = contrast_ratio(color, surface)
+            assert ratio >= ACTOR_COLOR_MIN_CONTRAST, f"{color} on {where}: {ratio:.2f}"
+        # On the page each dot's glow lightens the surface around it, so the
+        # shipped colors keep the headroom a suggestion has there.
+        ratio = contrast_ratio(color, page)
+        assert ratio >= ACTOR_COLOR_SUGGESTED_CONTRAST, f"{color}: {ratio:.2f}"
+        assert suggest_actor_color(color) is None
+
+
+def test_actor_color_notes_name_the_actor_and_a_fix(tmp_path: Path) -> None:
+    model = json.loads(_minimal_model_json(tmp_path).read_text(encoding="utf-8"))
+    # The minimal model's Beta is the dark teal #2d6060, under 3:1 on the page.
+    notes = actor_color_notes(model)
+    assert len(notes) == 1
+    assert notes[0].startswith("actor 'Beta' has the color #2d6060, 2.8:1 on the page,")
+    suggestion = suggest_actor_color("#2d6060")
+    assert suggestion is not None
+    assert suggestion in notes[0]
+    assert "paper" in notes[0]
+
+
+def test_main_prints_actor_color_notes_but_not_on_the_page(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    output_path = tmp_path / "presentation.html"
+    exit_code = _run_main(
+        monkeypatch,
+        [
+            _minimal_model_json(tmp_path),
+            FIXTURES / "minimal_content.yaml",
+            "-o",
+            output_path,
+        ],
+    )
+
+    assert exit_code == EXIT_OK
+    err = capsys.readouterr().err
+    assert "NOTE: actor 'Beta' has the color #2d6060" in err
+    suggestion = suggest_actor_color("#2d6060")
+    assert suggestion is not None
+    assert suggestion not in output_path.read_text(encoding="utf-8")
 
 
 def test_render_has_an_escaped_actor_table_sorted_by_position(tmp_path: Path) -> None:

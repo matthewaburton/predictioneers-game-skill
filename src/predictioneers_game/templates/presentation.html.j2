@@ -341,6 +341,7 @@
     font-family: 'JetBrains Mono', monospace;
     font-size: 18px;
     font-weight: 500;
+    color: var(--text-primary);
     display: block;
   }
   .tooltip-param-label {
@@ -521,7 +522,7 @@
     position: absolute;
     top: -1px;
     left: 24px;
-    background: var(--bg-section);
+    background: var(--bg-deep);
     padding: 0 8px;
     font-family: 'JetBrains Mono', monospace;
     font-size: 9px;
@@ -727,10 +728,11 @@
     justify-content: space-between;
     font-family: 'JetBrains Mono', monospace;
     font-size: 9px;
+    line-height: 1;
     color: var(--text-muted);
     pointer-events: none;
   }
-  .prediction-axis-ticks span { margin-top: 14px; }
+  .prediction-axis-ticks span { margin-top: 18px; }
   .prediction-axis-spread {
     position: absolute;
     top: 7px;
@@ -762,11 +764,13 @@
   .key-band { width: 14px; height: 10px; background: var(--accent-gold-band); border: 1px dashed var(--accent-gold-dim); }
 
   /* BAND SHARES: the share of ensemble runs that land in each band, one
-     bar per tie reading. Amber is the engine's reading and blue the strict
-     one: a categorical pair checked for color-vision deficiency on the dark
-     surfaces and on paper. Every bar prints its own figure, so the color
-     never carries the number alone. Bars are square at the baseline with a
-     4px rounded end; a share of 0 draws nothing. */
+     bar per tie reading. Magenta is the engine's reading and blue the
+     strict one: a categorical pair of equal lightness, kept well clear of
+     the gold accent so neither reading looks like the page's emphasis, and
+     checked for color-vision deficiency and 3:1 contrast on the card and on
+     paper. Every bar prints its own figure, so the color never carries the
+     number alone. Bars are square at the baseline with a 4px rounded end;
+     a share of 0 draws nothing. */
   .band-shares-title {
     font-family: 'JetBrains Mono', monospace;
     font-size: 11px;
@@ -819,9 +823,8 @@
   .band-bar { display: grid; grid-template-columns: minmax(0, 1fr) 3.4rem; gap: 12px; align-items: center; }
   .band-track { display: block; height: 10px; background: var(--border-subtle); }
   .band-fill { display: block; height: 100%; border-radius: 0 4px 4px 0; }
-  .band-fill-engine, .band-swatch-engine { background: #d28e05; }
+  .band-fill-engine, .band-swatch-engine { background: #e24d8b; }
   .band-fill-strict, .band-swatch-strict { background: #338ced; }
-  .band-fill, .band-swatch { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .band-value {
     font-family: 'JetBrains Mono', monospace;
     font-size: 12px;
@@ -858,9 +861,13 @@
   }
 
   /* DEGENERATE-RUN BANNER and MODEL CAUTIONS. Gold, like every other
-     emphasis on the page: the palette has no alarm colors. */
+     emphasis on the page: the palette has no alarm colors. The banner says
+     it is a warning by shape instead, with a warning sign and a frame
+     heavier than any callout's, which also show in print, in forced colors
+     and to every kind of color vision. */
   .degenerate-banner {
     border: 2px solid var(--accent-gold);
+    border-left-width: 6px;
     background: var(--accent-gold-glow);
     padding: 16px 20px;
     margin: 32px 0 0;
@@ -878,6 +885,8 @@
     display: block;
     margin-bottom: 8px;
   }
+  .degenerate-banner .degenerate-banner-label { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+  .warn-icon { width: 16px; height: 16px; flex-shrink: 0; }
   .degenerate-banner p { color: var(--text-primary); font-size: 15px; line-height: 1.55; margin: 0; }
   .degenerate-banner ul, .model-cautions ul { list-style: none; margin: 10px 0 0; }
   .degenerate-banner li {
@@ -1077,6 +1086,18 @@
   .actor-row { user-select: none; }
 
   /* PRINT */
+  /* Data marks and their tracks are backgrounds, which browsers leave out
+     of a printout unless the reader turns on background graphics. These
+     print either way. */
+  .actor-dot, .actor-track, .spectrum-track, .acb-fill, .acb-track,
+  .wm-bar-fill, .wm-bar-track, .scenario-bar-fill, .scenario-bar-track,
+  .scenario-bar-band, .confidence-fill, .confidence-track,
+  .band-fill, .band-swatch, .band-track,
+  .prediction-axis-track, .prediction-axis-band, .prediction-axis-spread,
+  .prediction-axis-median, .key-swatch {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
   .print-note {
     display: none;
     font-family: 'JetBrains Mono', monospace;
@@ -1094,7 +1115,9 @@
       --text-primary: #111111;
       --text-secondary: #333333;
       --text-muted: #555555;
-      --accent-gold: #8a6f32;
+      --accent-gold: #806527;
+      --accent-gold-dim: #806527;
+      --accent-gold-band: rgba(128,101,39,0.18);
     }
     *, *::before, *::after { transition: none !important; }
     html, body { background: #fff !important; color: #111 !important; }
@@ -1111,6 +1134,10 @@
       font-family: 'Courier New', monospace !important;
     }
     body::before { display: none !important; }
+    /* The hero's glow is positioned, so it paints over the title and
+       subtitle; without background graphics it prints as a white block. */
+    .hero::before, .hero::after { display: none !important; }
+    .actor-dot { box-shadow: none !important; }
     .hero-scroll, .round-controls, .scenario-tabs, .tooltip, .copy-btn,
     noscript { display: none !important; }
     .fade-in, .hero-eyebrow, .hero h1, .hero-subtitle, .hero-meta {
@@ -1121,11 +1148,11 @@
     .citation-block, .provenance-blurb, .provenance h2 {
       color: #111 !important;
     }
-    .download-link { color: #8a6f32 !important; border-bottom-color: #8a6f32 !important; }
+    .download-link { color: var(--accent-gold) !important; border-bottom-color: var(--accent-gold) !important; }
     .hero h1 em, .accent-gold,
     .provenance-sub, .section-eyebrow, .callout-label, .bottom-line-label,
     .hero-eyebrow {
-      color: #8a6f32 !important;
+      color: var(--accent-gold) !important;
     }
     .fact-card, .fw-card, .scenario-card, .prediction-box, .bottom-line,
     .caveats, .callout, .wm-display, .round-narrative, .citation-block {
@@ -1133,44 +1160,44 @@
       border: 1px solid #ccc !important;
       color: #111 !important;
     }
-    .callout, .bottom-line { border-left: 3px solid #8a6f32 !important; }
-    .inline-caveat { border-left-color: #8a6f32 !important; color: #333 !important; }
-    .prediction-box::before { background: #fff !important; color: #8a6f32 !important; }
+    .callout, .bottom-line { border-left: 3px solid var(--accent-gold) !important; }
+    .inline-caveat { border-left-color: var(--accent-gold) !important; color: #333 !important; }
+    .prediction-box::before { background: #fff !important; color: var(--accent-gold) !important; }
     .spectrum-track, .actor-track, .wm-bar-track, .scenario-bar-track,
     .prediction-axis-track, .confidence-track {
       background: #ccc !important;
     }
-    .wm-bar-fill, .scenario-bar-fill, .confidence-fill { background: #8a6f32 !important; }
+    .wm-bar-fill, .scenario-bar-fill, .confidence-fill { background: var(--accent-gold) !important; }
     .scenario-bar-band, .prediction-axis-band {
-      background: rgba(138,111,50,0.18) !important;
-      border-color: #8a6f32 !important;
+      background: var(--accent-gold-band) !important;
+      border-color: var(--accent-gold) !important;
     }
     .fact-num, .wm-value, .scenario-mean, .prediction-range-num {
-      color: #8a6f32 !important;
+      color: var(--accent-gold) !important;
     }
     .q-chart-axis { stroke: #888 !important; }
     .q-chart-axis-gridline { stroke: #ccc !important; }
     .q-chart-tick-label, .q-chart-axis-title { fill: #555 !important; }
-    .q-chart-range-band { fill: rgba(138,111,50,0.18) !important; opacity: 1 !important; }
-    .q-chart-range-edge { stroke: #8a6f32 !important; }
-    .q-chart-dot { fill: #8a6f32 !important; stroke: #fff !important; }
-    .q-chart-dot-baseline { fill: #8a6f32 !important; stroke: #fff !important; }
-    .q-chart-baseline-label { fill: #8a6f32 !important; }
-    .q-chart-baseline-leader { stroke: #8a6f32 !important; }
-    .degenerate-banner { background: #fff !important; border: 2px solid #8a6f32 !important; }
+    .q-chart-range-band { fill: var(--accent-gold-band) !important; opacity: 1 !important; }
+    .q-chart-range-edge { stroke: var(--accent-gold) !important; }
+    .q-chart-dot { fill: var(--accent-gold) !important; stroke: #fff !important; }
+    .q-chart-dot-baseline { fill: var(--accent-gold) !important; stroke: #fff !important; }
+    .q-chart-baseline-label { fill: var(--accent-gold) !important; }
+    .q-chart-baseline-leader { stroke: var(--accent-gold) !important; }
+    .degenerate-banner { background: #fff !important; border: 2px solid var(--accent-gold) !important; border-left-width: 6px !important; }
     .degenerate-banner p, .degenerate-banner li, .model-cautions li,
     .model-cautions li strong, .prediction-axis-key { color: #111 !important; }
-    .degenerate-banner-label, .model-cautions-label { color: #8a6f32 !important; }
-    .model-cautions { border: 1px dashed #8a6f32 !important; }
+    .degenerate-banner-label, .model-cautions-label { color: var(--accent-gold) !important; }
+    .model-cautions { border: 1px dashed var(--accent-gold) !important; }
     .prediction-axis-median, .key-median { background: #111 !important; }
     .prediction-axis-spread, .key-spread { background: #555 !important; }
-    .key-band { background: rgba(138,111,50,0.18) !important; border-color: #8a6f32 !important; }
+    .key-band { background: var(--accent-gold-band) !important; border-color: var(--accent-gold) !important; }
     .hero-forecast { opacity: 1 !important; animation: none !important; background: #fff !important; border: 1px solid #ccc !important; }
     .band-track { background: #e6e6e6 !important; }
     .band-name, .band-value, .band-def dt, .hero-call strong { color: #111 !important; }
     .band-shares-sub, .band-notes, .band-def dd, .band-range, .band-point,
     .hero-call, .confidence-model, .band-defs-note, .band-key { color: #333 !important; }
-    .band-shares-title { color: #8a6f32 !important; }
+    .band-shares-title { color: var(--accent-gold) !important; }
     .band-row, .band-def { break-inside: avoid; page-break-inside: avoid; }
     section { border-bottom: 1px solid #ccc !important; }
     /* Keep boxes whole, but let long sections flow across pages. */
@@ -1182,9 +1209,52 @@
     }
     .actor-table th, .actor-table td { border-color: #ccc !important; }
     .actor-table-wrap summary { list-style: none; }
-    .hero { border-bottom: 2px solid #8a6f32 !important; }
+    .hero { border-bottom: 2px solid var(--accent-gold) !important; }
     footer { border-top: 1px solid #ccc !important; padding: 24px 0 !important; }
     .print-note { display: block; }
+  }
+
+  /* FORCED COLORS (Windows high contrast). The system swaps in its own few
+     colors and paints every background in its page color, which would
+     erase each bar and dot and the selected round and scenario. Marks
+     that show a single series take the text color. Marks whose color tells
+     actors or tie readings apart keep it, framed in the text color so they
+     show on any system background. A bar's track becomes a frame in the
+     system's gray, so an empty track can't pass for a full bar; the
+     axis-like line tracks stay lines. The selected control takes the
+     system's selection colors. The Q chart is SVG, which the system leaves
+     alone, so it gets system colors here. */
+  @media (forced-colors: active) {
+    .wm-bar-fill, .scenario-bar-fill, .confidence-fill,
+    .prediction-axis-median, .prediction-axis-spread, .key-median, .key-spread {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+    .actor-dot, .acb-fill, .band-fill, .band-swatch {
+      forced-color-adjust: none;
+      outline: 1px solid CanvasText;
+    }
+    .actor-track, .spectrum-track, .prediction-axis-track {
+      forced-color-adjust: none;
+      background: GrayText;
+    }
+    .acb-track, .wm-bar-track, .scenario-bar-track, .confidence-track, .band-track {
+      forced-color-adjust: none;
+      background: Canvas;
+      outline: 1px solid GrayText;
+      outline-offset: -1px;
+    }
+    .round-btn.active, .scenario-tab.active {
+      forced-color-adjust: none;
+      background: Highlight;
+      border-color: Highlight;
+      color: HighlightText;
+    }
+    .q-chart-tick-label, .q-chart-axis-title, .q-chart-baseline-label { fill: CanvasText; }
+    .q-chart-axis, .q-chart-range-edge, .q-chart-baseline-leader { stroke: CanvasText; }
+    .q-chart-axis-gridline { stroke: GrayText; }
+    .q-chart-dot { fill: CanvasText; stroke: Canvas; }
+    .q-chart-dot-baseline { fill: Highlight; stroke: CanvasText; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1221,7 +1291,7 @@
     warning text names actors, so it is escaped. #}
 {% macro degenerate_banner(warnings) %}
 <aside class="degenerate-banner" aria-label="Degenerate run warning">
-  <span class="degenerate-banner-label">Degenerate run · not a valid forecast</span>
+  <span class="degenerate-banner-label"><svg class="warn-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 1.6 15.2 14.4H.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.2v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="12.2" r="0.95" fill="currentColor"/></svg>Degenerate run · not a valid forecast</span>
   <p>The model failed the degeneracy checks below, and this page was rendered anyway. Its positions and medians do not describe a strategic outcome: read it as a record of a failed run, not a forecast.</p>
   <ul>
     {% for w in warnings %}<li>{{ w | e }}</li>{% endfor %}
@@ -1230,7 +1300,7 @@
 {% endmacro %}
 {% macro band_bar(reading, share, agree) %}
 <span class="band-bar">
-  <span class="band-track" aria-hidden="true"><span class="band-fill band-fill-{{ reading }}" style="width:{{ share.width }}%"></span></span>
+  <span class="band-track" aria-hidden="true">{% if share.width > 0 %}<span class="band-fill band-fill-{{ reading }}" style="width:{{ share.width }}%"></span>{% endif %}</span>
   <span class="band-value">{% if not agree %}<span class="sr-only">{{ "Engine's reading" if reading == "engine" else "Strict reading" }}: </span>{% endif %}{{ share.text }}</span>
 </span>
 {% endmacro %}
@@ -1659,27 +1729,27 @@
   <div class="tooltip-name" id="ttName"></div>
   <div class="tooltip-params">
     <div class="tooltip-param tooltip-param-actor">
-      <span class="tooltip-param-val" id="ttPos" style="color:var(--accent-gold)"></span>
+      <span class="tooltip-param-val" id="ttPos"></span>
       <span class="tooltip-param-label">Position</span>
     </div>
     <div class="tooltip-param tooltip-param-actor">
-      <span class="tooltip-param-val" id="ttCap" style="color:#7ec8e3"></span>
+      <span class="tooltip-param-val" id="ttCap"></span>
       <span class="tooltip-param-label">Capability</span>
     </div>
     <div class="tooltip-param tooltip-param-actor">
-      <span class="tooltip-param-val" id="ttSal" style="color:#a8d8a8"></span>
+      <span class="tooltip-param-val" id="ttSal"></span>
       <span class="tooltip-param-label">Salience</span>
     </div>
     <div class="tooltip-param tooltip-param-q">
-      <span class="tooltip-param-val" id="ttQ" style="color:var(--accent-gold)"></span>
+      <span class="tooltip-param-val" id="ttQ"></span>
       <span class="tooltip-param-label">Status-Quo Q</span>
     </div>
     <div class="tooltip-param tooltip-param-q">
-      <span class="tooltip-param-val" id="ttMedian" style="color:#7ec8e3"></span>
+      <span class="tooltip-param-val" id="ttMedian"></span>
       <span class="tooltip-param-label">Final Median</span>
     </div>
     <div class="tooltip-param tooltip-param-q">
-      <span class="tooltip-param-val" id="ttWm" style="color:#a8d8a8"></span>
+      <span class="tooltip-param-val" id="ttWm"></span>
       <span class="tooltip-param-label">Weighted Mean</span>
     </div>
   </div>

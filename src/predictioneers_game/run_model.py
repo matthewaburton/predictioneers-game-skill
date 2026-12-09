@@ -122,8 +122,9 @@ EXIT_MISSING_DEPENDENCY = 60
 
 DEFAULT_NUM_ROUNDS = 8
 DEFAULT_Q_DELTAS = (-0.2, 0.2)
-# Colors for actors the spec leaves uncolored: the shipped sample's palette,
-# chosen to read on the report's dark background.
+# Colors for actors the spec leaves uncolored: the shipped sample's palette.
+# Each stands out at 3:1 or better from the report's dark background and
+# from white paper, the check the renderer's actor-color notes make.
 DEFAULT_COLORS = (
     "#b54a4a",
     "#4a7fb5",
@@ -132,8 +133,8 @@ DEFAULT_COLORS = (
     "#aa7733",
     "#6090a0",
     "#a86060",
-    "#205070",
-    "#883333",
+    "#3d6c8d",
+    "#a44c4a",
     "#7a7a7a",
 )
 
