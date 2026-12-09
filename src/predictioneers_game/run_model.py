@@ -20,6 +20,12 @@ Usage (skill archive; run from the working directory, not the skill's):
     python3 <skill-dir>/scripts/run_model.py spec.json -o model.json --pair "A" "B"
         (adds round-1 alliance probabilities for the A-B contest; repeatable.
         It re-runs everything, so give it the same -o: the results match)
+    python3 <skill-dir>/scripts/run_model.py model.json --check-range 45 65
+        (reads model.json and runs nothing: the share of each reading's runs
+        that settle inside, below and above 45-65 or don't settle, the
+        confidence anchor, and the readings with a fifth or more of their
+        runs outside; SKILL.md Step 7. The summary's
+        range_inputs.envelope_check gives the same for the envelope)
 
 Usage (installed package):
     predictioneers-run spec.json -o model.json
@@ -49,10 +55,12 @@ Spec keys (keys starting with an underscore are ignored):
                             value}}}
 
 CLI exit codes:
-    0   model.json written; the summary is on stdout
+    0   model.json written and the summary on stdout (with --check-range,
+        the range check on stdout)
     2   Command-line usage error from argparse
-    10  Spec file not found
-    20  The spec is not valid; every problem is listed on stderr
+    10  Spec file (with --check-range, model.json) not found
+    20  The spec is not valid, or with --check-range the model.json has no
+        ensemble outcomes or LOW > HIGH; every problem is listed on stderr
     40  model.json could not be written
     60  A YAML spec without pyyaml installed (use JSON, or install it)
 """
@@ -66,6 +74,7 @@ import json
 import math
 import sys
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
@@ -597,6 +606,63 @@ def _range_inputs(
     }
 
 
+#: The tie-rule readings an ensemble reports, in the order the page shows them.
+READINGS = ("engine", "strict")
+#: A range leaves out too much when this share of either reading's runs settle
+#: outside it (SKILL.md Step 7).
+RANGE_OUTSIDE_LIMIT = 0.2
+
+
+def range_check(export: Mapping[str, Any], low: float, high: float) -> dict[str, Any]:
+    """Where the ensemble's runs settle against the range ``[low, high]``.
+
+    The count matches the page's share of runs inside the analyst's range: a
+    draw is inside when it settles at a median within ``[low, high]``, and
+    every share is of all draws, so per reading ``inside``, ``below``,
+    ``above`` and ``does_not_settle`` add up to 1. ``anchor`` is the midpoint
+    of the two readings' shares inside, where SKILL.md Step 7 starts the
+    analyst's confidence (neither reading has a benchmark); ``outside_fifth``
+    lists the readings with a fifth or more of their runs settling outside.
+    """
+    outcomes = export["ensemble"]["outcomes"]
+    draws = len(outcomes["median"])
+    shares: dict[str, dict[str, float]] = {
+        key: {} for key in ("inside", "below", "above", "does_not_settle")
+    }
+    inside_counts: list[int] = []
+    for reading, medians, settled in (
+        (READINGS[0], outcomes["median"], outcomes["settled"]),
+        (READINGS[1], outcomes["strict_median"], outcomes["strict_settled"]),
+    ):
+        counts = dict.fromkeys(shares, 0)
+        for median, is_settled in zip(medians, settled, strict=True):
+            if not is_settled:
+                counts["does_not_settle"] += 1
+            elif median < low:
+                counts["below"] += 1
+            elif median > high:
+                counts["above"] += 1
+            else:
+                counts["inside"] += 1
+        for key, count in counts.items():
+            shares[key][reading] = round(count / draws, 4)
+        inside_counts.append(counts["inside"])
+    outside = {
+        reading: shares["below"][reading] + shares["above"][reading]
+        for reading in READINGS
+    }
+    return {
+        "range": [low, high],
+        **shares,
+        "anchor": round(sum(inside_counts) / (2 * draws), 4),
+        "outside_fifth": [
+            reading
+            for reading in READINGS
+            if outside[reading] >= RANGE_OUTSIDE_LIMIT - 1e-9
+        ],
+    }
+
+
 def _alliance_pairs(
     model: BDMModel, pairs: list[tuple[str, str]]
 ) -> list[dict[str, Any]]:
@@ -651,6 +717,10 @@ def run_spec(
 
     baseline = results[BASELINE_KEY]
     orientation["prediction"] = baseline["final_median_position"]
+    range_inputs = _range_inputs(results, sweep, orientation["mirrored_prediction"])
+    # The envelope comes from single runs; say how the ensemble's runs sit
+    # against it, so a range taken from it can be checked (Step 7).
+    range_inputs["envelope_check"] = range_check(export, *range_inputs["envelope"])
     summary: dict[str, Any] = {
         "engine_version": export["engine_version"],
         "status_quo_probability": model.status_quo_probability,
@@ -680,9 +750,7 @@ def run_spec(
             for row in sweep
         ],
         "orientation_check": orientation,
-        "range_inputs": _range_inputs(
-            results, sweep, orientation["mirrored_prediction"]
-        ),
+        "range_inputs": range_inputs,
     }
     if pairs:
         summary["alliance_round1"] = _alliance_pairs(model, pairs)
@@ -697,6 +765,54 @@ def _print_problems(source: str, problems: list[str]) -> None:
         print(f"  - {problem}", file=sys.stderr)
 
 
+def _ensemble_outcome_problems(export: object) -> list[str]:
+    """What keeps ``export`` from being a model.json with ensemble outcomes."""
+    if not isinstance(export, dict):
+        return ["The file is not a JSON object, so it is not a model.json."]
+    ensemble = cast("dict[str, Any]", export).get("ensemble")
+    outcomes = ensemble.get("outcomes") if isinstance(ensemble, dict) else None
+    if not isinstance(outcomes, dict):
+        return [
+            "The file has no ensemble.outcomes: give the model.json that "
+            "run_model.py wrote (0.8.0 or later), not the spec."
+        ]
+    lengths = set()
+    problems = []
+    for key in ("median", "settled", "strict_median", "strict_settled"):
+        values = outcomes.get(key)
+        if not isinstance(values, list) or not values:
+            problems.append(f"ensemble.outcomes.{key} is missing or empty.")
+        else:
+            lengths.add(len(values))
+    if not problems and len(lengths) > 1:
+        problems.append("ensemble.outcomes lists have different lengths.")
+    return problems
+
+
+def _check_range(model_path: Path, low: float, high: float) -> int:
+    """``--check-range``: print where a model.json's runs settle against a range."""
+    if not model_path.is_file():
+        print(f"ERROR: Model file not found: {model_path}", file=sys.stderr)
+        return EXIT_MISSING_SPEC
+    try:
+        export = json.loads(model_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        print(f"ERROR: Could not read {model_path}: {exc}", file=sys.stderr)
+        return EXIT_INPUT_VALIDATION
+    problems = _ensemble_outcome_problems(export)
+    if not (math.isfinite(low) and math.isfinite(high)) or low > high:
+        problems.append(f"--check-range needs LOW <= HIGH, not {low:g} {high:g}.")
+    if problems:
+        _print_problems(str(model_path), problems)
+        return EXIT_INPUT_VALIDATION
+    result = {
+        "model_json": str(model_path.resolve()),
+        "range_check": range_check(export, low, high),
+    }
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Run a BDM model from a spec file and write model.json.",
@@ -704,7 +820,11 @@ def main(argv: list[str] | None = None) -> int:
         epilog=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("spec", type=Path, help="Spec file (.json, or .yaml)")
+    parser.add_argument(
+        "spec",
+        type=Path,
+        help="Spec file (.json, or .yaml); with --check-range, a model.json",
+    )
     parser.add_argument(
         "-o",
         "--output",
@@ -720,10 +840,24 @@ def main(argv: list[str] | None = None) -> int:
         metavar=("ACTOR_A", "ACTOR_B"),
         help="Report round-1 alliance probabilities for this contest (repeatable)",
     )
+    parser.add_argument(
+        "--check-range",
+        nargs=2,
+        type=float,
+        metavar=("LOW", "HIGH"),
+        help="Read the model.json given in place of the spec, print where its "
+        "ensemble's runs settle against LOW-HIGH and the confidence anchor, "
+        "and exit; it runs nothing",
+    )
     args = parser.parse_args(argv)
     spec_path: Path = args.spec
     output: Path = args.output
     pairs = [(a, b) for a, b in args.pair]
+    if args.check_range is not None:
+        if pairs:
+            parser.error("--pair needs a model run; it can't go with --check-range")
+        low, high = args.check_range
+        return _check_range(spec_path, low, high)
 
     if not spec_path.is_file():
         print(f"ERROR: Spec file not found: {spec_path}", file=sys.stderr)

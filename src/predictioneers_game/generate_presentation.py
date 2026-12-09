@@ -1186,6 +1186,62 @@ def content_warnings(model: dict[str, Any], content: dict[str, Any]) -> list[str
     return found
 
 
+#: SKILL.md Step 7: a range leaves out too much when this share of either
+#: reading's runs settle outside it ...
+RANGE_OUTSIDE_LIMIT = 0.2
+#: ... and a confidence this many points above the anchor needs a reason.
+CONFIDENCE_ABOVE_ANCHOR_LIMIT = 10
+
+
+def range_warnings(model: dict[str, Any], content: dict[str, Any]) -> list[str]:
+    """Return SKILL.md Step 7's checks of the range and confidence that fail.
+
+    The range is checked against the ensemble: a fifth or more of either
+    reading's runs settling outside it must be explained in ``range_label``.
+    The confidence is checked against its anchor, the midpoint of the two
+    readings' shares of runs inside the range (the page prints both shares):
+    more than 10 points above it must be explained in ``confidence_note``.
+    The prose can't be read here, so these never block. The counts match
+    ``run_model.py --check-range``.
+    """
+    prediction = content["prediction"]
+    low = float(prediction["range_low"])
+    high = float(prediction["range_high"])
+    outcomes = model["ensemble"]["outcomes"]
+    draws = len(outcomes["median"])
+    found = []
+    for reading, medians, settled in (
+        ("engine", outcomes["median"], outcomes["settled"]),
+        ("strict", outcomes["strict_median"], outcomes["strict_settled"]),
+    ):
+        outside = (
+            sum(
+                1
+                for median, is_settled in zip(medians, settled, strict=True)
+                if is_settled and not low <= median <= high
+            )
+            / draws
+        )
+        if outside >= RANGE_OUTSIDE_LIMIT - 1e-9:
+            found.append(
+                f"{_percent(outside)} of the {reading} reading's runs settle outside "
+                f"the range {low:g}-{high:g}: widen it, or say in "
+                "prediction.range_label why they are left out (SKILL.md Step 7)."
+            )
+    inside = share_in_range(model, low, high)
+    anchor = (inside["engine"] + inside["strict"]) / 2 * 100
+    confidence = float(prediction["confidence_pct"])
+    if confidence > anchor + CONFIDENCE_ABOVE_ANCHOR_LIMIT + 1e-9:
+        found.append(
+            f"confidence_pct {confidence:g} is {confidence - anchor:.0f} points above "
+            f"the model's anchor ({anchor:.1f}%, the midpoint of the two readings' "
+            f"shares of runs inside {low:g}-{high:g}): prediction.confidence_note "
+            "must name what the model can't see that makes the range likelier "
+            "(SKILL.md Step 7)."
+        )
+    return found
+
+
 def build_scenarios_for_template(
     model: dict[str, Any], content: dict[str, Any]
 ) -> dict[str, dict[str, Any]]:
@@ -1970,7 +2026,10 @@ def main() -> int:
     # page shows them next to it.
     for caution_text in collect_cautions(model_data):
         print(f"CAUTION: {caution_text}", file=sys.stderr)
-    for warning_text in content_warnings(model_data, content_data):
+    for warning_text in [
+        *content_warnings(model_data, content_data),
+        *range_warnings(model_data, content_data),
+    ]:
         print(f"WARNING: {warning_text}", file=sys.stderr)
 
     try:

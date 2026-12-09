@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from predictioneers_game.generate_presentation import validate_model
+from predictioneers_game.generate_presentation import share_in_range, validate_model
 from predictioneers_game.run_model import (
     DEFAULT_COLORS,
     EXIT_INPUT_VALIDATION,
@@ -20,6 +20,7 @@ from predictioneers_game.run_model import (
     SpecError,
     build_model,
     main,
+    range_check,
     validate_spec,
 )
 
@@ -424,5 +425,99 @@ def test_runner_help_lists_the_spec_keys(capsys: pytest.CaptureFixture[str]) -> 
         "salience_range",
         "rationale",
         "--pair",
+        "--check-range",
     ):
         assert key in out
+
+
+def _run_to_model(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Path:
+    spec_path = _write(tmp_path / "spec.json", _spec(ensemble={"draws": 40}))
+    output = tmp_path / "model.json"
+    assert main([str(spec_path), "-o", str(output)]) == EXIT_OK
+    capsys.readouterr()
+    return output
+
+
+def test_range_check_counts_every_run_the_way_the_page_does(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Step 7's range check and the page's share inside the range must agree."""
+    model = json.loads(_run_to_model(tmp_path, capsys).read_text(encoding="utf-8"))
+    for low, high in ((0, 100), (20, 80), (40, 65), (65, 100), (50, 50)):
+        check = range_check(model, low, high)
+        assert check["range"] == [low, high]
+        assert check["inside"] == share_in_range(model, low, high)
+        for reading in ("engine", "strict"):
+            total = sum(
+                check[key][reading]
+                for key in ("inside", "below", "above", "does_not_settle")
+            )
+            assert total == pytest.approx(1.0, abs=1e-3)
+        midpoint = (check["inside"]["engine"] + check["inside"]["strict"]) / 2
+        assert check["anchor"] == pytest.approx(midpoint, abs=1e-4)
+        flagged = [
+            reading
+            for reading in ("engine", "strict")
+            if check["below"][reading] + check["above"][reading] >= 0.2 - 1e-9
+        ]
+        assert check["outside_fifth"] == flagged
+    whole = range_check(model, 0, 100)
+    assert whole["below"] == whole["above"] == {"engine": 0.0, "strict": 0.0}
+    assert whole["outside_fifth"] == []
+
+
+def test_range_check_flags_a_reading_that_settles_outside(tmp_path: Path) -> None:
+    outcomes = {
+        "median": [50.0] * 10,
+        "settled": [True] * 10,
+        "strict_median": [5.0] * 3 + [50.0] * 5 + [90.0] * 2,
+        "strict_settled": [True] * 8 + [False] * 2,
+    }
+    check = range_check({"ensemble": {"outcomes": outcomes}}, 10, 60)
+    assert check["inside"] == {"engine": 1.0, "strict": 0.5}
+    assert check["below"] == {"engine": 0.0, "strict": 0.3}
+    assert check["above"] == {"engine": 0.0, "strict": 0.0}
+    assert check["does_not_settle"] == {"engine": 0.0, "strict": 0.2}
+    assert check["anchor"] == 0.75
+    assert check["outside_fifth"] == ["strict"]
+
+
+def test_check_range_reads_a_model_and_runs_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model_path = _run_to_model(tmp_path, capsys)
+    before = model_path.read_text(encoding="utf-8")
+
+    assert main([str(model_path), "--check-range", "20", "80"]) == EXIT_OK
+
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["model_json"] == str(model_path.resolve())
+    assert printed["range_check"] == range_check(json.loads(before), 20, 80)
+    assert model_path.read_text(encoding="utf-8") == before
+
+
+def test_the_summary_checks_the_envelope_against_the_ensemble(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec_path = _write(tmp_path / "spec.json", _spec())
+    output = tmp_path / "model.json"
+    assert main([str(spec_path), "-o", str(output)]) == EXIT_OK
+    inputs = json.loads(capsys.readouterr().out)["range_inputs"]
+    model = json.loads(output.read_text(encoding="utf-8"))
+    assert inputs["envelope_check"] == range_check(model, *inputs["envelope"])
+
+
+def test_check_range_exit_codes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    absent = tmp_path / "absent.json"
+    assert main([str(absent), "--check-range", "0", "50"]) == EXIT_MISSING_SPEC
+    spec_path = _write(tmp_path / "spec.json", _spec())
+    assert main([str(spec_path), "--check-range", "0", "50"]) == EXIT_INPUT_VALIDATION
+    assert "no ensemble.outcomes" in capsys.readouterr().err
+    model_path = _run_to_model(tmp_path, capsys)
+    assert main([str(model_path), "--check-range", "60", "40"]) == EXIT_INPUT_VALIDATION
+    assert "LOW <= HIGH" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as excinfo:
+        main([str(model_path), "--check-range", "0", "50", "--pair", "Alpha", "Beta"])
+    assert excinfo.value.code == 2
