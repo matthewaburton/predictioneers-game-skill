@@ -193,6 +193,37 @@ RUN_DIAGNOSTIC_KEYS = (
     "median_pivot",
     "tie_rule_check",
 )
+# Keys validate_model() requires at the top level and in every scenario.
+# tests/test_generate_presentation.py checks both against the engine's
+# ModelExport and ScenarioExport, so the two sides can't drift apart.
+MODEL_REQUIRED_KEYS = frozenset(
+    {
+        "methodology",
+        "run_config",
+        "actors",
+        "position_history",
+        "median_positions",
+        "weighted_means",
+        "rounds",
+        "ever_moved",
+        "convergence_round",
+        "polarization_index",
+        *RUN_DIAGNOSTIC_KEYS,
+        "scenarios",
+    }
+)
+SCENARIO_REQUIRED_KEYS = frozenset(
+    {
+        "prediction",
+        "mean",
+        "actors",
+        "converged",
+        "ever_moved",
+        "convergence_round",
+        "polarization_index",
+        *RUN_DIAGNOSTIC_KEYS,
+    }
+)
 DEGENERATE_CITATION_LINE = (
     "DEGENERATE RUN: rendered despite degeneracy warnings; not a valid forecast"
 )
@@ -352,21 +383,7 @@ def validate_model(model: dict[str, Any]) -> None:
     custom-bound engine outputs (e.g. Scholz EEC-9 reproductions on
     a 4..10 emissions scale) cannot be rendered.
     """
-    required = {
-        "methodology",
-        "run_config",
-        "actors",
-        "position_history",
-        "median_positions",
-        "weighted_means",
-        "rounds",
-        "ever_moved",
-        "convergence_round",
-        "polarization_index",
-        *RUN_DIAGNOSTIC_KEYS,
-        "scenarios",
-    }
-    missing = required - set(model.keys())
+    missing = MODEL_REQUIRED_KEYS - set(model.keys())
     if missing and missing <= set(RUN_DIAGNOSTIC_KEYS):
         raise ValueError(
             f"Model JSON has no {', '.join(sorted(missing))}. It was exported "
@@ -661,22 +678,12 @@ def _check_scenarios(
             "writes the baseline entry."
         )
         return
-    required = {
-        "prediction",
-        "mean",
-        "actors",
-        "converged",
-        "ever_moved",
-        "convergence_round",
-        "polarization_index",
-        *RUN_DIAGNOSTIC_KEYS,
-    }
     for key, scenario in scenarios.items():
         path = f"scenarios[{key!r}]"
         if not isinstance(scenario, dict):
             problems.append(f"{path} must be a mapping, got {_type_label(scenario)}.")
             continue
-        missing = required - set(scenario)
+        missing = SCENARIO_REQUIRED_KEYS - set(scenario)
         if missing:
             problems.append(f"{path} missing keys: {sorted(missing)}")
             continue

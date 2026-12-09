@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from predictioneers_game import BDMModel
+from predictioneers_game.bdm_engine import ModelExport, ScenarioExport
 from predictioneers_game.generate_presentation import (
     CONTENT_REQUIRED_FIELDS,
     EXIT_DEGENERATE,
@@ -23,6 +24,8 @@ from predictioneers_game.generate_presentation import (
     EXIT_MISSING_TEMPLATE,
     EXIT_OK,
     EXIT_OUTPUT_ERROR,
+    MODEL_REQUIRED_KEYS,
+    SCENARIO_REQUIRED_KEYS,
     _resolve_skill_version,
     _script_json,
     check_degeneracy,
@@ -111,6 +114,23 @@ def _run_main(monkeypatch: pytest.MonkeyPatch, args: list[object]) -> int:
 def test_validate_model_rejects_incomplete() -> None:
     with pytest.raises(ValueError, match="missing required keys"):
         validate_model({"actors": []})
+
+
+def _declared_keys(typed_dict: Any) -> set[str]:
+    return set(typed_dict.__required_keys__ | typed_dict.__optional_keys__)
+
+
+def test_export_types_match_the_export_and_the_validator(tmp_path: Path) -> None:
+    """export_model() writes exactly the keys its TypedDicts declare, and
+    the renderer requires none that they don't."""
+    model = json.loads(
+        _minimal_model_json(tmp_path, include_q_sensitivity=True).read_text()
+    )
+    assert set(model) == _declared_keys(ModelExport)
+    for scenario in model["scenarios"].values():
+        assert set(scenario) == _declared_keys(ScenarioExport)
+    assert _declared_keys(ModelExport) >= MODEL_REQUIRED_KEYS
+    assert _declared_keys(ScenarioExport) >= SCENARIO_REQUIRED_KEYS
 
 
 def test_validate_model_rejects_old_weighted_mean_only_shape() -> None:

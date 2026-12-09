@@ -8,6 +8,10 @@ Every release of the predictioneers-game skill, newest first. The version policy
 
 - **The same inputs can give a different forecast, mostly when positions aren't whole numbers on 0-100.** Ties the engine settles by rule (two offers that move a target equally far, two equal expected utilities, the no-challenge `T` when the median and the target are equally far from the challenger, and two actors at one position) were compared as raw floating-point numbers. On a scale that can't store the positions exactly, such as 0-1 in steps of 0.05, rounding noise settled them instead, so the same analysis could come out differently on another scale. In 400 random casts on 5-point steps, 37 runs on 0-1 differed from the same runs on 0-100, 8 of them in the final median; now none do, on 0-1, 0-10, 20-30 or -50-150. On 0-100 with whole-number positions, one run in 400 took a different path and none changed its forecast, and 8 of 432 mirror-image casts took a different path, one of them changing its forecast by less than half a point. The EEC-9 benchmark and the sample are unchanged. To check an analysis, re-run its spec with the new `scripts/run_model.py` and compare the summary with the old one.
 
+### Added
+
+- **The `model.json` format is written down as types.** `BDMModel.export_model_dict()` returns the document `export_model()` serializes, typed as `ModelExport`, with `ScenarioExport` and `ActorExport` for its parts, so a custom analysis can read the export with a type checker's help. A test keeps the renderer's required keys within these types.
+
 ### Fixed
 
 - **Rounding noise settled ties on some scales**, so an analysis could depend on the scale it was entered on (see Updating).

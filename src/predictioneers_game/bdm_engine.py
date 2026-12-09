@@ -96,7 +96,7 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _package_version
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 OfferType = Literal["conflict", "compromise", "capitulation", "stalemate"]
 
@@ -322,6 +322,75 @@ class QSensitivityResult(TypedDict):
     degeneracy_warnings: list[str]
     cautions: list[str]
     median_stability: MedianStability
+
+
+class ActorExport(TypedDict):
+    """One actor's inputs as ``export_model()`` writes them."""
+
+    name: str
+    pos: float
+    cap: float
+    sal: float
+    color: str
+    rationale: str
+
+
+class ScenarioExport(TypedDict):
+    """One run under ``scenarios`` in ``model.json``; the baseline is one too.
+
+    ``prediction`` and ``median`` are the same final median; ``mean`` is
+    the final weighted mean, a naive diagnostic; ``actors`` maps each actor
+    to its final position; ``changes`` is empty for the baseline.
+    """
+
+    title: str
+    description: str
+    changes: dict[str, dict[str, float]]
+    prediction: float
+    median: float
+    median_positions: list[float]
+    mean: float
+    actors: dict[str, float]
+    converged: bool
+    ever_moved: bool
+    convergence_round: int | None
+    polarization_index: float
+    degeneracy_warnings: list[str]
+    median_stability: MedianStability
+    median_pivot: MedianPivot
+    tie_rule_check: TieRuleCheck
+    cautions: list[str]
+
+
+class ModelExport(TypedDict):
+    """The ``model.json`` document: what ``export_model_dict()`` returns.
+
+    The top level repeats the baseline run's trajectory and diagnostics;
+    ``scenarios`` holds the baseline again under ``BASELINE_KEY`` and every
+    scenario. ``q_sensitivity`` is present when ``run_q_sensitivity()`` ran
+    for this state.
+    """
+
+    methodology: str
+    generated_at: str
+    engine_version: str
+    run_config: RunConfig
+    actors: list[ActorExport]
+    position_history: dict[str, list[float]]
+    median_positions: list[float]
+    weighted_means: list[float]
+    rounds: list[RoundDiagnostics]
+    converged: bool
+    ever_moved: bool
+    convergence_round: int | None
+    polarization_index: float
+    degeneracy_warnings: list[str]
+    median_stability: MedianStability
+    median_pivot: MedianPivot
+    tie_rule_check: TieRuleCheck
+    cautions: list[str]
+    scenarios: dict[str, ScenarioExport]
+    q_sensitivity: NotRequired[list[QSensitivityResult]]
 
 
 @dataclass(frozen=True)
@@ -2147,6 +2216,15 @@ class BDMModel:
     ) -> str:
         """Export model results as JSON for the presentation generator.
 
+        The JSON text of ``export_model_dict(all_results)``; see there.
+        """
+        return json.dumps(self.export_model_dict(all_results), indent=indent)
+
+    def export_model_dict(
+        self, all_results: dict[str, RunResults | ScenarioRunResults]
+    ) -> ModelExport:
+        """Return the ``model.json`` document for ``all_results``.
+
         ``all_results`` must be what ``run_all_scenarios()`` returned for
         this model in its current state. Export raises ``ValueError`` when
         the actors or run configuration have changed since that run, or
@@ -2178,7 +2256,7 @@ class BDMModel:
                 "run_q_sensitivity() again, with the same num_rounds as "
                 "run_all_scenarios(), before export_model()."
             )
-        actors_list = [
+        actors_list: list[ActorExport] = [
             {
                 "name": name,
                 "pos": data["pos"],
@@ -2190,7 +2268,7 @@ class BDMModel:
             for name, data in self.actors.items()
         ]
 
-        scenarios_export: dict[str, dict[str, Any]] = {}
+        scenarios_export: dict[str, ScenarioExport] = {}
         for key, result in all_results.items():
             key_actors = {
                 aname: round(result["final_actors"][aname]["pos"], 3)
@@ -2220,7 +2298,7 @@ class BDMModel:
                 "cautions": result["cautions"],
             }
 
-        export: dict[str, Any] = {
+        export: ModelExport = {
             "methodology": self.methodology,
             "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "engine_version": _resolve_engine_version(),
@@ -2243,4 +2321,4 @@ class BDMModel:
         }
         if self._q_sensitivity_results is not None:
             export["q_sensitivity"] = self._q_sensitivity_results
-        return json.dumps(export, indent=indent)
+        return export
