@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import zipfile
 from pathlib import Path
 from types import ModuleType
@@ -17,6 +18,8 @@ from typing import Any
 
 import pytest
 import yaml
+
+from predictioneers_game.run_model import build_model
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EVALS = REPO_ROOT / "evals"
@@ -94,6 +97,26 @@ def test_case_prompt_is_well_formed(case: Path, evals_script: ModuleType) -> Non
     assert "Skill" in tools, "without the Skill tool the skill can't load"
     ungranted = (tools & GATED_TOOLS) - set(evals_script.GRANTED_TOOLS)
     assert not ungranted, f"run_agent_evals.py doesn't grant {sorted(ungranted)}"
+
+
+def _confirmed_specs() -> list[tuple[str, str]]:
+    found = []
+    for case in _cases():
+        _, body = _front_matter(case / "prompt.md")
+        found += [
+            (case.name, block)
+            for block in re.findall(r"```json\n(.*?)\n```", body, re.S)
+        ]
+    return found
+
+
+@pytest.mark.parametrize(
+    ("case", "block"), _confirmed_specs(), ids=[name for name, _ in _confirmed_specs()]
+)
+def test_a_confirmed_spec_passes_the_runners_checks(case: str, block: str) -> None:
+    # A case that hands the agent a spec the runner refuses makes it invent
+    # "confirmed" inputs, so the case would measure the improvising instead.
+    build_model(json.loads(block))
 
 
 CASE_YAML_KEYS = {

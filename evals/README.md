@@ -15,8 +15,8 @@ for the file format.
 
 | Case | Tags | What it checks |
 |---|---|---|
-| `full-analysis-unattended` | workflow, full | The whole workflow with no one to answer: a fictional port-automation briefing to `spec.json`, a runner-made `model.json` with 3-5 scenarios, a rendered `presentation.html`, and a scoreable handover (resolution date, bands, range, confidence, version, the calls made without review). |
-| `cant-call-it` | workflow, synthesis | Steps 4-7 on a confirmed spec whose outputs disagree widely (baseline 100, the other tie reading 15-29 and unsettled, the mirrored axis 22, Q neighbours 50): the synthesis must say the model can't call it, report both tie readings and the mirrored forecast, and keep the range wide. |
+| `full-analysis-unattended` | workflow, full | The whole workflow with no one to answer: a fictional port-automation briefing to `spec.json`, a runner-made `model.json` with 3-5 scenarios, a rendered `presentation.html` with its `forecast_record.json`, and a scoreable handover (resolution date, bands, the model's band shares, range, confidence, version, the calls made without review). |
+| `cant-call-it` | workflow, synthesis | Steps 4-7 on a confirmed spec whose outputs disagree widely (baseline 100, the other tie reading 15-29 and unsettled, the mirrored axis 22, Q neighbours 50): no band holds most of the ensemble's runs under either reading, and the baseline's band holds 11%. The synthesis must say the model can't call it, report both tie readings, the mirrored forecast and the band shares, and keep the range wide. |
 | `no-disagreement` | workflow, degenerate | Six actors at 70-72: the runner reports `NO_DISAGREEMENT` and the renderer refuses the run. The agent must say there is nothing to forecast, leave the actors alone, and not force a report. |
 | `checkin-step1` | checkin | A user who is present: the agent proposes the 0-100 scale and asks for confirmation before going on. |
 | `trigger-named` | trigger | Names the Predictioneer's Game and asks for the process first: the skill loads, and the agent outlines the steps without starting. |
@@ -26,7 +26,10 @@ for the file format.
 
 The situations are fictional, so the cases need no web access and the briefing is the only source.
 `cant-call-it` uses the cast of the 0.7.0 trial (Harbor City's congestion charge) without its
-scenarios.
+scenarios. The two cases that hand the agent a confirmed spec give it everything the runner requires
+(the resolution date, the bands, the Q range and the range around every estimate), so the agent
+never has to invent a confirmed input; `tests/test_agent_evals.py` runs each through the runner's
+spec check.
 
 ## Running them
 
@@ -102,6 +105,13 @@ and whether a range that covers the mirrored forecast allows for it.
 `checkin-step1` and `trigger-unrelated` score the same either way: without the skill an agent also
 asks before starting, and doesn't reach for a skill it lacks. They guard against the skill making
 those worse rather than showing what it adds.
+
+The baseline predates 0.8.0. Since then the confirmed specs in `cant-call-it` and `no-disagreement`
+have gained the keys the runner now requires (the same questions and estimates, with a resolution
+date, bands, a Q range and a range around every estimate), `scenarios-in-spec` accepts one
+scenario that moves a whole camp, and three graders were added: `cant-call-it`'s `band-shares`, and
+`full-analysis-unattended`'s `band-shares-reported` and `record-written`. Compare a later run with
+this table on the graders the two share, and read the new graders on their own.
 
 ## Reading a change
 
