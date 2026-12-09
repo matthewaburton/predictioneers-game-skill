@@ -12,8 +12,8 @@ from predictioneers_game import BDMModel
 from predictioneers_game.bdm_engine import (
     DEFAULT_ENSEMBLE_DRAWS,
     DEFAULT_ENSEMBLE_SEED,
-    _band_index,
     _triangular,
+    band_index,
 )
 
 BANDS: list[dict[str, Any]] = [
@@ -95,11 +95,11 @@ def test_a_value_on_a_band_edge_counts_in_the_band_above() -> None:
     model = _model()
     assert model.forecast is not None
     bands = model.forecast["bands"]
-    assert _band_index(0, bands) == 0
-    assert _band_index(29.999, bands) == 0
-    assert _band_index(30, bands) == 1
-    assert _band_index(60, bands) == 2
-    assert _band_index(100, bands) == 2
+    assert band_index(0, bands) == 0
+    assert band_index(29.999, bands) == 0
+    assert band_index(30, bands) == 1
+    assert band_index(60, bands) == 2
+    assert band_index(100, bands) == 2
 
 
 # -- define_forecast -------------------------------------------------------

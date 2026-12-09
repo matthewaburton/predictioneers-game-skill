@@ -596,7 +596,7 @@ def _draw_stream(seed: int, draw: int, name: str) -> random.Random:
     return random.Random(f"{seed}:{draw}:{name}")
 
 
-def _band_index(value: float, bands: list[Band]) -> int:
+def band_index(value: float, bands: list[Band]) -> int:
     """The band holding ``value``: low edge inside, high edge in the next."""
     for index, band in enumerate(bands[:-1]):
         if value < band["high"]:
@@ -662,7 +662,7 @@ def _reading_shares(
     unsettled = 0
     for median, is_settled in zip(medians, settled, strict=True):
         if is_settled:
-            counts[_band_index(median, bands)] += 1
+            counts[band_index(median, bands)] += 1
         else:
             unsettled += 1
     total = len(medians)
@@ -2110,8 +2110,28 @@ class BDMModel:
         ``high``, ``label`` and ``description``, in order, that tile the
         issue scale: the first starts at ``issue_min``, each starts where
         the one before ends, and the last ends at ``issue_max``. Raises
-        ``ValueError`` listing every problem.
+        ``ValueError`` listing every problem (``forecast_problems()``).
         """
+        problems = self.forecast_problems(resolution_date, bands)
+        if problems:
+            raise ValueError("Forecast definition: " + " ".join(problems))
+        forecast: ForecastDefinition = {
+            "resolution_date": resolution_date,
+            "bands": [
+                {
+                    "low": float(band["low"]),
+                    "high": float(band["high"]),
+                    "label": band["label"].strip(),
+                    "description": band["description"].strip(),
+                }
+                for band in bands
+            ],
+        }
+        self.forecast = forecast
+        return deepcopy(forecast)
+
+    def forecast_problems(self, resolution_date: object, bands: object) -> list[str]:
+        """Every problem with a forecast definition; empty means usable."""
         problems: list[str] = []
         if not isinstance(resolution_date, str) or not (
             RESOLUTION_DATE_PATTERN.fullmatch(resolution_date)
@@ -2146,14 +2166,7 @@ class BDMModel:
                     )
             if len(checked) == len(bands):
                 problems.extend(self._tiling_problems(checked))
-        if problems:
-            raise ValueError("Forecast definition: " + " ".join(problems))
-        forecast: ForecastDefinition = {
-            "resolution_date": resolution_date,
-            "bands": checked,
-        }
-        self.forecast = forecast
-        return deepcopy(forecast)
+        return problems
 
     def _tiling_problems(self, bands: list[Band]) -> list[str]:
         """Gaps, overlaps and repeated labels in an otherwise valid band list."""
@@ -2216,8 +2229,20 @@ class BDMModel:
             raise ValueError("draws must be a whole number of at least 1.")
         if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
             raise ValueError("seed must be a whole number of at least 0.")
-        checked_ranges = self._checked_input_ranges(ranges)
-        q_low, q_high = self._checked_q_range(q_range)
+        problems = self.input_range_problems(ranges, q_range)
+        if problems:
+            raise ValueError("Input ranges: " + " ".join(problems))
+        checked_ranges: dict[str, InputRanges] = {
+            name: {
+                "position": [float(value) for value in actor_ranges["position"]],
+                "capability": [float(value) for value in actor_ranges["capability"]],
+                "salience": [float(value) for value in actor_ranges["salience"]],
+            }
+            for name, actor_ranges in (
+                (name, cast("dict[str, Any]", ranges)[name]) for name in self.actors
+            )
+        }
+        q_low, q_high = float(q_range[0]), float(q_range[1])
         bands = self.forecast["bands"]
 
         baseline_q = self.status_quo_probability
@@ -2267,9 +2292,7 @@ class BDMModel:
         )
         readings_agree = all(
             settled == strict_settled
-            and (
-                not settled or _band_index(median, bands) == _band_index(strict, bands)
-            )
+            and (not settled or band_index(median, bands) == band_index(strict, bands))
             for median, settled, strict, strict_settled in zip(
                 outcomes["median"],
                 outcomes["settled"],
@@ -2312,22 +2335,28 @@ class BDMModel:
         strict_settled = tie["strict_stable"] if tie["applies"] else settled
         return medians[-1], settled, tie["strict_final_median"], strict_settled, codes
 
-    def _checked_input_ranges(
-        self, ranges: dict[str, dict[str, Any]] | dict[str, InputRanges]
-    ) -> dict[str, InputRanges]:
-        """Validate ``ranges`` against the actors; return them as floats."""
-        if not isinstance(ranges, dict):
-            raise ValueError("ranges must map every actor to its input ranges.")
+    def input_range_problems(self, ranges: object, q_range: object) -> list[str]:
+        """Every problem with ensemble ranges for these actors and Q.
+
+        Empty means ``run_ensemble()`` accepts them. Each problem names the
+        actor (or ``q_range``) it is about.
+        """
         problems: list[str] = []
-        missing = [name for name in self.actors if name not in ranges]
+        q_problem = _range_problem(q_range, self.status_quo_probability, 0.0, 1.0)
+        if q_problem:
+            problems.append(f"q_range {q_problem}")
+        if not isinstance(ranges, dict):
+            problems.append("ranges must map every actor to its input ranges.")
+            return problems
+        given = cast("dict[str, Any]", ranges)
+        missing = [name for name in self.actors if name not in given]
         if missing:
             problems.append(f"No input ranges for {', '.join(missing)}.")
-        unknown = sorted(set(ranges) - set(self.actors))
+        unknown = sorted(set(given) - set(self.actors))
         if unknown:
             problems.append(f"Input ranges for unknown actors: {', '.join(unknown)}.")
-        checked: dict[str, InputRanges] = {}
         for name, data in self.actors.items():
-            actor_ranges = cast("Any", ranges.get(name))
+            actor_ranges = given.get(name)
             if actor_ranges is None:
                 continue
             if not isinstance(actor_ranges, dict):
@@ -2338,34 +2367,15 @@ class BDMModel:
                 "capability": (data["cap"], 0.0, 100.0),
                 "salience": (data["sal"], 0.0, 100.0),
             }
-            parsed: dict[str, list[float]] = {}
+            actor_map = cast("dict[str, Any]", actor_ranges)
             for field, (value, floor, ceiling) in values.items():
-                bounds = cast("Any", actor_ranges).get(field)
-                problem = _range_problem(bounds, value, floor, ceiling)
+                problem = _range_problem(actor_map.get(field), value, floor, ceiling)
                 if problem:
                     problems.append(f"{name}: {field} range {problem}")
-                else:
-                    parsed[field] = [float(bounds[0]), float(bounds[1])]
-            extra = sorted(set(cast("dict[str, Any]", actor_ranges)) - set(values))
+            extra = sorted(set(actor_map) - set(values))
             if extra:
                 problems.append(f"{name}: unknown input range keys {extra}.")
-            if len(parsed) == len(values):
-                checked[name] = {
-                    "position": parsed["position"],
-                    "capability": parsed["capability"],
-                    "salience": parsed["salience"],
-                }
-        if problems:
-            raise ValueError("Input ranges: " + " ".join(problems))
-        return checked
-
-    def _checked_q_range(
-        self, q_range: list[float] | tuple[float, float]
-    ) -> list[float]:
-        problem = _range_problem(q_range, self.status_quo_probability, 0.0, 1.0)
-        if problem:
-            raise ValueError(f"q_range {problem}")
-        return [float(q_range[0]), float(q_range[1])]
+        return problems
 
     def _ensemble_key(self, num_rounds: int, result: EnsembleResult) -> tuple[Any, ...]:
         """What an ensemble depends on: export compares it to the current state."""

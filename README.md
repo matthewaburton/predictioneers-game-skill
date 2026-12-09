@@ -323,8 +323,10 @@ where the skill is installed):
 1. Write the analyst's inputs to `spec.json` (`assets/example-spec.json` is a
    complete example), then run
    `python3 <skill-dir>/scripts/run_model.py spec.json -o model.json`. It
-   validates the spec, runs the Q sweep, the baseline and every scenario,
-   writes `model.json`, and prints the diagnostics. The primary forecast is
+   validates the spec, runs the Q sweep, the ensemble (every input drawn from
+   the range the analyst gave it, counting the share of runs that settle in
+   each of the question's bands), the baseline and every scenario, writes
+   `model.json`, and prints the diagnostics. The point forecast is
    `median_positions` / each scenario's `prediction`; `weighted_means` are
    retained as diagnostics. For custom analyses, import `scripts/bdm_engine.py`
    directly.

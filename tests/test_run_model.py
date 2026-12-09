@@ -23,34 +23,53 @@ from predictioneers_game.run_model import (
     validate_spec,
 )
 
+BANDS = [
+    {"low": 0, "high": 40, "label": "Low", "description": "Beta's side wins."},
+    {"low": 40, "high": 65, "label": "Middle", "description": "A split."},
+    {"low": 65, "high": 100, "label": "High", "description": "Alpha's side wins."},
+]
+
 
 def _spec(**overrides: Any) -> dict[str, Any]:
     spec: dict[str, Any] = {
+        "resolution_date": "2027-06-30",
+        "bands": BANDS,
         "status_quo_probability": 0.6,
         "q_rationale": "Moderate status-quo bias for the runner tests.",
+        "q_range": [0.5, 0.7],
         "num_rounds": 2,
+        "ensemble": {"draws": 20},
         "actors": [
             {
                 "name": "Alpha",
                 "position": 80,
+                "position_range": [75, 85],
                 "capability": 60,
+                "capability_range": [50, 70],
                 "salience": 80,
+                "salience_range": [70, 90],
                 "color": "#4a7fb5",
                 "rationale": "Alpha leads the high side.",
             },
             {
                 "name": "Beta",
                 "position": 20,
+                "position_range": [15, 30],
                 "capability": 50,
+                "capability_range": [45, 55],
                 "salience": 70,
+                "salience_range": [70, 70],
                 "color": "#2d6060",
                 "rationale": "Beta anchors the low side.",
             },
             {
                 "name": "Gamma",
                 "position": 50,
+                "position_range": [45, 55],
                 "capability": 55,
+                "capability_range": [45, 65],
                 "salience": 60,
+                "salience_range": [50, 70],
                 "color": "#a87232",
                 "rationale": "Gamma brokers the middle.",
             },
@@ -141,6 +160,103 @@ def test_runner_writes_a_renderable_model_and_a_summary(
     assert pair["pair"] == ["Alpha", "Beta"]
     assert 0.0 <= pair["share_for_a"] <= 1.0
     assert summary["notes"] == []
+    # The ensemble: each band's share of the draws under each reading.
+    assert summary["resolution_date"] == "2027-06-30"
+    ensemble = summary["ensemble"]
+    assert ensemble["draws"] == 20
+    assert ensemble["seed"] == 1
+    assert ensemble["q_range"] == [0.5, 0.7]
+    assert [row["band"] for row in ensemble["band_shares"]] == [
+        "0-40 Low",
+        "40-65 Middle",
+        "65-100 High",
+    ]
+    for reading in ("engine", "strict"):
+        total = sum(row[reading] for row in ensemble["band_shares"])
+        assert total + ensemble["does_not_settle"][reading] == pytest.approx(
+            1, abs=1e-3
+        )
+        assert [row[reading] for row in ensemble["band_shares"]] == (
+            model["ensemble"]["band_shares"][reading]
+        )
+    assert ensemble["baseline_band"] in {row["band"] for row in ensemble["band_shares"]}
+    assert model["forecast"]["bands"][0]["label"] == "Low"
+    assert model["ensemble"]["ranges"]["Beta"]["salience"] == [70.0, 70.0]
+    assert len(model["input_fingerprint"]) == 64
+
+
+def test_runner_requires_the_forecast_and_every_range() -> None:
+    spec = _spec()
+    for key in ("resolution_date", "bands", "q_range"):
+        del spec[key]
+    del spec["actors"][0]["position_range"]
+    del spec["actors"][2]["salience_range"]
+
+    problems = validate_spec(spec)
+
+    expected = [
+        "resolution_date must be the date the question resolves",
+        "bands must list the 2-7 stretches",
+        "q_range must be [low, high] around status_quo_probability",
+        "actors[0] (Alpha) is missing position_range",
+        "actors[2] (Gamma) is missing salience_range",
+    ]
+    for text in expected:
+        assert any(text in problem for problem in problems), (text, problems)
+    assert len(problems) == len(expected)
+
+
+def test_runner_reports_the_engines_forecast_and_range_checks() -> None:
+    spec = _spec(
+        resolution_date="2027-13-01",
+        bands=[BANDS[0], {**BANDS[1], "low": 45}, BANDS[2]],
+        q_range=[0.65, 0.7],
+    )
+    spec["actors"][0]["position_range"] = [82, 90]
+    spec["actors"][1]["capability_range"] = [45]
+    with pytest.raises(SpecError) as excinfo:
+        build_model(spec)
+    problems = excinfo.value.problems
+    expected = [
+        "resolution_date '2027-13-01' is not a date",
+        "Band 'Middle' must start where 'Low' ends, at 40, not 45",
+        "q_range [0.65, 0.7] must hold the point estimate 0.6",
+        "Alpha: position range [82, 90] must hold the point estimate 80",
+        r"Beta: capability range must be [low, high]",
+    ]
+    for text in expected:
+        assert any(text in problem for problem in problems), (text, problems)
+    assert len(problems) == len(expected)
+
+
+@pytest.mark.parametrize(
+    ("ensemble", "message"),
+    [
+        ({"draws": 10}, "ensemble.draws must be a whole number from 20 to 5000"),
+        ({"seed": -3}, "ensemble.seed must be a whole number of at least 0"),
+        ({"drawz": 50}, "unknown key 'drawz'. Did you mean 'draws'?"),
+        ([200], "ensemble must be a mapping"),
+    ],
+)
+def test_runner_checks_the_ensemble_settings(ensemble: object, message: str) -> None:
+    problems = validate_spec(_spec(ensemble=ensemble))
+    assert any(message in problem for problem in problems), problems
+
+
+def test_runner_notes_an_actor_on_a_band_edge(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec = _spec(bands=[{**BANDS[0], "high": 50}, {**BANDS[1], "low": 50}, BANDS[2]])
+    assert (
+        main([str(_write(tmp_path / "s.json", spec)), "-o", str(tmp_path / "m.json")])
+        == 0
+    )
+    notes = json.loads(capsys.readouterr().out)["notes"]
+    assert any(
+        "Gamma sits on the edge between bands 'Low' and 'Middle' (50)" in note
+        and "counts in 'Middle'" in note
+        for note in notes
+    ), notes
 
 
 def test_runner_lists_every_structural_problem_at_once() -> None:
@@ -217,7 +333,9 @@ def test_runner_ignores_underscore_keys() -> None:
 def test_runner_reports_endpoint_q_as_a_note(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    spec_path = _write(tmp_path / "spec.json", _spec(status_quo_probability=1.0))
+    spec_path = _write(
+        tmp_path / "spec.json", _spec(status_quo_probability=1.0, q_range=[0.9, 1.0])
+    )
     assert main([str(spec_path), "-o", str(tmp_path / "model.json")]) == EXIT_OK
     summary = json.loads(capsys.readouterr().out)
     assert any("Endpoint status_quo_probability" in note for note in summary["notes"])
@@ -295,8 +413,15 @@ def test_runner_help_lists_the_spec_keys(capsys: pytest.CaptureFixture[str]) -> 
     assert excinfo.value.code == 0
     out = capsys.readouterr().out
     for key in (
+        "resolution_date",
+        "bands",
         "status_quo_probability",
+        "q_range",
         "q_sensitivity_deltas",
+        "ensemble",
+        "position_range",
+        "capability_range",
+        "salience_range",
         "rationale",
         "--pair",
     ):
