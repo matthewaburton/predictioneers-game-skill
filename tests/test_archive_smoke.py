@@ -56,15 +56,26 @@ with open(out_path, "w", encoding="utf-8") as f:
 
 # The same three actors as ENGINE_DRIVER, as a spec for scripts/run_model.py.
 SPEC = {
+    "resolution_date": "2027-06-30",
+    "bands": [
+        {"low": 0, "high": 40, "label": "Low", "description": "Beta's side."},
+        {"low": 40, "high": 65, "label": "Middle", "description": "A split."},
+        {"low": 65, "high": 100, "label": "High", "description": "Alpha's side."},
+    ],
     "status_quo_probability": 0.6,
     "q_rationale": "Smoke test",
+    "q_range": [0.5, 0.7],
     "num_rounds": 1,
+    "ensemble": {"draws": 20},
     "actors": [
         {
             "name": name,
             "position": position,
+            "position_range": [position - 5, position + 5],
             "capability": capability,
+            "capability_range": [capability - 5, capability + 5],
             "salience": salience,
+            "salience_range": [salience - 5, salience + 5],
             "color": color,
             "rationale": f"{name} smoke-test actor.",
         }

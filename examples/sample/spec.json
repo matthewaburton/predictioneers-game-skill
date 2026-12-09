@@ -1,90 +1,151 @@
 {
   "_comment": "Worked example for scripts/run_model.py: the 10-actor factional-crisis sample that ships with the skill. Keys starting with an underscore are ignored. Positions are on the 0-100 spectrum: 0 = the incumbent retains power under the current arrangement, 100 = full transfer to the challenger through extra-institutional means.",
+  "resolution_date": "2027-06-30",
+  "bands": [
+    {
+      "low": 0,
+      "high": 15,
+      "label": "Incumbent governs",
+      "description": "The incumbent governs under the existing arrangement, and the challenger holds no office."
+    },
+    {
+      "low": 15,
+      "high": 35,
+      "label": "Concessions",
+      "description": "The incumbent stays in office but has conceded posts or an election date to the opposition."
+    },
+    {
+      "low": 35,
+      "high": 65,
+      "label": "Negotiated transition",
+      "description": "A negotiated transition is under way, with an interim body or timetable and guarantees for both camps."
+    },
+    {
+      "low": 65,
+      "high": 85,
+      "label": "Challenger leads",
+      "description": "The challenger leads the government, with formal protections for the incumbent's camp."
+    },
+    {
+      "low": 85,
+      "high": 100,
+      "label": "Full transfer",
+      "description": "The challenger has taken full power outside the institutional process."
+    }
+  ],
   "status_quo_probability": 0.5,
   "q_rationale": "Active crisis. The current arrangement is openly contested: loyalist and rebel blocs are mobilized, institutional actors are hedging, and an external spoiler is testing the boundary. A high Q would assume the equilibrium is sticky -- it is not, given the visible bargaining in progress. A very low Q would assume collapse is imminent, which overweights the maximalist factions on both ends. Q=0.5 places the model in the 'active crisis' band described in SKILL.md, where structural pressures are real but the next several rounds of bargaining can still produce a settled outcome rather than an uncontrolled escalation.",
+  "q_range": [0.35, 0.65],
   "num_rounds": 8,
-  "q_sensitivity_deltas": [
-    -0.2,
-    0.2
-  ],
+  "q_sensitivity_deltas": [-0.2, 0.2],
   "actors": [
     {
       "name": "Incumbent",
       "position": 10,
+      "position_range": [5, 15],
       "capability": 80,
+      "capability_range": [70, 85],
       "salience": 95,
+      "salience_range": [90, 100],
       "color": "#b54a4a",
       "rationale": "Sitting head of the executive. Prefers near-total retention of authority. Capability draws on direct control of security services, the treasury, and judicial appointments; salience is existential -- a transfer would end the political career and expose the office holder to prosecution. Position range 5–15."
     },
     {
       "name": "Challenger",
       "position": 85,
+      "position_range": [80, 95],
       "capability": 75,
+      "capability_range": [65, 85],
       "salience": 95,
+      "salience_range": [90, 100],
       "color": "#4a7fb5",
       "rationale": "Principal opposition figure with a broad coalition behind a transfer demand. Position sits near the top of the spectrum because the coalition formed around full handover rather than a negotiated split. Capability is high through a mobilized base, donor network, and tacit foreign backing; salience is maximum. Position range 80–95."
     },
     {
       "name": "CabinetModerate",
       "position": 45,
+      "position_range": [40, 50],
       "capability": 60,
+      "capability_range": [50, 65],
       "salience": 80,
+      "salience_range": [70, 85],
       "color": "#9b8a3d",
       "rationale": "Senior minister hedging between camps. Held in by loyalty and patronage but pulled toward concession by polling, capital flight, and quiet signals from peers. Capability is administrative -- budget authority and gatekeeping over which files reach the executive. Mid-spectrum position reflects a preference for a negotiated transition rather than collapse. Position range 40–50."
     },
     {
       "name": "InstitutionalArbiter",
       "position": 50,
+      "position_range": [45, 55],
       "capability": 55,
+      "capability_range": [45, 65],
       "salience": 70,
+      "salience_range": [60, 80],
       "color": "#7a7a7a",
       "rationale": "Constitutional court chair (or analogous referee) signaling a preference for procedural outcomes. Centrist by mandate. Capability derives from legitimacy and rule-of-law conventions rather than coercion -- potent at moments of crisis but fragile if openly defied. Salience is high but tempered by institutional remove from the contestants. Position range 45–55."
     },
     {
       "name": "HardLoyalists",
       "position": 5,
+      "position_range": [0, 10],
       "capability": 45,
+      "capability_range": [35, 55],
       "salience": 85,
+      "salience_range": [80, 95],
       "color": "#883333",
       "rationale": "Hardline faction of the governing party that rejects any concession. Position is maximalist: extra-institutional measures are acceptable to retain the status quo. Capability comes from party apparatus and informal paramilitary ties; salience is high because patronage and protection collapse if the loyalist bloc folds. Position range 0–10."
     },
     {
       "name": "SoftLoyalists",
       "position": 25,
+      "position_range": [20, 35],
       "capability": 40,
+      "capability_range": [30, 50],
       "salience": 75,
+      "salience_range": [65, 85],
       "color": "#a86060",
       "rationale": "Soft-loyalist faction open to limited concessions in exchange for guarantees on prosecution and asset retention. Moderate capability through the party caucus and several regional governorships. Salience high but not existential -- they expect to survive a negotiated outcome with reduced influence. Position range 20–35."
     },
     {
       "name": "SoftRebels",
       "position": 60,
+      "position_range": [55, 65],
       "capability": 50,
+      "capability_range": [40, 60],
       "salience": 90,
+      "salience_range": [80, 95],
       "color": "#6090a0",
       "rationale": "Mainstream opposition: parliamentary bloc, civil-society coalition, sympathetic media. Wants visible structural change but is wary of street violence and capital flight. Moderate capability and very high salience -- this is the bloc whose judgments most shape the negotiated zone. Position range 55–65."
     },
     {
       "name": "HardRebels",
       "position": 95,
+      "position_range": [90, 100],
       "capability": 45,
+      "capability_range": [35, 55],
       "salience": 85,
+      "salience_range": [75, 95],
       "color": "#205070",
       "rationale": "Maximalist opposition faction demanding immediate transfer. Capability flows from street mobilization and a willingness to escalate where the mainstream opposition will not. Reach is narrower than the soft rebels' but veto power within the opposition coalition is significant. Position range 90–100."
     },
     {
       "name": "UnionBloc",
       "position": 70,
+      "position_range": [60, 75],
       "capability": 55,
+      "capability_range": [45, 65],
       "salience": 80,
+      "salience_range": [70, 85],
       "color": "#5d8a5d",
       "rationale": "Confederated labor unions and worker organizations. Position sits center-right of the opposition spectrum: prefers reform plus protected union privileges over either status quo or winner-take-all transfer. Capability is mobilization capacity and credible threat of general strike. Position range 60–75."
     },
     {
       "name": "ExternalSpoiler",
       "position": 100,
+      "position_range": [90, 100],
       "capability": 35,
+      "capability_range": [25, 50],
       "salience": 65,
+      "salience_range": [50, 75],
       "color": "#aa7733",
       "rationale": "Foreign actor explicitly backing transfer and willing to apply diplomatic and economic pressure. Position sits at the spectrum endpoint because the foreign commitment is conditional on a clean handover. Capability is leverage rather than local presence; salience is meaningful but lower than for principals -- this file is one of many on their desk. Position range 90–100."
     }

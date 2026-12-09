@@ -57,7 +57,7 @@ Frame the situation as a single policy dimension: a 0-to-100 spectrum with concr
 - **Let the cast span the scale.** Choose endpoints that some actor in the cast actually seeks, so positions reach close to 0 and 100. Distances are divided by the whole 0-100 range, and the only published benchmark covers a cast spanning its full scale; a cast squeezed into 40-70 is outside anything validated (`references/methodology.md`, "Range normalization").
 - **Fix the orientation and record it.** Keep the same outcome at 0 in every scenario. The engine is not mirror-symmetric, so relabelling the ends can change the forecast (Common Gotchas).
 - Scope it to the central strategic tension: not a single narrow issue, not everything at once. Subordinate dynamics show up as actor positions.
-- **Set a resolution date and map bands to events.** Agree on a calendar date by which the question resolves, and map 3-5 bands of the spectrum to events an observer could check on that date. Rounds are bargaining steps, not time: round 8 is not a date. Without a date and bands the forecast can never be scored. Both go in the content file (Step 8): the date in the master question ("Where will X stand on the 0-100 scale on 2027-06-30?") and the bands in `spectrum_explanation`.
+- **Set a resolution date and map bands to events.** Agree on a calendar date by which the question resolves, and map 3-5 bands of the spectrum to events an observer could check on that date. Rounds are bargaining steps, not time: round 8 is not a date. Without a date and bands the forecast can never be scored, and the model reports its answer as the share of runs in each band. Both go in the spec (Step 4) as `resolution_date` and `bands`: each band has `low`, `high`, a short `label` and a `description` of what an observer would see, and together they cover 0-100 without gaps. A value on an edge counts in the upper band, so set edges between actors' positions where you can. Put the date in the master question too ("Where will X stand on the 0-100 scale on 2027-06-30?").
 
 Ask the user what core decision or outcome to predict, define the spectrum together, and agree on it before going on.
 
@@ -67,7 +67,7 @@ The status quo probability `Q` is an explicit judgment about how likely the curr
 
 Q describes how sticky the bargaining is, not the legal default. If the current arrangement lapses by itself on a date (a sunset clause, an expiring pilot), the model can't represent "deadlock means X": place the lapse outcome on the spectrum, say in the rationale how the deadline bears on stickiness, and add a caveat that a deadlock ends there.
 
-Propose a value with a rationale and ask the user to confirm it. The rationale appears in full in the report, so make the case in 50-200 words: what the status quo is, what supports stickiness, what supports fragility, and why this value rather than a higher or lower one.
+Propose a value with a rationale and ask the user to confirm it. The rationale appears in full in the report, so make the case in 50-200 words: what the status quo is, what supports stickiness, what supports fragility, and why this value rather than a higher or lower one. Agree on a range of values you find plausible too (`q_range`, such as `[0.35, 0.65]`; `[Q, Q]` only if you are sure): the model draws Q from it.
 
 ### Step 2: Identify Actors
 
@@ -88,23 +88,25 @@ Ask the user for input on the list; they may know factions or hidden stakeholder
 - **Capability (0-100):** issue-specific leverage over this outcome, not generic power: the costs it can impose, the benefits it can grant, whether others must bargain with it. Use the full range: 0-20 mostly symbolic; 30-50 meaningful but constrained; 60-80 a central veto or agenda-setting actor; 90-100 can largely force or block outcomes. Count derivative power (through an ally) and cheap, disruptive tools.
 - **Salience (0-100):** how much the actor cares about this issue, given competing priorities and constraints. A powerful but distracted actor is effectively weak; 100 means existential.
 
-Work through primary actors first, then secondary ones. Present a table with ranges (e.g. "70-75"), sharpen them into point estimates with the user, and keep each position range in the actor's rationale ("position 50, range 45-55"), because Step 7 needs it. Run the numbers once the user confirms the set. These are informed estimates, not measurements; say so, and say that the model's value is in structural dynamics, not decimal precision.
+Work through primary actors first, then secondary ones. Present a table with a range for every value (e.g. "70-75"), sharpen them into point estimates with the user, and keep both: the spec needs each range, and the model's headline shares depend on how wide the ranges are. Give the range you believe, `[v, v]` only when you are sure; never narrow one to look decisive or widen one to hedge. Run the numbers once the user confirms the set. These are informed estimates, not measurements; say so, and say that the model's value is in structural dynamics, not decimal precision.
 
 ### Step 4: Write the Spec and Check the Baseline
 
-Write the inputs to `spec.json`. `assets/example-spec.json` is a complete example, and `python3 <skill-dir>/scripts/run_model.py --help` lists every key. Each actor needs `name`, `position`, `capability`, `salience` and `rationale`, and may set `color` (`#rrggbb`). The rationale, one to three sentences of evidence, is what readers see when they hover over the actor. Scenarios (Step 6) go in the same file.
+Write the inputs to `spec.json`. `assets/example-spec.json` is a complete example, and `python3 <skill-dir>/scripts/run_model.py --help` lists every key. The spec needs `resolution_date` and `bands` (Step 1), `status_quo_probability`, `q_rationale` and `q_range` (Step 1.5), and the actors. Each actor needs `name`, `position`, `capability`, `salience`, a `position_range`, `capability_range` and `salience_range` (`[low, high]` around the value), and `rationale`, and may set `color` (`#rrggbb`). The rationale, one to three sentences of evidence, is what readers see when they hover over the actor. Scenarios (Step 6) go in the same file.
 
 ```bash
 python3 <skill-dir>/scripts/run_model.py spec.json -o model.json
 ```
 
-The runner needs only the standard library (a YAML spec also needs pyyaml). It lists every problem in the spec and exits 20 if there are any; otherwise it runs the Q sweep, the baseline and each scenario (8 rounds unless `num_rounds` is set), writes `model.json`, and prints a JSON summary. Read the summary: `runs` has an entry for `baseline` and each scenario.
+The runner needs only the standard library (a YAML spec also needs pyyaml). It lists every problem in the spec and exits 20 if there are any; otherwise it runs the Q sweep, the ensemble (200 draws of every input from its range: seconds for a small cast, up to a minute for a large one), the baseline and each scenario (8 rounds unless `num_rounds` is set), writes `model.json`, and prints a JSON summary. Read the summary: `runs` has an entry for `baseline` and each scenario.
 
 Before the dynamics, present `influence_shares` (each actor's capability × salience as a share of the total: who dominates), the starting median `runs.baseline.median_positions[0]`, and `runs.baseline.naive_weighted_mean` (the power-weighted mean of the starting positions, the page's "naive weighted mean"), a baseline that is never the prediction. If they look wrong to the user, write down why and check the parameters against evidence, not against the answer you expect: change a value only for a reason you could put in its rationale, and say in the caveats what changed after a result was seen.
 
 ### Step 5: Read the Results and Diagnostics
 
 The runner has played out the rounds under the Scholz, Calbert & Smith (2011) reconstruction of the model; `references/methodology.md` explains the mechanics (section 3) and the interpretive choices (section 5). Present the trajectory (`median_positions`, round 0 first), the final median (`prediction`, the forecast), and who moved most and why (`rounds[*].accepted_offers` in `model.json` records who moved toward whom).
+
+Read `ensemble`, the model's answer across your ranges: `band_shares` gives each band's share of the draws whose median settles there, under the engine's reading of the open tie rule (`engine`) and the strict one (`strict`), and `does_not_settle` the share that doesn't settle. `baseline_band_share` is how many draws land in the point forecast's band; under half means the point forecast is a minority outcome, so say so. Step 7 starts from these shares.
 
 Check, for the baseline and each scenario:
 - **`degeneracy_warnings`.** If not empty, the final median is not a forecast yet. Common Gotchas says what each warning means and what to do.
@@ -127,7 +129,9 @@ model = BDMModel(status_quo_probability=0.5, q_rationale="...")
 model.add_actor("Incumbent", position=10, capability=80, salience=95,
                 color="#b54a4a", rationale="...")
 model.create_scenario("Spoiler escalates", changes={"Spoiler": {"capability": 50}})
+model.define_forecast("2027-06-30", bands)  # the spec's bands
 model.run_q_sensitivity(num_rounds=8)  # before export_model, same num_rounds
+model.run_ensemble(8, ranges={"Incumbent": {"position": [5, 15], ...}}, q_range=[0.4, 0.6])
 results = model.run_all_scenarios(num_rounds=8)
 model_json = model.export_model(results)
 ```
@@ -215,7 +219,7 @@ The analysis is complete only when:
 ## File References
 
 - `scripts/run_model.py` — runs a spec, writes `model.json`, prints the diagnostics. Standard library only.
-- `assets/example-spec.json` — a complete spec: the 10-actor sample with rationales and two scenarios.
+- `assets/example-spec.json` — a complete spec: the 10-actor sample with its date, bands, ranges, rationales and two scenarios.
 - `scripts/bdm_engine.py` — the engine, for custom analyses. Standard library only.
 - `scripts/generate_presentation.py` — renders `model.json` and the content file to HTML.
 - `templates/presentation.html.j2` — the report template. Don't modify it per analysis.

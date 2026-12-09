@@ -4,10 +4,12 @@
 # ///
 """Run a BDM model from a spec file, write model.json, and print diagnostics.
 
-The spec holds the analyst's inputs: Q and its rationale, the actors with
-their positions, capabilities, saliences, colors and rationales, and the
-scenarios. This script builds the model, runs the Q sensitivity sweep,
-the baseline and every scenario, writes ``model.json`` with
+The spec holds the analyst's inputs: the resolution date and the bands the
+forecast is scored on, Q with its rationale and range, the actors with
+their positions, capabilities, saliences and the range around each, colors
+and rationales, and the scenarios. This script builds the model, runs the
+Q sensitivity sweep, the ensemble (every input drawn from its range), the
+baseline and every scenario, writes ``model.json`` with
 ``BDMModel.export_model()``, and prints a JSON summary of the diagnostics
 to stdout. It needs only the standard library; a YAML spec also needs
 pyyaml. ``assets/example-spec.json`` in the skill archive is a complete
@@ -23,14 +25,25 @@ Usage (installed package):
     predictioneers-run spec.json -o model.json
 
 Spec keys (keys starting with an underscore are ignored):
+    resolution_date         required, YYYY-MM-DD: when the question resolves
+    bands                   required list of 2-7 {low, high, label,
+                            description} covering 0-100 in order, each
+                            starting where the one before ends; a value on
+                            an edge counts in the upper band
     status_quo_probability  required, 0-1
     q_rationale             required, non-empty text
+    q_range                 required, [low, high] around Q (within 0-1)
     num_rounds              optional, default 8
     q_sensitivity_deltas    optional, default [-0.2, 0.2]: offsets added to
                             Q, each result clamped to [0, 1]; one equal to
                             Q is skipped
+    ensemble                optional {draws (20-5000, default 200), seed
+                            (whole number, default 1)}
     actors                  required list of {name, position, capability,
-                            salience, rationale, color (optional #rrggbb)}
+                            salience, position_range, capability_range,
+                            salience_range, rationale, color (optional
+                            #rrggbb)}; each range is [low, high] around the
+                            value, [v, v] when you are sure of it
     scenarios               optional list of {name, description (optional),
                             changes: {actor: {position|capability|salience:
                             value}}}
@@ -48,6 +61,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import itertools
 import json
 import math
 import sys
@@ -67,10 +81,28 @@ if sys.version_info < (3, 11):  # noqa: UP036
     raise SystemExit(60)
 
 if TYPE_CHECKING or __package__:
-    from .bdm_engine import BASELINE_KEY, BDMModel, RunResults
+    from .bdm_engine import (
+        BASELINE_KEY,
+        DEFAULT_ENSEMBLE_DRAWS,
+        DEFAULT_ENSEMBLE_SEED,
+        Band,
+        BDMModel,
+        EnsembleResult,
+        RunResults,
+        band_index,
+    )
 else:  # Run as a script: the engine is the sibling scripts/bdm_engine.py.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from bdm_engine import BASELINE_KEY, BDMModel, RunResults
+    from bdm_engine import (
+        BASELINE_KEY,
+        DEFAULT_ENSEMBLE_DRAWS,
+        DEFAULT_ENSEMBLE_SEED,
+        Band,
+        BDMModel,
+        EnsembleResult,
+        RunResults,
+        band_index,
+    )
 
 EXIT_OK = 0
 EXIT_MISSING_SPEC = 10
@@ -96,16 +128,34 @@ DEFAULT_COLORS = (
 )
 
 TOP_LEVEL_KEYS = {
+    "resolution_date",
+    "bands",
     "status_quo_probability",
     "q_rationale",
+    "q_range",
     "num_rounds",
     "q_sensitivity_deltas",
+    "ensemble",
     "actors",
     "scenarios",
 }
-ACTOR_REQUIRED_KEYS = ("name", "position", "capability", "salience", "rationale")
+ACTOR_REQUIRED_KEYS = (
+    "name",
+    "position",
+    "capability",
+    "salience",
+    "position_range",
+    "capability_range",
+    "salience_range",
+    "rationale",
+)
 ACTOR_KEYS = {*ACTOR_REQUIRED_KEYS, "color"}
 SCENARIO_KEYS = {"name", "description", "changes"}
+ENSEMBLE_KEYS = {"draws", "seed"}
+# Fewer draws make every share too rough to read (about 20 points either way
+# at 20 draws); more take minutes on a large cast.
+MIN_ENSEMBLE_DRAWS = 20
+MAX_ENSEMBLE_DRAWS = 5000
 
 
 class SpecError(ValueError):
@@ -168,14 +218,49 @@ def load_spec(path: Path) -> Any:
 def validate_spec(spec: object) -> list[str]:
     """Return every structural problem with ``spec``; empty means usable.
 
-    Ranges, hex colors and scenario changes are checked by the engine when
-    the model is built (see ``build_model``), which reports them the same
-    way.
+    Value ranges, input ranges, bands, hex colors and scenario changes are
+    checked by the engine when the model is built (see ``build_model``),
+    which reports them the same way.
     """
     if not isinstance(spec, dict):
         return [f"The spec must be a mapping, got {type(spec).__name__}."]
     data = cast("dict[str, Any]", spec)
     problems = _unknown_keys(data, TOP_LEVEL_KEYS, "spec")
+
+    if not _is_text(data.get("resolution_date")):
+        problems.append(
+            "resolution_date must be the date the question resolves, "
+            'written YYYY-MM-DD, such as "2027-06-30".'
+        )
+    if not isinstance(data.get("bands"), list) or not data["bands"]:
+        problems.append(
+            "bands must list the 2-7 stretches of the 0-100 scale the forecast "
+            "is scored on, each {low, high, label, description}."
+        )
+    if "q_range" not in data:
+        problems.append(
+            "q_range must be [low, high] around status_quo_probability: the "
+            "values of Q you find plausible ([Q, Q] if you are sure of it)."
+        )
+    ensemble = data.get("ensemble", {})
+    if not isinstance(ensemble, dict):
+        problems.append("ensemble must be a mapping such as {draws: 200, seed: 1}.")
+    else:
+        settings = cast("dict[str, Any]", ensemble)
+        problems.extend(_unknown_keys(settings, ENSEMBLE_KEYS, "ensemble"))
+        draws = settings.get("draws", DEFAULT_ENSEMBLE_DRAWS)
+        if (
+            not isinstance(draws, int)
+            or isinstance(draws, bool)
+            or not MIN_ENSEMBLE_DRAWS <= draws <= MAX_ENSEMBLE_DRAWS
+        ):
+            problems.append(
+                f"ensemble.draws must be a whole number from {MIN_ENSEMBLE_DRAWS} "
+                f"to {MAX_ENSEMBLE_DRAWS}."
+            )
+        seed = settings.get("seed", DEFAULT_ENSEMBLE_SEED)
+        if not isinstance(seed, int) or isinstance(seed, bool) or seed < 0:
+            problems.append("ensemble.seed must be a whole number of at least 0.")
 
     q = data.get("status_quo_probability")
     if not _is_number(q) or not 0.0 <= q <= 1.0:
@@ -294,11 +379,20 @@ def build_model(spec: object) -> BDMModel:
             )
         except ValueError as exc:
             problems.append(f"actors[{index}] ({actor['name']}): {exc}")
+    actors_ok = not problems
+
+    forecast_problems = model.forecast_problems(data["resolution_date"], data["bands"])
+    problems.extend(forecast_problems)
+    if not forecast_problems:
+        model.define_forecast(data["resolution_date"], data["bands"])
+    if actors_ok:
+        ranges, q_range, _, _ = ensemble_inputs(data)
+        problems.extend(model.input_range_problems(ranges, q_range))
 
     for index, scenario in enumerate(
         cast("list[dict[str, Any]]", data.get("scenarios", []))
     ):
-        if problems:
+        if not actors_ok:
             # Scenario checks need every actor to exist.
             break
         try:
@@ -312,6 +406,76 @@ def build_model(spec: object) -> BDMModel:
     if problems:
         raise SpecError(problems)
     return model
+
+
+def ensemble_inputs(spec: object) -> tuple[dict[str, dict[str, Any]], Any, int, int]:
+    """The ranges, Q range, draws and seed a valid spec gives the ensemble."""
+    data = cast("dict[str, Any]", spec)
+    ranges = {
+        actor["name"]: {
+            "position": actor["position_range"],
+            "capability": actor["capability_range"],
+            "salience": actor["salience_range"],
+        }
+        for actor in cast("list[dict[str, Any]]", data["actors"])
+    }
+    settings = cast("dict[str, Any]", data.get("ensemble", {}))
+    return (
+        ranges,
+        data["q_range"],
+        settings.get("draws", DEFAULT_ENSEMBLE_DRAWS),
+        settings.get("seed", DEFAULT_ENSEMBLE_SEED),
+    )
+
+
+def _band_name(band: Band) -> str:
+    return f"{band['low']:g}-{band['high']:g} {band['label']}"
+
+
+def _ensemble_summary(
+    ensemble: EnsembleResult, bands: list[Band], prediction: float
+) -> dict[str, Any]:
+    """The ensemble as Step 7 reads it: each band's share under each reading."""
+    shares = ensemble["band_shares"]
+    baseline = band_index(prediction, bands)
+    return {
+        "draws": ensemble["draws"],
+        "seed": ensemble["seed"],
+        "q_range": ensemble["q_range"],
+        "band_shares": [
+            {
+                "band": _band_name(band),
+                "engine": shares["engine"][index],
+                "strict": shares["strict"][index],
+            }
+            for index, band in enumerate(bands)
+        ],
+        "does_not_settle": dict(ensemble["unsettled_share"]),
+        "readings_agree": ensemble["readings_agree"],
+        "baseline_band": _band_name(bands[baseline]),
+        "baseline_band_share": {
+            "engine": shares["engine"][baseline],
+            "strict": shares["strict"][baseline],
+        },
+        "warning_counts": ensemble["warning_counts"],
+    }
+
+
+def _edge_notes(model: BDMModel, bands: list[Band]) -> list[str]:
+    """Actors sitting on a band edge, where the convention decides the band."""
+    notes = []
+    for below, above in itertools.pairwise(bands):
+        on_edge = [
+            name for name, data in model.actors.items() if data["pos"] == above["low"]
+        ]
+        if on_edge:
+            verb = "sits" if len(on_edge) == 1 else "sit"
+            notes.append(
+                f"{', '.join(on_edge)} {verb} on the edge between bands "
+                f"{below['label']!r} and {above['label']!r} ({above['low']:g}): "
+                f"a median there counts in {above['label']!r}, the upper band."
+            )
+    return notes
 
 
 def _round_trip(value: object) -> Any:
@@ -468,21 +632,34 @@ def run_spec(
     if unknown:
         raise SpecError([f"--pair names unknown actors: {', '.join(unknown)}."])
 
+    forecast = model.forecast
+    if forecast is None:  # build_model() defines it for every valid spec
+        raise SpecError(["The spec defines no forecast (resolution_date, bands)."])
+    ranges, q_range, draws, seed = ensemble_inputs(spec)
+
     with warnings.catch_warnings():
         # Each run's warnings are in its summary; don't repeat them on stderr.
         warnings.simplefilter("ignore", UserWarning)
         sweep = model.run_q_sensitivity(num_rounds=num_rounds, deltas=deltas)
+        ensemble = model.run_ensemble(
+            num_rounds, ranges=ranges, q_range=q_range, draws=draws, seed=seed
+        )
         results = model.run_all_scenarios(num_rounds=num_rounds)
         orientation = _orientation_check(model, num_rounds)
-    model_json = model.export_model(results)
+    export = model.export_model_dict(results)
+    model_json = json.dumps(export, indent=2)
 
     baseline = results[BASELINE_KEY]
     orientation["prediction"] = baseline["final_median_position"]
     summary: dict[str, Any] = {
-        "engine_version": json.loads(model_json)["engine_version"],
+        "engine_version": export["engine_version"],
         "status_quo_probability": model.status_quo_probability,
         "num_rounds": num_rounds,
-        "notes": notes,
+        "notes": [*notes, *_edge_notes(model, forecast["bands"])],
+        "resolution_date": forecast["resolution_date"],
+        "ensemble": _ensemble_summary(
+            ensemble, forecast["bands"], baseline["final_median_position"]
+        ),
         "influence_shares": {
             name: round(share, 4)
             for name, share in baseline["influence_shares"].items()
