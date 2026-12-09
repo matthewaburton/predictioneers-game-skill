@@ -58,6 +58,11 @@ Named ambiguity decisions:
   tie gives ``T = 1``. Scholz et al. leave the tie open; every run
   measures its effect with ``_tie_rule_check()``.
 * Equal Condorcet margins choose the lower position.
+* Ties are ties on every scale. Distances and positions are compared as
+  shares of the issue range, and those within ``SHARE_TIE_TOLERANCE``
+  count as equal, as do margins; EUs within ``EU_TIE_TOLERANCE`` count as
+  equal. Comparing the raw floats let rounding noise settle ties that the
+  rules below settle, on scales that can't store the positions exactly.
 * CONFLICT movement is deterministic-full: the target moves to the
   challenger's position. The paper's "uncertain outcome" lottery language
   collapses to its more-probable branch, as in jmckib's Table 2
@@ -361,6 +366,38 @@ KNIFE_EDGE_PARAMETER_STEP = 5.0
 #: round or in the extra rounds after it, the run is TIE_RULE_SENSITIVE.
 TIE_RULE_TOLERANCE = 0.05
 
+# Tie tolerances. Equal in exact arithmetic is not equal in floating point:
+# on a scale that can't store the positions exactly (0-1 in steps of 0.05),
+# two equal distances can differ in the last bits, so comparing raw floats
+# lets rounding noise, not the documented rule, settle a tie, and the same
+# analysis can come out differently on another scale.
+#: Shares of the issue range (positions, distances, the compromise key) and
+#: Condorcet margins within this of each other, relative or absolute, are
+#: equal.
+SHARE_TIE_TOLERANCE = 1e-9
+#: Expected utilities within this of each other are equal. Each is a
+#: difference of utilities between -2 and 2, so its noise is about 1e-16,
+#: while the smallest real EUs, between actors about to share a position,
+#: are still about 1e-10.
+EU_TIE_TOLERANCE = 1e-12
+
+
+def _ties(value: float, other: float) -> bool:
+    """Whether two shares of the range, or two margins, are equal (see above)."""
+    return math.isclose(
+        value, other, rel_tol=SHARE_TIE_TOLERANCE, abs_tol=SHARE_TIE_TOLERANCE
+    )
+
+
+def _eu_ties(value: float, other: float) -> bool:
+    """Whether two expected utilities are equal up to rounding noise."""
+    return math.isclose(value, other, rel_tol=0.0, abs_tol=EU_TIE_TOLERANCE)
+
+
+def _eu_exceeds(value: float, other: float) -> bool:
+    """Whether expected utility ``value`` exceeds ``other`` by more than noise."""
+    return value > other and not _eu_ties(value, other)
+
 
 def _with_parameter(
     data: ActorData, key: Literal["cap", "sal"], value: float
@@ -504,6 +541,14 @@ class BDMModel:
     def issue_range(self) -> float:
         """Return the fixed denominator for all distance utilities."""
         return self.issue_max - self.issue_min
+
+    def _same_position(self, first: float, second: float) -> bool:
+        """Whether two positions are one, up to rounding noise.
+
+        They are when they lie within ``SHARE_TIE_TOLERANCE`` of the issue
+        range of each other, on any scale.
+        """
+        return _ties(abs(first - second) / self.issue_range, 0.0)
 
     def run_config(self) -> RunConfig:
         """Return serializable run configuration."""
@@ -657,7 +702,7 @@ class BDMModel:
         aggregate margin, then lower issue position as a deterministic
         tie-break.
 
-        Margins within 1e-9 of the best (relative or absolute) count as equal.
+        Margins that `_ties` the best margin count as equal.
         A head-to-head vote tie makes two candidates' margins equal in
         exact arithmetic, and comparing the raw floats would let
         summation-order noise override the lower-position tie-break.
@@ -686,11 +731,7 @@ class BDMModel:
         best_wins = max(item.wins for item in scored)
         contenders = [item for item in scored if item.wins == best_wins]
         best_margin = max(item.margin for item in contenders)
-        finalists = [
-            item
-            for item in contenders
-            if math.isclose(item.margin, best_margin, rel_tol=1e-9, abs_tol=1e-9)
-        ]
+        finalists = [item for item in contenders if _ties(item.margin, best_margin)]
         return min(finalists, key=lambda item: item.position)
 
     def median_position(self, actors: dict[str, ActorData]) -> float:
@@ -744,6 +785,9 @@ class BDMModel:
         Scholz's cases don't cover the tie; ``<=`` resolves it to ``T = 1``
         (methodology ledger, "No-challenge T at ties"). ``run()`` measures
         how much the forecast depends on that with ``_tie_rule_check()``.
+        The two distances are compared as shares of the issue range with
+        `_ties`, so a tie is a tie on every scale: with raw floats, rounding
+        noise settled it on scales that can't store the positions exactly.
 
         U_s/U_f are `i`'s utilities for success/failure of a challenge
         against `j`. U_b/U_w are utilities for being on the better/worse
@@ -755,12 +799,12 @@ class BDMModel:
         j_pos = actors[target]["pos"]
         distance = abs(i_pos - j_pos) / self.issue_range
         better_distance = (abs(i_pos - median) + abs(i_pos - j_pos)) / self.issue_range
-        median_distance = abs(i_pos - median)
-        target_distance = abs(i_pos - j_pos)
+        median_share = abs(i_pos - median) / self.issue_range
+        tied = _ties(median_share, distance)
         if self._strict_no_challenge_tie:
-            t_better = 1 if median_distance < target_distance else 0
+            t_better = 1 if median_share < distance and not tied else 0
         else:
-            t_better = 1 if median_distance <= target_distance else 0
+            t_better = 1 if median_share < distance or tied else 0
 
         success = 2.0 - 4.0 * self._distance_base(0.5 - 0.5 * distance) ** risk
         failure = 2.0 - 4.0 * self._distance_base(0.5 + 0.5 * distance) ** risk
@@ -839,7 +883,7 @@ class BDMModel:
         """Return ``P_i_i`` given the round's precomputed denominator."""
         challenger_pos = actors[challenger]["pos"]
         target_pos = actors[target]["pos"]
-        if math.isclose(challenger_pos, target_pos, abs_tol=1e-12):
+        if self._same_position(challenger_pos, target_pos):
             return 0.5
         if math.isclose(denominator, 0.0, abs_tol=1e-12):
             return 0.5
@@ -1043,28 +1087,32 @@ class BDMModel:
         target moves by |target_eu| / challenger_eu of the gap to the
         challenger. See ambiguity ledger row 'Conflict movement'.
 
-        Co-located pairs are always a stalemate. With equal positions the
-        alliance probability is 0.5 and U_s equals U_f, so EU_ij and EU_ji
-        are equal in exact arithmetic; comparing them in floating point
-        would let summation-order noise of about one ulp manufacture a
-        zero-shift "conflict" that outranks every real offer to the target.
-        See ambiguity ledger row 'Co-located pairs'.
+        Co-located pairs (see `_same_position`) are always a stalemate.
+        With equal positions the alliance probability is 0.5 and U_s equals
+        U_f, so EU_ij and EU_ji are equal in exact arithmetic; comparing them
+        in floating point would let summation-order noise of about one ulp
+        manufacture a zero-shift "conflict" that outranks every real offer to
+        the target. See ambiguity ledger row 'Co-located pairs'. For the same
+        reason the EU comparisons below ignore differences within
+        ``EU_TIE_TOLERANCE``: a pair whose EUs are equal in exact arithmetic
+        is a stalemate (or, when the challenger's EU equals the target's
+        loss, a capitulation) on every scale.
         """
         offer_type: OfferType = "stalemate"
         proposed_pos = target_pos
 
-        co_located = math.isclose(challenger_pos, target_pos, abs_tol=1e-12)
+        co_located = self._same_position(challenger_pos, target_pos)
         if not co_located:
-            if challenger_eu > 0 and target_eu > 0:
-                if challenger_eu > target_eu:
+            if _eu_exceeds(challenger_eu, 0.0) and _eu_exceeds(target_eu, 0.0):
+                if _eu_exceeds(challenger_eu, target_eu):
                     offer_type = "conflict"
                     # Deterministic full move: target adopts challenger's
                     # position. Scholz Section 6.1 describes the outcome as a
                     # lottery, but the deterministic-full reading is what
                     # every known reproduction of Scholz Table 2 uses.
                     proposed_pos = challenger_pos
-            elif challenger_eu > 0 and target_eu < 0:
-                if challenger_eu > abs(target_eu):
+            elif _eu_exceeds(challenger_eu, 0.0) and _eu_exceeds(0.0, target_eu):
+                if _eu_exceeds(challenger_eu, abs(target_eu)):
                     offer_type = "compromise"
                     # Scholz et al. (2011) eq. (35): target concedes by
                     # |target_eu| / challenger_eu of the gap to the challenger.
@@ -1169,6 +1217,24 @@ class BDMModel:
                     offers.append(offer)
         return offers
 
+    def _closest_offer(self, offers: list[Offer], target_pos: float) -> Offer:
+        """Pick the offer that moves the target least, then the strongest.
+
+        Ties go to the higher challenger EU, then the challenger's name.
+        Distances are compared as shares of the issue range with `_ties`, and
+        EUs with `_eu_ties`, so moves that are equal in exact arithmetic tie
+        on every scale instead of being decided by rounding noise.
+        """
+
+        def distance(offer: Offer) -> float:
+            return abs(offer["proposed_pos"] - target_pos) / self.issue_range
+
+        least = min(distance(offer) for offer in offers)
+        nearest = [offer for offer in offers if _ties(distance(offer), least)]
+        best_eu = max(offer["challenger_eu"] for offer in nearest)
+        strongest = [o for o in nearest if _eu_ties(o["challenger_eu"], best_eu)]
+        return min(strongest, key=lambda offer: offer["challenger"])
+
     def _select_moves(
         self, actors: dict[str, ActorData], offers: list[Offer]
     ) -> tuple[dict[str, ActorData], list[Offer], float]:
@@ -1182,8 +1248,10 @@ class BDMModel:
         applied simultaneously by mutating a deepcopy of `actors`, so
         within-round move ordering cannot affect outcomes.
 
-        Notes: COMPROMISE tie-break uses Scholz's weighted-center sort key
-        (see the `compromise_key` inline comment). jmckib calls the key
+        Notes: CONFLICT and CAPITULATION use `_closest_offer`. COMPROMISE
+        tie-break uses Scholz's weighted-center sort key (see the
+        `compromise_key` inline comment), compared as a share of the issue
+        range with `_ties`, then the challenger's name. jmckib calls the key
         "bizarre" but it is what reproduces Scholz Table 2's round-6
         collapse on the EEC-9 benchmark. See ambiguity ledger row 'Offer
         selection'.
@@ -1209,14 +1277,7 @@ class BDMModel:
 
             selected: Offer | None = None
             if by_type["conflict"]:
-                selected = min(
-                    by_type["conflict"],
-                    key=lambda o: (
-                        abs(o["proposed_pos"] - target_pos),
-                        -o["challenger_eu"],
-                        o["challenger"],
-                    ),
-                )
+                selected = self._closest_offer(by_type["conflict"], target_pos)
             elif by_type["compromise"]:
                 # Scholz's weighted-center sort key: select the compromise
                 # whose blend of (target's current position, challenger's
@@ -1228,28 +1289,27 @@ class BDMModel:
                 # compromise for Belgium on the EEC-9 case (jmckib names the
                 # Netherlands; this engine's challenger is Germany, also at
                 # 4.0), but it is what reproduces the paper's Table 2.
-                def compromise_key(
-                    offer: Offer, tp: float = target_pos
-                ) -> tuple[float, str]:
+                def compromise_key(offer: Offer, tp: float = target_pos) -> float:
                     chal_pos = actors[offer["challenger"]]["pos"]
                     eu_t = abs(offer["target_eu"])
                     eu_c = abs(offer["challenger_eu"])
                     denom = eu_t + eu_c
                     if denom < 1e-12:
-                        return (tp, offer["challenger"])
+                        return (tp - self.issue_min) / self.issue_range
                     center = (eu_t * tp + eu_c * chal_pos) / denom
-                    return (center, offer["challenger"])
+                    return (center - self.issue_min) / self.issue_range
 
-                selected = min(by_type["compromise"], key=compromise_key)
-            elif by_type["capitulation"]:
+                lowest = min(compromise_key(o) for o in by_type["compromise"])
                 selected = min(
-                    by_type["capitulation"],
-                    key=lambda o: (
-                        abs(o["proposed_pos"] - target_pos),
-                        -o["challenger_eu"],
-                        o["challenger"],
+                    (
+                        o
+                        for o in by_type["compromise"]
+                        if _ties(compromise_key(o), lowest)
                     ),
+                    key=lambda o: o["challenger"],
                 )
+            elif by_type["capitulation"]:
+                selected = self._closest_offer(by_type["capitulation"], target_pos)
 
             if selected is not None:
                 new_actors[target]["pos"] = selected["proposed_pos"]
