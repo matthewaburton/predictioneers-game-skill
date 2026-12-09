@@ -96,6 +96,37 @@ def test_case_prompt_is_well_formed(case: Path, evals_script: ModuleType) -> Non
     assert not ungranted, f"run_agent_evals.py doesn't grant {sorted(ungranted)}"
 
 
+CASE_YAML_KEYS = {
+    "schema_version",
+    "name",
+    "description",
+    "tags",
+    "plugins",
+    "runs",
+    "expected_outcome",
+    "context",
+    "execution",
+    "graders",
+}
+CONTEXT_KEYS = {"scaffold_script", "history_file", "add_dirs"}
+
+
+@pytest.mark.parametrize(
+    "case_yaml", sorted(EVALS.glob("*/case.yaml")), ids=lambda path: path.parent.name
+)
+def test_case_yaml_is_well_formed(case_yaml: Path) -> None:
+    data = yaml.safe_load(case_yaml.read_text(encoding="utf-8"))
+    assert set(data) <= CASE_YAML_KEYS, set(data) - CASE_YAML_KEYS
+    assert data["schema_version"] == "1.1"
+    assert data["name"] == case_yaml.parent.name
+    context = data.get("context", {})
+    assert set(context) <= CONTEXT_KEYS, set(context) - CONTEXT_KEYS
+    if "scaffold_script" in context:
+        script = case_yaml.parent / context["scaffold_script"]
+        assert script.is_file(), f"missing {script.name}"
+        assert script.stat().st_mode & 0o111, f"{script.name} is not executable"
+
+
 @pytest.mark.parametrize("case", _cases(), ids=lambda path: path.name)
 def test_case_graders_are_well_formed(case: Path) -> None:
     graders = sorted((case / "graders").glob("*.md"))
@@ -146,6 +177,7 @@ def test_eval_command_keeps_the_report_local_by_default(
     command = evals_script.eval_command("claude", tmp_path / "p", tmp_path / "out")
     assert command[:4] == ["claude", "plugin", "eval", str(tmp_path / "p")]
     assert "--no-publish" in command
+    assert "--scaffold" in command
     assert command[command.index("--threshold") + 1] == "0"
     start = command.index("--allow-tools") + 1
     assert command[start : start + 3] == ["Bash", "Write", "Edit"]
@@ -162,6 +194,20 @@ def test_eval_command_keeps_the_report_local_by_default(
     assert "--no-publish" not in published
     assert published[published.index("--model") + 1] == "claude-sonnet-5-5"
     assert published[-2:] == ["--tag", "trigger"]
+
+
+def test_eval_runs_get_a_temp_dir_their_sandbox_can_write(
+    evals_script: ModuleType, tmp_path: Path
+) -> None:
+    cache = tmp_path / "cache"
+    expected = cache / "predictioneers-game-evals" / "tmp"
+    for tmpdir in (None, "/tmp", "/tmp/sub", "/var/tmp/x", "/dev/shm"):
+        environ = {"XDG_CACHE_HOME": str(cache)}
+        if tmpdir is not None:
+            environ["TMPDIR"] = tmpdir
+        assert evals_script.eval_temp_dir(environ) == expected, tmpdir
+    # macOS gives each user a temp directory outside the denied ones.
+    assert evals_script.eval_temp_dir({"TMPDIR": "/var/folders/ab/xyz/T"}) is None
 
 
 def test_summarize_reports_scores_per_arm_and_grader(evals_script: ModuleType) -> None:

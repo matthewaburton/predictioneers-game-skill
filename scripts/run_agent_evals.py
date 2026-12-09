@@ -28,11 +28,13 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +48,8 @@ ARCHIVE_NAME = f"{PLUGIN}.skill"
 GRANTED_TOOLS = ("Bash", "Write", "Edit")
 # Written by `claude plugin eval` inside the eval directory; never copied.
 SKIPPED_NAMES = ("results",)
+# Temp directories an eval run's sandbox denies writes to (Claude Code 2.1.340).
+DENIED_TEMP_ROOTS = ("/tmp", "/var/tmp", "/dev/shm")
 
 
 class EvalSetupError(Exception):
@@ -97,6 +101,25 @@ def assemble_plugin(archive: Path, evals_dir: Path, plugin_dir: Path) -> str:
     return version
 
 
+def eval_temp_dir(environ: Mapping[str, str]) -> Path | None:
+    """Return the temp directory to give ``claude plugin eval``, or None.
+
+    The eval makes each run's home and working directory under the temp
+    directory, but its sandbox also denies writes to /tmp, /var/tmp and
+    /dev/shm, and the deny wins: where the temp directory is one of those,
+    every write a run's Bash makes fails ("Read-only file system"), so the
+    runner can't write model.json. When ``TMPDIR`` is unset or inside one of
+    them, use a directory in the user's cache instead, outside any checkout.
+    None means the current temp directory is fine.
+    """
+    current = Path(environ.get("TMPDIR") or "/tmp").resolve()
+    denied = [Path(root).resolve() for root in DENIED_TEMP_ROOTS]
+    if not any(current == root or root in current.parents for root in denied):
+        return None
+    cache = environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(cache) / "predictioneers-game-evals" / "tmp"
+
+
 def eval_command(
     claude: str,
     plugin_dir: Path,
@@ -110,6 +133,8 @@ def eval_command(
 
     ``--threshold 0`` keeps a low score from looking like a failed run: the
     exit code then reports only errors, and the scores are in the results.
+    ``--scaffold`` runs the cases' own setup scripts (``context.scaffold_script``
+    in a ``case.yaml``), which are part of this repository.
     """
     command = [
         claude,
@@ -119,6 +144,7 @@ def eval_command(
         "--allow-tools",
         *GRANTED_TOOLS,
         "--trust-plugin",
+        "--scaffold",
         "--threshold",
         "0",
         "--output-dir",
@@ -229,6 +255,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"Evaluating {PLUGIN} {version}; results in {output_dir}", flush=True)
 
+    environ = dict(os.environ)
+    temp_dir = eval_temp_dir(environ)
+    if temp_dir is not None:
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        environ["TMPDIR"] = str(temp_dir)
+        print(f"Run directories go in {temp_dir} (see evals/README.md)", flush=True)
     command = eval_command(
         claude,
         WORK_DIR / "plugin",
@@ -237,7 +269,9 @@ def main(argv: list[str] | None = None) -> int:
         publish=args.publish,
         extra=args.extra,
     )
-    returncode = subprocess.run(command, cwd=REPO_ROOT, check=False).returncode
+    returncode = subprocess.run(
+        command, cwd=REPO_ROOT, env=environ, check=False
+    ).returncode
     result_file = output_dir / "result.json"
     if result_file.is_file():
         print(summarize(json.loads(result_file.read_text(encoding="utf-8"))), end="")

@@ -61,6 +61,20 @@ and the trigger and check-in cases still work. Claude Code's
 runs don't read your user settings, so `sandbox.*` keys in `~/.claude/settings.json` don't apply
 to them.
 
+**No network in a run.** Eval runs can't reach the network, so the renderer's `uv run` can't fetch
+jinja2 there. `full-analysis-unattended` has a setup script (`scaffold.sh`, named in its
+`case.yaml`) that makes a `.venv` with jinja2 and PyYAML in the run's working directory before the
+run, and its prompt says so. The script runs as you, outside the sandbox, so the host needs `uv`
+and network access; `run_agent_evals.py` passes `--scaffold` for it.
+
+**Temp directory.** `claude plugin eval` puts each run's home and working directory in the temp
+directory, but the run's sandbox also denies writes to `/tmp`, `/var/tmp` and `/dev/shm`, and the
+deny wins. With the temp directory there, every write a run's Bash makes fails with "Read-only file
+system", so the runner can't write `model.json` (Claude Code 2.1.340). When `TMPDIR` is unset or in
+one of those, `run_agent_evals.py` points it at `~/.cache/predictioneers-game-evals/tmp` for the
+eval. Runs kept with `--keep-temp` stay there, sealed (mode 000): `chmod -R u+rwx` a kept directory
+before deleting it.
+
 ## What the evals can't tell you
 
 - **Only the unattended path, and one check-in.** Each run is a single message with no one to
