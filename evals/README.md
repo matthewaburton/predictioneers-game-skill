@@ -47,8 +47,8 @@ takes a single name or glob. The report stays local unless you pass `--publish` 
 **Cost.** Every run uses your own Claude Code login and is billed as usual. The trigger and
 check-in cases cost a few cents a run; the workflow cases take many turns, and the full analysis
 up to an hour a run. Set `--max-cost-usd` for a hard ceiling. To compare two versions of
-`SKILL.md`, use the same model, Claude Code version and run count for both: scores move between
-models, and the LLM-judged graders are noisy, so read a difference of one run in three as noise.
+`SKILL.md`, use the same model, Claude Code version and run count for both, since scores move
+between models, and see "Reading a change" below before trusting a difference.
 
 **Host requirements.** The workflow cases need the Bash tool, which `claude plugin eval` always runs
 in Claude Code's OS sandbox: on Linux that needs `bubblewrap` and `socat`, and a host where the
@@ -102,6 +102,39 @@ and whether a range that covers the mirrored forecast allows for it.
 `checkin-step1` and `trigger-unrelated` score the same either way: without the skill an agent also
 asks before starting, and doesn't reach for a skill it lacks. They guard against the skill making
 those worse rather than showing what it adds.
+
+## Reading a change
+
+Three runs per arm show that the skill helps (every case but two gains 0.33 to 0.88 with it), but
+they can't rank two versions of `SKILL.md` on a small difference. One failed check in one of three
+runs costs a case:
+
+| Case | One failure costs |
+|---|---|
+| `full-analysis-unattended` | 0.03 (0.06 for its weight-2 check) |
+| `cant-call-it` | 0.04 (0.08 for its weight-2 check) |
+| `no-disagreement` | 0.06 (0.11 for its weight-2 check) |
+| `checkin-step1`, `trigger-casual` | 0.08 (0.17 for its weight-2 check) |
+| `trigger-named` | 0.11 |
+| `trigger-structured`, `trigger-unrelated` | 0.17 |
+
+The `llm` checks are judged by Haiku voting three times, and a reply needs two passes, so a
+borderline reply can pass in one run and fail in the next with nothing changed. In the baseline the
+judges split 2-1 on several replies.
+
+- **Read the checks, not the score.** The summary gives each check's passes per arm (`2/3`). Read
+  the kept trace (`--keep-temp`) behind a failure before blaming the skill: so far, every
+  with-skill failure has been a grader or setup problem.
+- **Treat a drop as real** when the same check fails in two or more of three runs, or fails again
+  when you rerun the case with more runs.
+- **Rerun only what moved.** `--case NAME --runs 10` reruns one case. `--ablation none` skips the
+  without-skill arm, which a change to `SKILL.md` can't affect, for half the cost; its scores
+  also count the with-only checks (such as `skill-fired`), so compare check pass counts with the
+  baseline, not case scores. A trigger case costs cents a run and `cant-call-it` about $0.20; the
+  full analysis costs the most.
+- **With every case at 1.00, the suite can only show that a change doesn't make things worse.** To
+  show that one makes things better, add a case the current skill fails, or run the hand-read trial
+  below.
 
 ## What the evals can't tell you
 
