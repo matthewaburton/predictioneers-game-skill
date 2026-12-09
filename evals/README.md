@@ -45,7 +45,8 @@ archive), runs `claude plugin eval` there, and prints a table of scores per case
 including `report.html`, go to `dist/evals/results/<UTC time>/`; `python
 scripts/run_agent_evals.py --summary <that dir>/result.json` prints the table again. Arguments in
 `EVAL_ARGS` go to `claude plugin eval` unchanged: `--tag` (repeatable) picks cases, while `--case`
-takes a single name or glob. The report stays local unless you pass `--publish` to the script.
+takes a single name or glob. `JUDGE_MODEL` picks the model for the `llm` graders, Sonnet unless
+set (see "Judges"). The report stays local unless you pass `--publish` to the script.
 
 **Cost.** Every run uses your own Claude Code login and is billed as usual. The trigger and
 check-in cases cost a few cents a run; the workflow cases take many turns, and the full analysis
@@ -153,6 +154,30 @@ reading by the baseline run ("those that do point to full automation (about 92)"
 reading's settled runs mostly landed in the manual and pilot bands, and another called a band
 holding 3% of runs the main alternative. Step 7 now says to describe each reading by its shares.
 
+A rerun of the three workflow cases with the skill only, five runs each with the same Haiku judges
+(0.7.1+5d89e97, about $3.64), passed the changed checks every time: `version-stated`,
+`scenarios-in-spec` and `band-shares-reported` 5/5. Four other checks failed twice each. One
+failure was real: a `cant-call-it` reply reported the range 15-100 and gave its confidence for 0-88
+instead. Three of the five `cant-call-it` agents took the runner's 15-100 envelope as their range
+although 29.5% of the strict reading's runs settle in 0-13, below it; the envelope comes from single
+runs, so Step 7 now checks the range against the ensemble. Two failures were borderline calls on
+how a reply says the other tie reading doesn't settle, split 2-1 as in the baseline. The other five
+were the judge's: two replies that never mention accuracy rates failed `no-accuracy-claim`, two
+that say they didn't open a browser failed `interactivity-honest`, and one that states its
+confidence and what it rests on failed `confidence-stated`. With the four in the first run, that is
+why the judges are now Sonnet.
+
+## Judges
+
+Each `llm` grader is judged three times by a model given the criterion and the reply (or the file
+the grader's `focus` names), and a reply needs two passes. `claude plugin eval` uses Haiku unless
+told otherwise and asks for a one-word verdict, with no room to reason. In the two 0.8.0 runs above
+Haiku failed nine replies that plainly met their criteria, most of them among the longer replies
+0.8.0 produces (about 5,000 characters), and in another session it passed the ones replayed to it.
+`run_agent_evals.py` therefore passes `--judge-model sonnet`; `make evals JUDGE_MODEL=...` (the
+script's `--judge-model`) picks another. The 0.7.1 baseline and those two runs were judged by Haiku,
+so a check that passes now where it failed then may owe that to the judge.
+
 ## Reading a change
 
 Three runs per arm show that the skill helps (every case but two gains 0.33 to 0.88 with it), but
@@ -168,8 +193,8 @@ runs costs a case:
 | `trigger-named` | 0.11 |
 | `trigger-structured`, `trigger-unrelated` | 0.17 |
 
-The `llm` checks are judged by Haiku voting three times, and a reply needs two passes, so a
-borderline reply can pass in one run and fail in the next with nothing changed. In the baseline the
+A judge votes three times and a reply needs two passes (see Judges), so a borderline reply can
+pass in one run and fail in the next with nothing changed. In the baseline the
 judges split 2-1 on several replies.
 
 - **Read the checks, not the score.** The summary gives each check's passes per arm (`2/3`). Read
@@ -192,7 +217,7 @@ judges split 2-1 on several replies.
   answer, so the workflow cases always take Step 0's "make the calls yourself" path. Only
   `checkin-step1` tests a check-in.
 - **No cross-checks between files.** Graders can match text in a reply or a file, check that a file
-  was created, see which tools ran with what input, or ask a small model to judge one reply or one
+  was created, see which tools ran with what input, or ask a model to judge one reply or one
   file. None can compare the numbers in the prose with `model.json`, which is what the 0.7.0 trial
   caught by hand.
 - **A pass is not a proof.** Before a release that rewrites `SKILL.md`, also run a fresh-agent
