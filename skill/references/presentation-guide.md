@@ -24,6 +24,20 @@ The presentation is a **data journalism piece** — not a dashboard, not an acad
 
 ## 2. Structure (Five Acts)
 
+### The hero — the model's answer first
+Under the title, the page leads with where the model lands on the resolution date: the share of the ensemble's runs (`model.json` `ensemble`) that settle in each band (`forecast.bands`), with the analyst's range and confidence directly beneath and a link to the prediction box. The point forecast is not the headline, because it can sit in a band that holds a minority of runs.
+
+**Elements:**
+- One row per band: its range and label, a tag on the point forecast's band, and one bar per reading of the open tie rule, each with its share printed beside it (`<1%` and `>99%` at the ends, so a sliver never reads as zero or a near-certainty as certain)
+- One bar per band when the two readings put every run in the same band (always at Q = 1); two, with a legend, when they don't
+- A "Doesn't settle" row when any run's median is still moving after the last round
+- A sentence under the title saying how many runs there were, that each draws every estimate on its own, and that an error shared across a whole camp is not in the shares
+
+**Design notes:**
+- The bars are meters on a fixed 0-100% track, not a stacked bar: each share reads against the same scale, and the readings are compared band by band
+- Bars are 10px, square at the baseline with a 4px rounded data end; the figure beside each bar is in a text color, never the series color
+- Screen readers get each bar's reading as visually hidden text, so the legend isn't the only key
+
 ### Act I — The Situation
 Context-setting. What happened, where things stand, why it matters. Keep it tight — the reader is here for the analysis, not a comprehensive history.
 
@@ -41,6 +55,7 @@ Explain the BDM model in accessible terms. This earns the reader's trust that th
 - 2-3 paragraphs explaining the approach
 - Three-card grid explaining Position, Capability, Salience
 - The master question in a callout box
+- The bands, listed under `framework.spectrum_explanation` from `model.json` `forecast.bands`: each band's range, label and the description of what an observer would see on the resolution date, with a note that a value on an edge counts in the upper band. The content file doesn't repeat them
 - A paragraph noting that parameters are estimates, not measurements
 
 ### Act III — The Actors
@@ -85,9 +100,10 @@ Sensitivity analysis as "what if" questions, followed by the synthesis.
 - Predicted outcome display (number + fill bar)
 - Actor comparison bars showing final positions per scenario
 - Q-sensitivity microchart (when `q_sensitivity` is populated)
-- Prediction box with range, plain-language outcomes, and caveats
+- Prediction box (`id="forecast"`, the hero's link target), opening with the band shares again, the sentence on how the runs were drawn, and notes: the point forecast and its band's share, why the readings differ, what a run that doesn't settle means, any degeneracy warnings by count, what the shares leave out (an error shared across a camp), and that they are not calibrated probabilities
+- Range, plain-language outcomes, and caveats
 - Model cautions (unstable or knife-edge median) in the prediction box and on the scenario card, when the engine raised them
-- Analyst Confidence meter: the analyst's subjective probability that the outcome falls in the range, never labeled as the model's
+- Analyst Confidence meter: the analyst's subjective probability that the outcome falls in the range, never labeled as the model's, with the share of runs that settle inside the range under each reading printed beneath it
 - Bottom line callout
 
 **Design notes:**
@@ -136,6 +152,8 @@ JavaScript is required to render the interactive sections (actor rows, dynamics 
 ```
 
 The palette is deliberately monochromatic — gold on near-black with neutral mid-tones. There is no `--safe` (green) or `--danger` (red); the page must not editorialize about outcome direction through CSS. The model doesn't say which end of the spectrum is "safer."
+
+**Band-share colors.** The two readings of the open tie rule get the page's only two series colors: amber `#d28e05` for the engine's reading and blue `#338ced` for the strict one. They name a modeling choice, not an outcome direction, so they don't break the rule above. They were checked with a palette validator (lightness band, chroma floor, separation under the common color-vision deficiencies) against the card and section surfaces `#13161f` and `#0d0f15`, and pass. On white, in print, their contrast is below the text threshold, which is why the share is always printed beside each bar; the fills keep `print-color-adjust: exact`.
 
 Actor colors should be distinct but muted — they appear on a dark background and shouldn't compete with the gold accent. Avoid pure red, blue, or green. Desaturated, earthy tones work best. Give each as a 6-digit hex string (`#rrggbb`): the dot glow appends a two-digit alpha suffix, so `add_actor()` and the renderer reject shorthand, 8-digit and named colors.
 
@@ -192,6 +210,8 @@ const scenarioData = {
 };
 ```
 
+The band shares in the hero and the prediction box, the Act II band list and the forecast record are rendered on the server from `model.json` `forecast` and `ensemble`, not built by script, so they show without JavaScript and in print.
+
 ## 6. Customization Notes
 
 **Adapting for different topics:**
@@ -237,17 +257,20 @@ The terminal `prediction.caveats` list remains as the consolidated reference ind
 
 **Model cautions** (`.model-cautions`) — a dashed gold box listing the engine's non-blocking cautions in reader language: one in the prediction box for the baseline, and one under the scenario card that swaps with the active tab. The text is built from `median_stability`, `median_pivot` and `tie_rule_check` (and, for the two convergence cautions, which have no structured field, from the engine's caution codes), not from the engine's caution strings, which address the analyst. It is set with `textContent` or `|e`, because it names actors.
 
-**Degenerate-run banner** (`.degenerate-banner`) — shown only when the page was rendered despite degeneracy warnings (`--allow-degenerate`): once in the hero and once at the top of the prediction box, listing each warning. It never fades in, so it shows without JavaScript and in print. It is gold, not red, because the palette has no alarm colors. The citation gains a sixth line, `DEGENERATE RUN: …`, so the warning survives a copy and paste.
+**Degenerate-run banner** (`.degenerate-banner`) — shown only when the page was rendered despite degeneracy warnings (`--allow-degenerate`): once in the hero and once at the top of the prediction box, listing each warning. It never fades in, so it shows without JavaScript and in print. It is gold, not red, because the palette has no alarm colors. The citation gains a seventh line, `DEGENERATE RUN: …`, so the warning survives a copy and paste.
 
-**Provenance footer** (`<section id="provenance">`) — three short paragraphs, a citation `<pre>`, a Copy button, and a raw model download. It sits after Act V and before the optional `<footer>`. The second paragraph is fixed text: this reconstruction has no published out-of-sample validation, so the result is a structured analysis, not a calibrated probability. The third, also fixed, says the tool is an unofficial reconstruction, not affiliated with or endorsed by Bueno de Mesquita, his firms or the book's publisher. The citation block is five lines of plain text, suitable for pasting into a document or message:
+**Provenance footer** (`<section id="provenance">`) — three short paragraphs, a citation `<pre>`, a Copy button, a paragraph on the band shares and the forecast record, and two downloads: the raw model and the record. It sits after Act V and before the optional `<footer>`. The second paragraph is fixed text: this reconstruction has no published out-of-sample validation, so the result is a structured analysis, not a calibrated probability. The third, also fixed, says the tool is an unofficial reconstruction, not affiliated with or endorsed by Bueno de Mesquita, his firms or the book's publisher. The citation block is six lines of plain text, suitable for pasting into a document or message:
 
 1. Title
 2. Attribution
 3. Skill version (resolved from package metadata or stamped at build) and the methodology label (Scholz, Calbert & Smith (2011) BDM reconstruction)
 4. Status-quo Q and scope (N actors / N rounds / N scenarios)
-5. Run timestamp (`model.generated_at`; falls back to "not recorded" for older JSONs)
+5. The ensemble: its run count, its seed and the first 12 hex digits of `input_fingerprint`, which changes whenever an input, a range, a setting or a band edge does
+6. Run timestamp (`model.generated_at`; falls back to "not recorded" for older JSONs)
 
 The `Download model.json` link is encoded as a `data:application/json;base64,…` URI, so the model data travels inside the single HTML file. It holds the actor inputs, Q, issue bounds and each scenario's `changes`, which is everything needed to re-run the baseline and every scenario; the blurb says so, and it also says the prose is the analyst's reading of the run, because prose is written by hand and is not checked against the numbers. The Copy button uses the clipboard API with a `file://`-safe fallback.
+
+**Forecast record** — a second download, `forecast_record.json`, encoded the same way: the same file the renderer writes next to the page. It holds the title, the question, the resolution date, each band with the model's share under both readings, the share that doesn't settle, the point forecast, the analyst's range and confidence with the model's share inside that range, the provenance (skill and engine versions, the fingerprint, when the model ran and when the page was rendered), an empty `outcome` (the date observed, the band, the position, notes) and `how_to_score`, which explains the Brier score over the bands. A blurb above the links says the shares reproduce from the seed and asks the reader to keep the record and score the forecast after the resolution date.
 
 **Print stylesheet** — `@media print` switches to white background and a system serif (Georgia) so the analysis archives cleanly to PDF. A `<div class="print-note">` at the top of the body shows skill version + timestamp inline. The `beforeprint` event walks every `.fade-in` element and adds `.visible` so content below the fold (which the IntersectionObserver would otherwise leave hidden) prints correctly. The print view captures whatever round/scenario is currently displayed on screen — the reader selects the view, then prints. The Copy button, round buttons, scenario tabs, tooltip, and noise overlay are all hidden in print. The print block redefines the text and gold tokens (`--text-primary: #111111`, `--text-secondary: #333333`, `--text-muted: #555555`, `--accent-gold: #8a6f32`) so every token-colored element reads on white, and it keeps cards and boxes whole (`break-inside: avoid`) while letting long sections flow across pages.
 
@@ -260,4 +283,5 @@ A headless browser check an agent can run (Playwright with Chromium):
 - **Count what the scripts build:** one `.round-btn` per round plus round 0, and the Play button, which is a `.round-btn.play-btn` too (`.round-btn:not(.play-btn)` selects the rounds alone); one `.scenario-tab` per scenario in `model.json`; one row per actor in `#actorRows` and in `#dynamicsRows`. Zero of any of them means the page's script failed.
 - **Listen for errors** (`page.on("pageerror", ...)` and console errors) while clicking a round button and a scenario tab. A blocked font request logs `Failed to load resource`; ignore that one.
 - **Check print** (`page.emulate_media(media="print")`): the hero title and every section are visible.
-- **Find the provenance and the download:** the citation footer is `section#provenance`, and the download is `a.download-link[download]`, whose `href` is a base64 `data:` URL that decodes to the `model.json` the page was built from.
+- **Find the provenance and the downloads:** the citation footer is `section#provenance`, and the downloads are `a.download-link[download="model.json"]` and `a.download-link[download="forecast_record.json"]`, whose `href`s are base64 `data:` URLs that decode to the `model.json` the page was built from and to the forecast record written beside it.
+- **Check the hero:** `.hero-forecast` holds one `.band-row` per band in `forecast.bands` (plus one for runs that don't settle, if any), and each share matches `ensemble.band_shares`.

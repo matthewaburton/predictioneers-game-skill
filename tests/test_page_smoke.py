@@ -4,7 +4,8 @@ Nothing else runs the template's script: the renderer tests check the HTML
 it writes, not what the page does. This renders the sample, opens it in
 headless Chrome (or Playwright's Chromium) and works every control: the round
 stepper and Play, the scenario tabs, pinning the tooltip from an actor row and
-a Q-chart dot, Escape, the citation copy button and print. Any uncaught
+a Q-chart dot, Escape, the citation copy button and print, and checks the
+band shares that lead the page and the two downloads. Any uncaught
 exception or console error fails the test, which is how the review's
 click-to-pin ReferenceError would have shown up.
 
@@ -15,6 +16,7 @@ the tests skip, unless ``PREDICTIONEERS_REQUIRE_BROWSER`` is set, as CI sets it.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -27,7 +29,7 @@ import pytest
 from playwright.sync_api import Browser, ConsoleMessage, Page, Route, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
-from predictioneers_game.generate_presentation import render
+from predictioneers_game.generate_presentation import _percent, render
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SAMPLE = REPO_ROOT / "examples" / "sample"
@@ -231,3 +233,56 @@ def test_print_reveals_everything(session: Session) -> None:
     assert page.locator(".fade-in:not(.visible)").count() == 0
     assert page.locator("details.actor-table-wrap:not([open])").count() == 0
     assert page.locator(".hero h1").is_visible()
+
+
+def test_the_page_leads_with_the_band_shares(
+    session: Session, sample: SamplePage
+) -> None:
+    page = session.page
+    hero = page.locator(".hero-forecast")
+    assert hero.is_visible()
+    ensemble = sample.model["ensemble"]
+    readings = ("engine",) if ensemble["readings_agree"] else ("engine", "strict")
+    bands = sample.model["forecast"]["bands"]
+    rows = hero.locator(".band-row:not(.band-row-unsettled)")
+    assert rows.count() == len(bands)
+    for index, band in enumerate(bands):
+        row = rows.nth(index)
+        assert band["label"] in row.locator(".band-name").inner_text()
+        values = row.locator(".band-value").all()
+        assert len(values) == len(readings)
+        for value, reading in zip(values, readings, strict=True):
+            share = ensemble["band_shares"][reading][index]
+            assert (value.text_content() or "").endswith(_percent(share))
+    unsettled = any(ensemble["unsettled_share"][reading] > 0 for reading in readings)
+    assert hero.locator(".band-row-unsettled").count() == (1 if unsettled else 0)
+    assert hero.locator(".hero-call a").get_attribute("href") == "#forecast"
+    assert (
+        page.locator("#forecast .band-row").count() == hero.locator(".band-row").count()
+    )
+
+
+def test_the_downloads_decode_to_the_model_and_the_record(
+    session: Session, sample: SamplePage
+) -> None:
+    page = session.page
+
+    def decoded(name: str) -> dict:
+        href = page.locator(f'a.download-link[download="{name}"]').get_attribute("href")
+        prefix = "data:application/json;base64,"
+        assert href is not None
+        assert href.startswith(prefix)
+        return json.loads(base64.b64decode(href.removeprefix(prefix)))
+
+    assert decoded("model.json") == sample.model
+    record = decoded("forecast_record.json")
+    assert (
+        record["provenance"]["input_fingerprint"] == sample.model["input_fingerprint"]
+    )
+    shares = sample.model["ensemble"]["band_shares"]
+    for index, band in enumerate(record["bands"]):
+        assert band["model_share"] == {
+            "engine": shares["engine"][index],
+            "strict": shares["strict"][index],
+        }
+    assert record["outcome"]["band"] is None

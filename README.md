@@ -79,7 +79,11 @@ a flagged run unless overridden. Five are cautions (`TOTAL_CONVERGENCE`,
 should then be read as a judgment call, a range or a threshold. Tie-rule
 sensitivity matters most: below Q = 1 the paper leaves open how a tie is
 read, and the other reading changes most forecasts, so every run reports
-both. Together with the Q sweep, the scenarios and the mirrored-axis check,
+both. The report leads with the share of model runs, each drawing every input
+from the range the analyst gave it, that settle in each of the question's
+bands, under both readings. Each run draws every estimate on its own, so an
+error shared across a whole camp isn't in those shares; a scenario that moves
+the camp together tests it. Together with the Q sweep, the scenarios and the mirrored-axis check,
 that often leaves a range too wide to name one outcome (in random test casts
 at Q = 0.5, about a third of ranges were 50 points or wider); the skill then
 says the model can't call it and leads with what the runs agree on. The other
@@ -272,21 +276,26 @@ fits the skill's description.
 ## Example
 
 To see what the skill produces, generate the bundled sample: a 10-actor
-factional-crisis model with two alternative scenarios and a Q-sensitivity sweep:
+factional-crisis model with four alternative scenarios (two of them errors
+shared across a camp), an ensemble of 200 runs and a Q-sensitivity sweep:
 
 ```bash
 make sample
 # open dist/sample/presentation.html
 ```
 
-The rendered HTML ends with a provenance footer that surfaces the skill
-version, run timestamp, status-quo Q, a copy-pasteable citation block, and a
-single-file `Download model.json` link (base64 data URI). The page also has a
+The rendered HTML opens with the model's band shares and the analyst's call,
+and ends with a provenance footer that surfaces the skill version, run
+timestamp, status-quo Q, a copy-pasteable citation block, and single-file
+`Download model.json` and `Download forecast_record.json` links (base64 data
+URIs). The forecast record holds the question, the resolution date, the
+model's shares and the analyst's range and confidence, with an empty outcome
+to fill in and score after the date. The page also has a
 print stylesheet, so `Cmd-P` / `Ctrl-P` archives a clean snapshot.
 
 The inputs, the analyst's `spec.json` and the hand-authored `content.yaml`,
 are checked in under `examples/sample/`. The outputs (`model.json`, the
-runner's `summary.json` and `presentation.html`) are not, since `make sample`
+runner's `summary.json`, `presentation.html` and `forecast_record.json`) are not, since `make sample`
 regenerates them deterministically (modulo the new `generated_at` timestamp).
 The skill archive ships the same spec as `assets/example-spec.json`.
 
@@ -331,7 +340,9 @@ where the skill is installed):
    retained as diagnostics. For custom analyses, import `scripts/bdm_engine.py`
    directly.
 2. Write prose in `content.yaml` per `references/content-schema.md`.
-3. Render: `python3 <skill-dir>/scripts/generate_presentation.py model.json content.yaml -o presentation.html`
+3. Render: `python3 <skill-dir>/scripts/generate_presentation.py model.json content.yaml -o presentation.html`.
+   It also writes `forecast_record.json` beside the page: keep it to score the
+   forecast after the resolution date.
 
 See `skill/SKILL.md` for the full agent workflow.
 

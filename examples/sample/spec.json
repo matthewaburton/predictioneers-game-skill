@@ -168,6 +168,42 @@
           "capability": 50
         }
       }
+    },
+    {
+      "name": "Loyalist Camp Overrated",
+      "description": "The three loyalist capability estimates rest on the same reading of how far the security services, the party apparatus and the caucus would go for the incumbent. If that reading is too generous, all three are too high together: an error the ensemble leaves out, because it varies each estimate on its own. Cuts each loyalist actor's capability by 10.",
+      "changes": {
+        "Incumbent": {
+          "capability": 70
+        },
+        "HardLoyalists": {
+          "capability": 35
+        },
+        "SoftLoyalists": {
+          "capability": 30
+        }
+      }
+    },
+    {
+      "name": "Rebel Resolve Overrated",
+      "description": "The five rebel-side salience estimates rest on the same evidence: the size of the rallies and what the movement's leaders say. If that overstates how much the camp will give up to win, all five are too high together. Cuts each rebel-side actor's salience by 5, which keeps every one inside its range.",
+      "changes": {
+        "Challenger": {
+          "salience": 90
+        },
+        "SoftRebels": {
+          "salience": 85
+        },
+        "HardRebels": {
+          "salience": 80
+        },
+        "UnionBloc": {
+          "salience": 75
+        },
+        "ExternalSpoiler": {
+          "salience": 60
+        }
+      }
     }
   ]
 }
