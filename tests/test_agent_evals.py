@@ -205,17 +205,20 @@ def test_eval_command_keeps_the_report_local_by_default(
     start = command.index("--allow-tools") + 1
     assert command[start : start + 3] == ["Bash", "Write", "Edit"]
     assert "--model" not in command
+    assert command[command.index("--judge-model") + 1] == "sonnet"
 
     published = evals_script.eval_command(
         "claude",
         tmp_path / "p",
         tmp_path / "out",
         model="claude-sonnet-5-5",
+        judge_model="opus",
         publish=True,
         extra=["--tag", "trigger"],
     )
     assert "--no-publish" not in published
     assert published[published.index("--model") + 1] == "claude-sonnet-5-5"
+    assert published[published.index("--judge-model") + 1] == "opus"
     assert published[-2:] == ["--tag", "trigger"]
 
 

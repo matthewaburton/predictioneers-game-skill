@@ -18,7 +18,7 @@ This project uses `uv` and a Makefile. `make help` lists targets.
 - `make versions` — print versions of `uv`, `python`, `ruff`, `basedpyright`, `ty`, and `pytest`
 - `make release:check` — check a commit is ready to release: a clean tree, a dated `CHANGELOG.md` section for the `pyproject.toml` version, nothing under Unreleased, and a plugin marketplace no more than one release behind; `TAG=vX.Y.Z` also checks the tag (see Releases)
 - `make marketplace TAG=vX.Y.Z` — after a release publishes, point `.claude-plugin/marketplace.json` at it (the release workflow does this in a pull request; this is the manual way): downloads the archive, checks it against its `.sha256` and its `VERSION`, and rewrites the plugin entry (`SHA256=...` skips the download; see Releases)
-- `make evals MODEL=... [EVAL_ARGS="..."]` — run the agent evaluations in `evals/` with `claude plugin eval` (paid model runs on your own Claude login; not part of `make check`; see `evals/README.md`)
+- `make evals MODEL=... [JUDGE_MODEL=...] [EVAL_ARGS="..."]` — run the agent evaluations in `evals/` with `claude plugin eval` (paid model runs on your own Claude login; not part of `make check`; the `llm` graders use Sonnet unless `JUDGE_MODEL` says otherwise; see `evals/README.md`)
 - `make clean` — remove `dist/` (the built `.skill` archive, the generated sample and eval results, if any)
 
 `uv sync` also installs two console scripts (declared in `pyproject.toml`): `predictioneers-run`, the same entry point as the archive's `scripts/run_model.py`, and `predictioneers-render`, the same as `scripts/generate_presentation.py`:

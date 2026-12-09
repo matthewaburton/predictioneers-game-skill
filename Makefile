@@ -109,8 +109,8 @@ marketplace: ## Point .claude-plugin/marketplace.json at a published release by 
 #------------------------------------------------------------------------------
 
 # Not part of `check`: every case is a paid model run on your Claude login.
-evals: ## Run the agent evaluations in evals/ with Claude Code; costs model usage (MODEL=..., EVAL_ARGS="--tag trigger --runs 1")
-	$(UV) run python scripts/run_agent_evals.py $(if $(MODEL),--model $(MODEL)) $(if $(EVAL_ARGS),-- $(EVAL_ARGS))
+evals: ## Run the agent evaluations in evals/ with Claude Code; costs model usage (MODEL=..., JUDGE_MODEL=..., EVAL_ARGS="--tag trigger --runs 1")
+	$(UV) run python scripts/run_agent_evals.py $(if $(MODEL),--model $(MODEL)) $(if $(JUDGE_MODEL),--judge-model $(JUDGE_MODEL)) $(if $(EVAL_ARGS),-- $(EVAL_ARGS))
 
 #------------------------------------------------------------------------------
 # Clean
