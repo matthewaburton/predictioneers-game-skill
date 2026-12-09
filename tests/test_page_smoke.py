@@ -254,7 +254,7 @@ def test_the_page_leads_with_the_band_shares(
         for value, reading in zip(values, readings, strict=True):
             share = ensemble["band_shares"][reading][index]
             assert (value.text_content() or "").endswith(_percent(share))
-    unsettled = any(ensemble["unsettled_share"][reading] > 0 for reading in readings)
+    unsettled = any(ensemble["between_bands"][reading] > 0 for reading in readings)
     assert hero.locator(".band-row-unsettled").count() == (1 if unsettled else 0)
     assert hero.locator(".hero-call a").get_attribute("href") == "#forecast"
     assert (

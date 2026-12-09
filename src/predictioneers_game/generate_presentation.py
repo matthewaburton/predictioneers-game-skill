@@ -877,7 +877,15 @@ def _check_ensemble(
         problems.append("ensemble.outcomes must be a mapping.")
     else:
         outcome_map = cast("dict[str, Any]", outcomes)
-        for field in ("q", "median", "strict_median"):
+        for field in (
+            "q",
+            "median",
+            "median_min",
+            "median_max",
+            "strict_median",
+            "strict_min",
+            "strict_max",
+        ):
             values = outcome_map.get(field)
             if not _is_number_list(values) or (
                 draws is not None and len(cast("list[Any]", values)) != draws
@@ -897,7 +905,7 @@ def _check_ensemble(
                 problems.append(
                     f"ensemble.outcomes.{field} must list true or false per draw."
                 )
-    for field, kind in (("band_shares", "list"), ("unsettled_share", "number")):
+    for field, kind in (("band_shares", "list"), ("between_bands", "number")):
         value = data.get(field)
         if not isinstance(value, dict):
             problems.append(f"ensemble.{field} must map engine and strict to values.")
@@ -1187,7 +1195,7 @@ def content_warnings(model: dict[str, Any], content: dict[str, Any]) -> list[str
 
 
 #: SKILL.md Step 7: a range leaves out too much when this share of either
-#: reading's runs settle outside it ...
+#: reading's runs land outside it ...
 RANGE_OUTSIDE_LIMIT = 0.2
 #: ... and a confidence this many points above the anchor needs a reason.
 CONFIDENCE_ABOVE_ANCHOR_LIMIT = 10
@@ -1197,7 +1205,8 @@ def range_warnings(model: dict[str, Any], content: dict[str, Any]) -> list[str]:
     """Return SKILL.md Step 7's checks of the range and confidence that fail.
 
     The range is checked against the ensemble: a fifth or more of either
-    reading's runs settling outside it must be explained in ``range_label``.
+    reading's runs landing outside it (settling there, or never settling but
+    staying there) must be explained in ``range_label``.
     The confidence is checked against its anchor, the midpoint of the two
     readings' shares of runs inside the range (the page prints both shares):
     more than 10 points above it must be explained in ``confidence_note``.
@@ -1207,24 +1216,12 @@ def range_warnings(model: dict[str, Any], content: dict[str, Any]) -> list[str]:
     prediction = content["prediction"]
     low = float(prediction["range_low"])
     high = float(prediction["range_high"])
-    outcomes = model["ensemble"]["outcomes"]
-    draws = len(outcomes["median"])
     found = []
-    for reading, medians, settled in (
-        ("engine", outcomes["median"], outcomes["settled"]),
-        ("strict", outcomes["strict_median"], outcomes["strict_settled"]),
-    ):
-        outside = (
-            sum(
-                1
-                for median, is_settled in zip(medians, settled, strict=True)
-                if is_settled and not low <= median <= high
-            )
-            / draws
-        )
+    for reading, places in _draw_places(model, low, high).items():
+        outside = (places.count("below") + places.count("above")) / len(places)
         if outside >= RANGE_OUTSIDE_LIMIT - 1e-9:
             found.append(
-                f"{_percent(outside)} of the {reading} reading's runs settle outside "
+                f"{_percent(outside)} of the {reading} reading's runs land outside "
                 f"the range {low:g}-{high:g}: widen it, or say in "
                 "prediction.range_label why they are left out (SKILL.md Step 7)."
             )
@@ -1592,22 +1589,54 @@ def _date_text(iso_date: str) -> str:
     return f"{day.day} {day.strftime('%B')} {day.year}"
 
 
-def share_in_range(model: dict[str, Any], low: float, high: float) -> dict[str, float]:
-    """Each reading's share of draws that settle within ``[low, high]``."""
+def _draw_places(
+    model: dict[str, Any], low: float, high: float
+) -> dict[str, list[str]]:
+    """Where each draw lands against ``[low, high]``, per reading.
+
+    ``inside``, ``below`` or ``above``: a settled draw by its final median,
+    one that doesn't settle by its whole span through the extra rounds.
+    ``crossing``: a draw that doesn't settle and whose span crosses an end
+    of the range, so the model can't place it. ``run_model.py
+    --check-range`` counts the same way.
+    """
     outcomes = model["ensemble"]["outcomes"]
-    draws = len(outcomes["median"])
-    result: dict[str, float] = {}
-    for reading, medians, settled in (
-        ("engine", outcomes["median"], outcomes["settled"]),
-        ("strict", outcomes["strict_median"], outcomes["strict_settled"]),
+    places: dict[str, list[str]] = {}
+    for reading, prefix, span in (
+        ("engine", "", "median"),
+        ("strict", "strict_", "strict"),
     ):
-        inside = sum(
-            1
-            for median, is_settled in zip(medians, settled, strict=True)
-            if is_settled and low <= median <= high
-        )
-        result[reading] = round(inside / draws, 4)
-    return result
+        found = []
+        for median, settled, span_low, span_high in zip(
+            outcomes[f"{prefix}median"],
+            outcomes[f"{prefix}settled"],
+            outcomes[f"{span}_min"],
+            outcomes[f"{span}_max"],
+            strict=True,
+        ):
+            lowest, highest = (median, median) if settled else (span_low, span_high)
+            if highest < low:
+                found.append("below")
+            elif lowest > high:
+                found.append("above")
+            elif low <= lowest and highest <= high:
+                found.append("inside")
+            else:
+                found.append("crossing")
+        places[reading] = found
+    return places
+
+
+def share_in_range(model: dict[str, Any], low: float, high: float) -> dict[str, float]:
+    """Each reading's share of draws that land within ``[low, high]``.
+
+    A draw lands there when its median settles inside the range, or when it
+    doesn't settle but its whole span through the extra rounds stays inside.
+    """
+    return {
+        reading: round(found.count("inside") / len(found), 4)
+        for reading, found in _draw_places(model, low, high).items()
+    }
 
 
 def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str, Any]:
@@ -1635,7 +1664,7 @@ def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str,
         }
         for index, band in enumerate(bands)
     ]
-    unsettled = ensemble["unsettled_share"]
+    unsettled = ensemble["between_bands"]
     prediction = content["prediction"]
     in_range = share_in_range(model, prediction["range_low"], prediction["range_high"])
     return {
@@ -1699,7 +1728,7 @@ def build_forecast_record(
             for index, band in enumerate(bands)
         ],
         "model": {
-            "does_not_settle": dict(ensemble["unsettled_share"]),
+            "between_bands": dict(ensemble["between_bands"]),
             "readings_agree": ensemble["readings_agree"],
             "point_forecast": point,
             "point_forecast_band": bands[_band_index(point, bands)]["label"],
@@ -1731,7 +1760,7 @@ def build_forecast_record(
             "place it). The analyst's call is right if the outcome lies in "
             "range_low-range_high. For the model, a reading's Brier score is "
             "the sum over bands of (model_share - 1)^2 for the band that "
-            "happened and model_share^2 for the others, plus does_not_settle^2: "
+            "happened and model_share^2 for the others, plus between_bands^2: "
             "0 is perfect, 2 is the worst; compare it with a forecast that "
             "gives every band the same share."
         ),

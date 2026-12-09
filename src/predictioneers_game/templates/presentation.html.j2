@@ -761,7 +761,7 @@
   .key-spread { width: 14px; height: 4px; border-radius: 2px; background: var(--text-secondary); }
   .key-band { width: 14px; height: 10px; background: var(--accent-gold-band); border: 1px dashed var(--accent-gold-dim); }
 
-  /* BAND SHARES: the share of ensemble runs that settle in each band, one
+  /* BAND SHARES: the share of ensemble runs that land in each band, one
      bar per tie reading. Amber is the engine's reading and blue the strict
      one: a categorical pair checked for color-vision deficiency on the dark
      surfaces and on paper. Every bar prints its own figure, so the color
@@ -1254,7 +1254,7 @@
     {% endfor %}
     {% if view.any_unsettled %}
     <li class="band-row band-row-unsettled">
-      <span class="band-name">Doesn't settle</span>
+      <span class="band-name">Moves between bands</span>
       <span class="band-bars">
         {{ band_bar("engine", view.unsettled.engine, view.readings_agree) }}
         {% if not view.readings_agree %}{{ band_bar("strict", view.unsettled.strict, false) }}{% endif %}
@@ -1556,12 +1556,12 @@
       {% set bv = band_view %}
       <div class="forecast-shares">
         <div class="band-shares-title">The model's answer, {{ bv.resolution_date_text }}</div>
-        <p class="band-shares-sub">The model was run {{ bv.draws }} times, each time drawing every actor's position, capability and salience, and Q (from {{ "%g"|format(bv.q_range[0]) }} to {{ "%g"|format(bv.q_range[1]) }}), from the range the analyst gave it, likeliest at the estimate. Each bar is the share of those runs that settle in the band.</p>
+        <p class="band-shares-sub">The model was run {{ bv.draws }} times, each time drawing every actor's position, capability and salience, and Q (from {{ "%g"|format(bv.q_range[0]) }} to {{ "%g"|format(bv.q_range[1]) }}), from the range the analyst gave it, likeliest at the estimate. Each bar is the share of those runs that land in the band: they settle there, or keep moving without leaving it.</p>
         {{ band_shares(bv) }}
         <ul class="band-notes">
-          <li>The point forecast, {{ "%g"|format(bv.point) }}, uses every estimate as given; it lies in {{ bv.point_label | e }}, where {{ bv.point_share.engine }} of runs settle{% if not bv.readings_agree %} under the engine's reading and {{ bv.point_share.strict }} under the strict one{% endif %}.</li>
+          <li>The point forecast, {{ "%g"|format(bv.point) }}, uses every estimate as given; it lies in {{ bv.point_label | e }}, where {{ bv.point_share.engine }} of runs land{% if not bv.readings_agree %} under the engine's reading and {{ bv.point_share.strict }} under the strict one{% endif %}.</li>
           {% if not bv.readings_agree %}<li>The two readings differ on a tie the method leaves open: whether a challenger scores a target's move as a success or a failure when the median and the target are equally far away. Neither has a benchmark, so both are shown.</li>{% endif %}
-          {% if bv.any_unsettled %}<li>A run that doesn't settle is still moving after round {{ provenance.n_rounds }} and keeps moving with more rounds, so it gives no answer.</li>{% endif %}
+          {% if bv.any_unsettled %}<li>A run that moves between bands is still moving after round {{ provenance.n_rounds }} and keeps crossing a band edge with more rounds, so it gives no answer. A run that keeps moving inside one band counts in that band.</li>{% endif %}
           {% if bv.warning_counts %}<li>Some runs raised degeneracy warnings: {% for code, count in bv.warning_counts.items() %}{{ code }} in {{ count }}{% if not loop.last %}, {% endif %}{% endfor %}. They count in their band.</li>{% endif %}
           <li>Each run draws every estimate on its own, so errors in different estimates partly cancel out. An error shared by many estimates, such as sources that overrate a whole camp, doesn't cancel, and the runs leave it out: the shares can look surer than the research behind them. A scenario that shifts the whole camp tests it.</li>
           <li>These are the model's answers across the analyst's ranges, not calibrated probabilities; with {{ bv.draws }} runs a share near 50% is good to about {{ "%.0f"|format(98 / bv.draws ** 0.5) }} points either way, and closer near 0% or 100%.</li>
@@ -1610,7 +1610,7 @@
       </div>
       <span class="confidence-pct">{{ prediction.confidence_pct }}%</span>
     </div>
-    <p class="confidence-model fade-in">Model runs that settle inside {{ "%g"|format(prediction.range_low) }}–{{ "%g"|format(prediction.range_high) }}: {{ band_view.in_range.engine }}{% if not band_view.readings_agree %} under the engine's reading, {{ band_view.in_range.strict }} under the strict one{% endif %}.</p>
+    <p class="confidence-model fade-in">Model runs that land inside {{ "%g"|format(prediction.range_low) }}–{{ "%g"|format(prediction.range_high) }}: {{ band_view.in_range.engine }}{% if not band_view.readings_agree %} under the engine's reading, {{ band_view.in_range.strict }} under the strict one{% endif %}.</p>
     <p class="fade-in" style="font-size:13px; color:var(--text-secondary); font-style:italic; margin-top:8px;">{{ prediction.confidence_note }}</p>
     <div class="bottom-line fade-in">
       <span class="bottom-line-label">Bottom Line</span>

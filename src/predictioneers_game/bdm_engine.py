@@ -407,28 +407,46 @@ class EnsembleOutcomes(TypedDict):
     """Per-draw results of ``run_ensemble()``, one list entry per draw.
 
     ``median`` is the draw's final median under the engine's reading of the
-    no-challenge tie and ``settled`` whether it holds with more rounds
-    (``median_stability``); ``strict_median`` and ``strict_settled`` are the
-    same under the strict reading (``tie_rule_check``). At ``Q = 1`` the two
-    readings are one.
+    no-challenge tie, ``settled`` whether it holds with more rounds
+    (``median_stability``), and ``median_min``-``median_max`` the span the
+    median covers from the final round through the extra rounds;
+    ``strict_median``, ``strict_settled`` and ``strict_min``-``strict_max``
+    are the same under the strict reading (``tie_rule_check``). At ``Q = 1``
+    the two readings are one.
     """
 
     q: list[float]
     median: list[float]
     settled: list[bool]
+    median_min: list[float]
+    median_max: list[float]
     strict_median: list[float]
     strict_settled: list[bool]
+    strict_min: list[float]
+    strict_max: list[float]
+
+
+#: One ensemble draw under one reading: final median, settled, span low, span high.
+DrawRun = tuple[float, bool, float, float]
 
 
 class BandShares(TypedDict):
-    """The share of draws that settle in each band, in band order."""
+    """The share of draws that land in each band, in band order.
+
+    A draw lands in a band when its median settles there, or when it never
+    settles but its whole span stays inside the band (``draw_band()``).
+    """
 
     engine: list[float]
     strict: list[float]
 
 
-class UnsettledShares(TypedDict):
-    """The share of draws whose median doesn't settle, per reading."""
+class BetweenBandsShares(TypedDict):
+    """The share of draws whose median doesn't settle in one band, per reading.
+
+    Such a draw's median keeps moving across a band edge through the extra
+    rounds, so the model can't place it in a band.
+    """
 
     engine: float
     strict: float
@@ -440,10 +458,12 @@ class EnsembleResult(TypedDict):
     Each draw takes every actor's position, capability and salience, and
     Q, from a triangular distribution over its range peaked at the point
     estimate, and runs the model under both readings of the no-challenge
-    tie. A draw whose median doesn't settle counts in ``unsettled_share``,
-    not in a band, so each reading's band shares and unsettled share add
-    up to 1 (up to rounding). ``readings_agree`` is true when every draw
-    ends in the same band, or fails to settle, under both readings.
+    tie. A draw lands in a band when its median settles there or, if it
+    never settles, when its span through the extra rounds stays inside the
+    band; a draw whose median keeps crossing a band edge counts in
+    ``between_bands``, so each reading's band shares and between-bands share
+    add up to 1 (up to rounding). ``readings_agree`` is true when every
+    draw lands in the same band, or in none, under both readings.
     ``warning_counts`` counts the draws that raised each degeneracy warning
     code; such draws still count in their band.
     """
@@ -455,7 +475,7 @@ class EnsembleResult(TypedDict):
     ranges: dict[str, InputRanges]
     outcomes: EnsembleOutcomes
     band_shares: BandShares
-    unsettled_share: UnsettledShares
+    between_bands: BetweenBandsShares
     readings_agree: bool
     warning_counts: dict[str, int]
 
@@ -654,18 +674,50 @@ def _band_problems(band: object, path: str) -> list[str]:
     return problems
 
 
+def draw_band(
+    median: float, settled: bool, low: float, high: float, bands: list[Band]
+) -> int | None:
+    """The band an ensemble draw lands in, or ``None`` if it can't be placed.
+
+    A settled draw lands where its median settled. A draw that doesn't
+    settle lands in a band only when its whole span, ``low``-``high`` from
+    the final round through the extra rounds, stays inside that band; one
+    that keeps crossing a band edge lands in none. A value on an edge
+    counts in the upper band, as in ``band_index()``.
+    """
+    if settled:
+        return band_index(median, bands)
+    first = band_index(low, bands)
+    return first if band_index(high, bands) == first else None
+
+
+def _reading_bands(
+    medians: list[float],
+    settled: list[bool],
+    lows: list[float],
+    highs: list[float],
+    bands: list[Band],
+) -> list[int | None]:
+    return [
+        draw_band(median, is_settled, low, high, bands)
+        for median, is_settled, low, high in zip(
+            medians, settled, lows, highs, strict=True
+        )
+    ]
+
+
 def _reading_shares(
-    medians: list[float], settled: list[bool], bands: list[Band]
+    placed: list[int | None], bands: list[Band]
 ) -> tuple[list[float], float]:
-    """Each band's share of the draws, and the share that didn't settle."""
+    """Each band's share of the draws, and the share placed in no band."""
     counts = [0] * len(bands)
     unsettled = 0
-    for median, is_settled in zip(medians, settled, strict=True):
-        if is_settled:
-            counts[band_index(median, bands)] += 1
-        else:
+    for index in placed:
+        if index is None:
             unsettled += 1
-    total = len(medians)
+        else:
+            counts[index] += 1
+    total = len(placed)
     return [round(count / total, 4) for count in counts], round(unsettled / total, 4)
 
 
@@ -2250,8 +2302,12 @@ class BDMModel:
             "q": [],
             "median": [],
             "settled": [],
+            "median_min": [],
+            "median_max": [],
             "strict_median": [],
             "strict_settled": [],
+            "strict_min": [],
+            "strict_max": [],
         }
         warning_counts: dict[str, int] = {}
         try:
@@ -2271,36 +2327,38 @@ class BDMModel:
                         low, high = actor_ranges[field]
                         data[key] = _triangular(stream.random(), low, data[key], high)
                 self.status_quo_probability = q_value
-                median, settled, strict_median, strict_settled, codes = (
-                    self._ensemble_draw(actors, num_rounds)
-                )
+                engine_run, strict_run, codes = self._ensemble_draw(actors, num_rounds)
                 outcomes["q"].append(round(q_value, 4))
-                outcomes["median"].append(median)
-                outcomes["settled"].append(settled)
-                outcomes["strict_median"].append(strict_median)
-                outcomes["strict_settled"].append(strict_settled)
+                outcomes["median"].append(engine_run[0])
+                outcomes["settled"].append(engine_run[1])
+                outcomes["median_min"].append(engine_run[2])
+                outcomes["median_max"].append(engine_run[3])
+                outcomes["strict_median"].append(strict_run[0])
+                outcomes["strict_settled"].append(strict_run[1])
+                outcomes["strict_min"].append(strict_run[2])
+                outcomes["strict_max"].append(strict_run[3])
                 for code in codes:
                     warning_counts[code] = warning_counts.get(code, 0) + 1
         finally:
             self.status_quo_probability = baseline_q
 
-        engine_shares, engine_unsettled = _reading_shares(
-            outcomes["median"], outcomes["settled"], bands
+        engine_bands = _reading_bands(
+            outcomes["median"],
+            outcomes["settled"],
+            outcomes["median_min"],
+            outcomes["median_max"],
+            bands,
         )
-        strict_shares, strict_unsettled = _reading_shares(
-            outcomes["strict_median"], outcomes["strict_settled"], bands
+        strict_bands = _reading_bands(
+            outcomes["strict_median"],
+            outcomes["strict_settled"],
+            outcomes["strict_min"],
+            outcomes["strict_max"],
+            bands,
         )
-        readings_agree = all(
-            settled == strict_settled
-            and (not settled or band_index(median, bands) == band_index(strict, bands))
-            for median, settled, strict, strict_settled in zip(
-                outcomes["median"],
-                outcomes["settled"],
-                outcomes["strict_median"],
-                outcomes["strict_settled"],
-                strict=True,
-            )
-        )
+        engine_shares, engine_unsettled = _reading_shares(engine_bands, bands)
+        strict_shares, strict_unsettled = _reading_shares(strict_bands, bands)
+        readings_agree = engine_bands == strict_bands
         result: EnsembleResult = {
             "draws": draws,
             "seed": seed,
@@ -2309,7 +2367,7 @@ class BDMModel:
             "ranges": checked_ranges,
             "outcomes": outcomes,
             "band_shares": {"engine": engine_shares, "strict": strict_shares},
-            "unsettled_share": {"engine": engine_unsettled, "strict": strict_unsettled},
+            "between_bands": {"engine": engine_unsettled, "strict": strict_unsettled},
             "readings_agree": readings_agree,
             "warning_counts": dict(sorted(warning_counts.items())),
         }
@@ -2319,10 +2377,11 @@ class BDMModel:
 
     def _ensemble_draw(
         self, actors: dict[str, ActorData], num_rounds: int
-    ) -> tuple[float, bool, float, bool, list[str]]:
-        """One draw: both readings' final medians, whether each settles,
-        and the degeneracy warning codes. The knife-edge checks and the
-        UserWarnings that ``run()`` adds are skipped."""
+    ) -> tuple[DrawRun, DrawRun, list[str]]:
+        """One draw: for each reading, the final median, whether it settles
+        and the span it covers through the extra rounds; then the degeneracy
+        warning codes. The knife-edge checks and the UserWarnings that
+        ``run()`` adds are skipped."""
         initial = deepcopy(actors)
         final, _, _, medians, rounds = self._simulate(deepcopy(actors), num_rounds)
         stability = self._median_stability(final, num_rounds, medians[-1])
@@ -2331,9 +2390,21 @@ class BDMModel:
             warning.split(":", 1)[0]
             for warning in self._detect_degeneracy(final, rounds, initial)
         ]
-        settled = stability["stable"]
-        strict_settled = tie["strict_stable"] if tie["applies"] else settled
-        return medians[-1], settled, tie["strict_final_median"], strict_settled, codes
+        engine_run: DrawRun = (
+            medians[-1],
+            stability["stable"],
+            stability["min"],
+            stability["max"],
+        )
+        strict_run: DrawRun = engine_run  # at Q = 1 the readings are one
+        if tie["applies"]:
+            strict_run = (
+                tie["strict_final_median"],
+                tie["strict_stable"],
+                tie["strict_min"],
+                tie["strict_max"],
+            )
+        return engine_run, strict_run, codes
 
     def input_range_problems(self, ranges: object, q_range: object) -> list[str]:
         """Every problem with ensemble ranges for these actors and Q.
