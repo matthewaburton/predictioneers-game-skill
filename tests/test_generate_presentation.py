@@ -37,6 +37,7 @@ from predictioneers_game.generate_presentation import (
     default_template_dir,
     load_yaml_or_json,
     main,
+    range_warnings,
     reader_cautions,
     render,
     render_validated,
@@ -2114,3 +2115,73 @@ def test_citation_names_the_ensemble_and_the_inputs(tmp_path: Path) -> None:
         f"Ensemble: {model['ensemble']['draws']} runs, seed {model['ensemble']['seed']}"
         f" | inputs {model['input_fingerprint'][:12]}"
     ) in citation
+
+
+def _range_model(
+    strict_median: list[float], strict_settled: list[bool]
+) -> dict[str, Any]:
+    draws = len(strict_median)
+    return {
+        "ensemble": {
+            "outcomes": {
+                "median": [50.0] * draws,
+                "settled": [True] * draws,
+                "strict_median": strict_median,
+                "strict_settled": strict_settled,
+            }
+        }
+    }
+
+
+def _range_content(low: float, high: float, confidence: float) -> dict[str, Any]:
+    return {
+        "prediction": {
+            "range_low": low,
+            "range_high": high,
+            "confidence_pct": confidence,
+        }
+    }
+
+
+def test_range_warnings_flag_runs_settling_outside_the_range() -> None:
+    # Strict: 3 of 10 settle below 10, 5 inside, 2 don't settle.
+    model = _range_model([5.0] * 3 + [50.0] * 7, [True] * 8 + [False] * 2)
+    # Anchor: (100% + 50%) / 2 = 75%; 80% is within 10 points of it.
+    (warning,) = range_warnings(model, _range_content(10, 60, 80))
+    assert warning.startswith("30% of the strict reading's runs settle outside")
+    assert "range_label" in warning
+    assert range_warnings(model, _range_content(0, 60, 80)) == []
+
+
+def test_range_warnings_flag_a_confidence_far_above_the_anchor() -> None:
+    # Strict: 6 of 10 inside 0-60, 1 above (10%, under a fifth), 3 unsettled.
+    # Anchor: (100% + 60%) / 2 = 80%.
+    model = _range_model([50.0] * 6 + [90.0] * 4, [True] * 7 + [False] * 3)
+    (warning,) = range_warnings(model, _range_content(0, 60, 91))
+    assert warning.startswith(
+        "confidence_pct 91 is 11 points above the model's anchor (80.0%"
+    )
+    assert "confidence_note" in warning
+    # Up to 10 points above the anchor, or anywhere below it, is the
+    # analyst's call, to explain in confidence_note without a warning.
+    for confidence in (90, 80, 50, 20):
+        assert range_warnings(model, _range_content(0, 60, confidence)) == []
+
+
+def test_range_warnings_report_both_checks_together() -> None:
+    model = _range_model([50.0] * 6 + [90.0] * 4, [True] * 10)
+    warnings_found = range_warnings(model, _range_content(0, 60, 95))
+    assert len(warnings_found) == 2
+    assert warnings_found[0].startswith("40% of the strict reading's runs")
+    assert "is 15 points above the model's anchor (80.0%" in warnings_found[1]
+
+
+def test_the_sample_passes_the_range_checks() -> None:
+    from predictioneers_game.run_model import load_spec, run_spec
+
+    root = Path(__file__).resolve().parent.parent
+    model_json, _summary = run_spec(
+        load_spec(root / "examples" / "sample" / "spec.json")
+    )
+    content = load_yaml_or_json(root / "examples" / "sample" / "content.yaml")
+    assert range_warnings(json.loads(model_json), content) == []
