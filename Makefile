@@ -12,6 +12,7 @@ SKILL_ARCHIVE := dist/predictioneers-game.skill
         test \
         fmt fmt\:check lint typecheck check \
         release\:check marketplace \
+        evals \
         clean \
         versions
 
@@ -102,6 +103,14 @@ release\:check: ## Check a release is ready: clean tree, a dated CHANGELOG.md se
 marketplace: ## Point .claude-plugin/marketplace.json at a published release by hand; the release workflow opens a pull request for this (TAG=vX.Y.Z)
 	$(if $(TAG),,$(error TAG=vX.Y.Z is required))
 	$(UV) run python scripts/update_marketplace.py $(TAG) $(if $(SHA256),--sha256 $(SHA256))
+
+#------------------------------------------------------------------------------
+# Agent evaluations
+#------------------------------------------------------------------------------
+
+# Not part of `check`: every case is a paid model run on your Claude login.
+evals: ## Run the agent evaluations in evals/ with Claude Code; costs model usage (MODEL=..., EVAL_ARGS="--tag trigger --runs 1")
+	$(UV) run python scripts/run_agent_evals.py $(if $(MODEL),--model $(MODEL)) $(if $(EVAL_ARGS),-- $(EVAL_ARGS))
 
 #------------------------------------------------------------------------------
 # Clean
