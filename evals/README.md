@@ -75,6 +75,34 @@ one of those, `run_agent_evals.py` points it at `~/.cache/predictioneers-game-ev
 eval. Runs kept with `--keep-temp` stay there, sealed (mode 000): `chmod -R u+rwx` a kept directory
 before deleting it.
 
+## Baseline
+
+Scores to compare a change against: Claude Sonnet 5.5 (`claude-sonnet-5-5`), Claude Code 2.1.340,
+3 runs per arm, skill 0.7.1+748ae24, run on 9 December 2026 (UTC). The whole suite took 18 minutes
+and cost about $5.85.
+
+| Case | With the skill | Without | Difference |
+|---|---|---|---|
+| `full-analysis-unattended` | 1.00 | 0.36 | +0.64 |
+| `cant-call-it` | 1.00 | 0.12 | +0.88 |
+| `no-disagreement` | 1.00 | 0.28 | +0.72 |
+| `checkin-step1` | 1.00 | 1.00 | 0.00 |
+| `trigger-named` | 1.00 | 0.67 | +0.33 |
+| `trigger-structured` | 1.00 | 0.50 | +0.50 |
+| `trigger-casual` | 1.00 | 0.50 | +0.50 |
+| `trigger-unrelated` | 1.00 | 1.00 | 0.00 |
+
+The `cant-call-it` row is from a second run of that case (about $1.30) after three of its graders
+were reworded to match `SKILL.md`. In the full run it scored 0.67: two of the three replies said the
+model couldn't call it and reported both tie readings and the mirrored forecast, but the judges
+split on what the graders hadn't pinned down: whether quoting the other tie reading's span over
+extra rounds says it doesn't settle, whether a labelled editorial lean counts as picking a band,
+and whether a range that covers the mirrored forecast allows for it.
+
+`checkin-step1` and `trigger-unrelated` score the same either way: without the skill an agent also
+asks before starting, and doesn't reach for a skill it lacks. They guard against the skill making
+those worse rather than showing what it adds.
+
 ## What the evals can't tell you
 
 - **Only the unattended path, and one check-in.** Each run is a single message with no one to
