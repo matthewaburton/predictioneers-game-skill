@@ -1,7 +1,8 @@
 """Run the agent evaluations in ``evals/`` against a fresh build of the skill.
 
-Usage: ``python scripts/run_agent_evals.py [--model MODEL] [--publish] [-- ARGS...]``
-(``make evals [MODEL=...] [EVAL_ARGS="..."]``), or
+Usage: ``python scripts/run_agent_evals.py [--model MODEL] [--judge-model MODEL]
+[--publish] [-- ARGS...]`` (``make evals [MODEL=...] [JUDGE_MODEL=...]
+[EVAL_ARGS="..."]``), or
 ``python scripts/run_agent_evals.py --summary RESULT.json`` to print the
 table for an earlier run.
 
@@ -50,6 +51,10 @@ GRANTED_TOOLS = ("Bash", "Write", "Edit")
 SKIPPED_NAMES = ("results",)
 # Temp directories an eval run's sandbox denies writes to (Claude Code 2.1.340).
 DENIED_TEMP_ROOTS = ("/tmp", "/var/tmp", "/dev/shm")
+# Model for the llm graders. `claude plugin eval` defaults to Haiku, whose
+# one-word verdicts failed replies that plainly met their criteria in the
+# 0.8.0 runs, most often the longer ones (evals/README.md, "Judges").
+DEFAULT_JUDGE_MODEL = "sonnet"
 
 
 class EvalSetupError(Exception):
@@ -126,6 +131,7 @@ def eval_command(
     output_dir: Path,
     *,
     model: str | None = None,
+    judge_model: str = DEFAULT_JUDGE_MODEL,
     publish: bool = False,
     extra: list[str] | None = None,
 ) -> list[str]:
@@ -134,7 +140,8 @@ def eval_command(
     ``--threshold 0`` keeps a low score from looking like a failed run: the
     exit code then reports only errors, and the scores are in the results.
     ``--scaffold`` runs the cases' own setup scripts (``context.scaffold_script``
-    in a ``case.yaml``), which are part of this repository.
+    in a ``case.yaml``), which are part of this repository. ``--judge-model``
+    picks the model for the ``llm`` graders.
     """
     command = [
         claude,
@@ -147,6 +154,8 @@ def eval_command(
         "--scaffold",
         "--threshold",
         "0",
+        "--judge-model",
+        judge_model,
         "--output-dir",
         str(output_dir),
         "--json",
@@ -220,6 +229,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--model", help="Model for the agent under test (--model)")
     parser.add_argument(
+        "--judge-model",
+        default=DEFAULT_JUDGE_MODEL,
+        help=f"Model for the llm graders (default: {DEFAULT_JUDGE_MODEL})",
+    )
+    parser.add_argument(
         "--publish",
         action="store_true",
         help="Let claude plugin eval publish its report to claude.ai "
@@ -266,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         WORK_DIR / "plugin",
         output_dir,
         model=args.model,
+        judge_model=args.judge_model,
         publish=args.publish,
         extra=args.extra,
     )
