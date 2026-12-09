@@ -1239,6 +1239,135 @@ def range_warnings(model: dict[str, Any], content: dict[str, Any]) -> list[str]:
     return found
 
 
+#: Where actor colors are drawn: the page's dark background (the template's
+#: --bg-deep) and, in print, white paper. A dot or bar must stand out from
+#: both at 3:1 (WCAG 1.4.11, non-text contrast).
+ACTOR_COLOR_SURFACES = (("the page", "#08090d"), ("paper", "#ffffff"))
+ACTOR_COLOR_MIN_CONTRAST = 3.0
+#: A suggested color aims higher. Each dot wears a glow of its own color,
+#: which lightens the page just around it: measured in the browser, a dot
+#: at 3.2:1 on the bare page stands out about 3.1:1 from its glow, and the
+#: noise texture and hex rounding take a little more.
+ACTOR_COLOR_SUGGESTED_CONTRAST = 3.5
+
+
+def _to_linear(channel: float) -> float:
+    return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+
+
+def _to_srgb(value: float) -> float:
+    return 12.92 * value if value <= 0.0031308 else 1.055 * value ** (1 / 2.4) - 0.055
+
+
+def _hex_linear(color: str) -> tuple[float, float, float]:
+    red, green, blue = (_to_linear(int(color[i : i + 2], 16) / 255) for i in (1, 3, 5))
+    return red, green, blue
+
+
+def contrast_ratio(first: str, second: str) -> float:
+    """The WCAG contrast ratio of two ``#rrggbb`` colors."""
+
+    def luminance(color: str) -> float:
+        red, green, blue = _hex_linear(color)
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+    lighter, darker = sorted((luminance(first), luminance(second)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def _oklab(color: str) -> tuple[float, float, float]:
+    red, green, blue = _hex_linear(color)
+    long_ = (0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue) ** (1 / 3)
+    mid = (0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue) ** (1 / 3)
+    short = (0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue) ** (1 / 3)
+    return (
+        0.2104542553 * long_ + 0.7936177850 * mid - 0.0040720468 * short,
+        1.9779984951 * long_ - 2.4285922050 * mid + 0.4505937099 * short,
+        0.0259040371 * long_ + 0.7827717662 * mid - 0.8086757660 * short,
+    )
+
+
+def _from_oklab(lightness: float, a: float, b: float) -> str | None:
+    """The ``#rrggbb`` color at an OKLab point, or None outside sRGB."""
+    long_ = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    mid = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    short = (lightness - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    linear = (
+        4.0767416621 * long_ - 3.3077115913 * mid + 0.2309699292 * short,
+        -1.2684380046 * long_ + 2.6097574011 * mid - 0.3413193965 * short,
+        -0.0041960863 * long_ - 0.7034186147 * mid + 1.7076147010 * short,
+    )
+    if any(not -1e-6 <= value <= 1 + 1e-6 for value in linear):
+        return None
+    channels = (round(255 * _to_srgb(min(max(value, 0.0), 1.0))) for value in linear)
+    return "#" + "".join(f"{channel:02x}" for channel in channels)
+
+
+def _reads_everywhere(color: str, minimum: float) -> bool:
+    return all(
+        contrast_ratio(color, surface) >= minimum for _, surface in ACTOR_COLOR_SURFACES
+    )
+
+
+def suggest_actor_color(color: str) -> str | None:
+    """Return a color of the same hue that reads on the page and on paper.
+
+    None if ``color`` already reaches ``ACTOR_COLOR_MIN_CONTRAST`` on both.
+    Otherwise the OKLab lightness moves toward the passing range (up for a
+    color too dark for the page, down for one too light for paper) until the
+    color reaches ``ACTOR_COLOR_SUGGESTED_CONTRAST`` on both, giving up
+    chroma only where the hue has no such color inside sRGB.
+    """
+    if _reads_everywhere(color, ACTOR_COLOR_MIN_CONTRAST):
+        return None
+    lightness, a, b = _oklab(color)
+    page = ACTOR_COLOR_SURFACES[0][1]
+    step = 0.002 if contrast_ratio(color, page) < ACTOR_COLOR_MIN_CONTRAST else -0.002
+    for chroma in (1.0, 0.8, 0.6, 0.4, 0.2, 0.0):
+        candidate_lightness = lightness
+        while 0.0 <= candidate_lightness + step <= 1.0:
+            candidate_lightness += step
+            candidate = _from_oklab(candidate_lightness, a * chroma, b * chroma)
+            if candidate and _reads_everywhere(
+                candidate, ACTOR_COLOR_SUGGESTED_CONTRAST
+            ):
+                return candidate
+    # Unreachable: at zero chroma the lightness walk always crosses a gray
+    # that passes on both surfaces.
+    return "#7a7a7a"
+
+
+def actor_color_notes(model: dict[str, Any]) -> list[str]:
+    """Return a note for each actor color that a reader may not see.
+
+    Actor colors are the analyst's to choose, and each one is drawn as a dot
+    and a bar on the dark page and on white paper. A note names the actor,
+    where its color falls short, and a same-hue color that doesn't. Colors
+    are left out of the model's fingerprint, so changing one changes no
+    number. Notes never block and never appear on the page.
+    """
+    found = []
+    for actor in model["actors"]:
+        color = str(actor["color"])
+        suggestion = suggest_actor_color(color)
+        if suggestion is None:
+            continue
+        short = ", ".join(
+            f"{contrast_ratio(color, surface):.1f}:1 on {where}"
+            for where, surface in ACTOR_COLOR_SURFACES
+            if contrast_ratio(color, surface) < ACTOR_COLOR_MIN_CONTRAST
+        )
+        found.append(
+            f"actor {actor['name']!r} has the color {color}, {short}, under the "
+            f"{ACTOR_COLOR_MIN_CONTRAST:g}:1 a dot or bar needs to be seen. "
+            f"{suggestion} keeps its hue and reads on the page and on paper: set it "
+            "as the actor's "
+            "color in the spec and re-run, or change it in model.json (colors are not "
+            "part of the model's fingerprint)."
+        )
+    return found
+
+
 def build_scenarios_for_template(
     model: dict[str, Any], content: dict[str, Any]
 ) -> dict[str, dict[str, Any]]:
@@ -2060,6 +2189,10 @@ def main() -> int:
         *range_warnings(model_data, content_data),
     ]:
         print(f"WARNING: {warning_text}", file=sys.stderr)
+    # Notes are about how the page looks, not the model or the prose: they
+    # never block and never appear on the page.
+    for note_text in actor_color_notes(model_data):
+        print(f"NOTE: {note_text}", file=sys.stderr)
 
     try:
         record = build_forecast_record(

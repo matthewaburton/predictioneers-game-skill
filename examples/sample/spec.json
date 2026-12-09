@@ -91,7 +91,7 @@
       "capability_range": [35, 55],
       "salience": 85,
       "salience_range": [80, 95],
-      "color": "#883333",
+      "color": "#a44c4a",
       "rationale": "Hardline faction of the governing party that rejects any concession. Position is maximalist: extra-institutional measures are acceptable to retain the status quo. Capability comes from party apparatus and informal paramilitary ties; salience is high because patronage and protection collapse if the loyalist bloc folds. Position range 0–10."
     },
     {
@@ -124,7 +124,7 @@
       "capability_range": [35, 55],
       "salience": 85,
       "salience_range": [75, 95],
-      "color": "#205070",
+      "color": "#3d6c8d",
       "rationale": "Maximalist opposition faction demanding immediate transfer. Capability flows from street mobilization and a willingness to escalate where the mainstream opposition will not. Reach is narrower than the soft rebels' but veto power within the opposition coalition is significant. Position range 90–100."
     },
     {

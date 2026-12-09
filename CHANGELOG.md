@@ -4,6 +4,24 @@ Every release of the predictioneers-game skill, newest first. The version policy
 
 ## [Unreleased]
 
+### Added
+
+- **The renderer notes actor colors a reader may not see.** Each actor's color is drawn as a dot and a bar on the page's dark background and, in print, on white paper, and a color must stand out at 3:1 from both to be seen (relative luminance between about 0.11 and 0.30). For each that doesn't, `scripts/generate_presentation.py` prints a `NOTE:` naming the actor, where its color falls short and a color of the same hue that passes (`#205070` becomes `#3d6c8d`), aiming at 3.5:1 so it still stands out from the glow each dot wears on the page. Notes never block and never appear on the page, and colors are not part of the model's fingerprint, so changing one in the spec or in `model.json` changes no number. `references/presentation-guide.md` ("Actor colors") gives the rule.
+
+### Changed
+
+- **The engine's reading of the tie rule is magenta, not amber.** The amber band-share bars were nearly the page's gold accent (6.4 apart in OKLab, under the 15 that tells two colors apart), and gold marks the page's emphasis, so the engine's reading looked like the answer. Magenta `#e24d8b` sits well clear of the gold, has the same lightness as the strict reading's blue, so neither bar looks heavier, and passes a palette validator's color-vision and 3:1 checks on the card and on paper with the same values; amber was 2.8:1 on paper.
+- **The degenerate-run banner looks like a warning.** It stays gold, since the palette has no alarm colors, but gains a warning sign before its label and a frame heavier than any callout's (a 6px left edge), which show in print, in forced colors and to every kind of color vision. Before, it looked like the page's callout boxes.
+- **Print gold is darker.** Gold text on paper is `#806527`, 5.5:1 on white rather than 4.8:1, and the print styles use the print tokens instead of repeating the color.
+- **Tooltip values are in the text color.** The capability, salience, median and weighted-mean figures in the actor and Q tooltips were cyan or green, colors that meant one thing in one tooltip and another in the other, and appeared nowhere else on the page.
+
+### Fixed
+
+- **Charts vanished in forced colors (Windows high contrast).** Every bar and dot is a CSS background, which the system paints in its page color, so the actor positions, every bar, the band shares and the prediction marker disappeared, leaving only their figures, and the selected round and scenario looked like the others. Single-series marks now take the system text color; actor and band-share marks keep their colors with a text-color outline; bar tracks become gray frames, so an empty track can't pass for a full bar; the selected round and scenario take the system's selection colors; and the Q chart's text, axes and dots, which the system leaves alone, get system colors (its labels were 2.3:1 on a light system background).
+- **Printing without background graphics, the browser's default, dropped the charts and cut off the title.** The actor dots, every bar but the band shares, the prediction marker and the tracks are CSS backgrounds, which a printout leaves out unless the reader turns on background graphics, so the spectrum printed as a list of names; they now print either way. The hero's decorative glow, which is positioned and so paints over the title, printed as a white block that cut off the subtitle and the end of the title; it is hidden in print.
+- **Two actor colors were too dark to see on the page.** The sample's HardLoyalists `#883333` and HardRebels `#205070`, which `scripts/run_model.py` also gives the eighth and ninth actors a spec leaves uncolored, were 2.4:1 and 2.3:1 on the dark background; they are now `#a44c4a` and `#3d6c8d`, 3.5:1 on the page and 5.6:1 on paper, which leaves room for the glow each dot wears on the page.
+- **Smaller fixes on the page.** The PREDICTION label's backing no longer shows as a lighter patch against the page; the prediction axis's tick labels no longer overlap the analyst's range band; and a band share of 0 draws no bar, as intended, rather than a zero-width one that showed as a tick in forced colors.
+
 ## [0.8.0] - 2026-12-09
 
 The report now leads with where the forecast lands when every input is drawn from its range: 200 model runs, counted by band under both readings of the tie rule the method leaves open, with a forecast record to score them against, a check of the analyst's range against the runs, and a confidence that starts from the runs' share inside that range. A spec now needs a resolution date, bands and a range around every estimate, a `model.json` from 0.7.x must be re-made before it renders, and some forecasts change, mostly on scales whose positions aren't whole numbers on 0-100.
