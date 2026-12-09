@@ -85,18 +85,21 @@ Named ambiguity decisions:
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import itertools
 import json
 import math
+import random
 import re
 import warnings
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _package_version
 from pathlib import Path
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict, cast
 
 OfferType = Literal["conflict", "compromise", "capitulation", "stalemate"]
 
@@ -362,13 +365,112 @@ class ScenarioExport(TypedDict):
     cautions: list[str]
 
 
+class Band(TypedDict):
+    """A stretch of the issue scale that the forecast is scored on.
+
+    ``low`` is inside the band and ``high`` is not, except in the last
+    band, which ends at ``issue_max`` and includes it. ``label`` names the
+    band in a few words; ``description`` says what an observer would see
+    on the resolution date if the outcome lies in it.
+    """
+
+    low: float
+    high: float
+    label: str
+    description: str
+
+
+class ForecastDefinition(TypedDict):
+    """What the forecast is about: when it resolves and how it is scored.
+
+    Set with ``define_forecast()`` before the model runs. The bands tile
+    the issue scale without gaps or overlaps.
+    """
+
+    resolution_date: str
+    bands: list[Band]
+
+
+class InputRanges(TypedDict):
+    """One actor's plausible range for each parameter, as ``[low, high]``.
+
+    Each range holds the actor's point estimate; a zero-width range says
+    the analyst is sure of the value.
+    """
+
+    position: list[float]
+    capability: list[float]
+    salience: list[float]
+
+
+class EnsembleOutcomes(TypedDict):
+    """Per-draw results of ``run_ensemble()``, one list entry per draw.
+
+    ``median`` is the draw's final median under the engine's reading of the
+    no-challenge tie and ``settled`` whether it holds with more rounds
+    (``median_stability``); ``strict_median`` and ``strict_settled`` are the
+    same under the strict reading (``tie_rule_check``). At ``Q = 1`` the two
+    readings are one.
+    """
+
+    q: list[float]
+    median: list[float]
+    settled: list[bool]
+    strict_median: list[float]
+    strict_settled: list[bool]
+
+
+class BandShares(TypedDict):
+    """The share of draws that settle in each band, in band order."""
+
+    engine: list[float]
+    strict: list[float]
+
+
+class UnsettledShares(TypedDict):
+    """The share of draws whose median doesn't settle, per reading."""
+
+    engine: float
+    strict: float
+
+
+class EnsembleResult(TypedDict):
+    """Where the forecast lands when the inputs are drawn from their ranges.
+
+    Each draw takes every actor's position, capability and salience, and
+    Q, from a triangular distribution over its range peaked at the point
+    estimate, and runs the model under both readings of the no-challenge
+    tie. A draw whose median doesn't settle counts in ``unsettled_share``,
+    not in a band, so each reading's band shares and unsettled share add
+    up to 1 (up to rounding). ``readings_agree`` is true when every draw
+    ends in the same band, or fails to settle, under both readings.
+    ``warning_counts`` counts the draws that raised each degeneracy warning
+    code; such draws still count in their band.
+    """
+
+    draws: int
+    seed: int
+    distribution: Literal["triangular"]
+    q_range: list[float]
+    ranges: dict[str, InputRanges]
+    outcomes: EnsembleOutcomes
+    band_shares: BandShares
+    unsettled_share: UnsettledShares
+    readings_agree: bool
+    warning_counts: dict[str, int]
+
+
 class ModelExport(TypedDict):
     """The ``model.json`` document: what ``export_model_dict()`` returns.
 
     The top level repeats the baseline run's trajectory and diagnostics;
     ``scenarios`` holds the baseline again under ``BASELINE_KEY`` and every
     scenario. ``q_sensitivity`` is present when ``run_q_sensitivity()`` ran
-    for this state.
+    for this state, ``forecast`` when ``define_forecast()`` was called, and
+    ``ensemble`` when ``run_ensemble()`` ran for this state.
+    ``input_fingerprint`` is a SHA-256 of the inputs that decide the
+    numbers (see ``input_fingerprint()``), so a record of the forecast can
+    name the run it came from.
     """
 
     methodology: str
@@ -390,7 +492,10 @@ class ModelExport(TypedDict):
     tie_rule_check: TieRuleCheck
     cautions: list[str]
     scenarios: dict[str, ScenarioExport]
+    input_fingerprint: str
     q_sensitivity: NotRequired[list[QSensitivityResult]]
+    forecast: NotRequired[ForecastDefinition]
+    ensemble: NotRequired[EnsembleResult]
 
 
 @dataclass(frozen=True)
@@ -449,6 +554,119 @@ SHARE_TIE_TOLERANCE = 1e-9
 #: while the smallest real EUs, between actors about to share a position,
 #: are still about 1e-10.
 EU_TIE_TOLERANCE = 1e-12
+
+# Ensembles (run_ensemble). With 200 draws a band's share is good to about
+# 7 points either way, 95% of the time.
+#: Draws when the caller doesn't choose.
+DEFAULT_ENSEMBLE_DRAWS = 200
+#: Seed when the caller doesn't choose. A fixed seed makes the same inputs
+#: give the same ensemble; and since each actor's draws come from their own
+#: stream (``_draw_stream``), changing one input leaves every other actor's
+#: draws where they were, so a difference between two runs comes from the
+#: change and not from new luck.
+DEFAULT_ENSEMBLE_SEED = 1
+#: How many bands a forecast may define.
+MIN_BANDS = 2
+MAX_BANDS = 7
+RESOLUTION_DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
+INPUT_RANGE_KEYS = ("position", "capability", "salience")
+
+
+def _triangular(u: float, low: float, mode: float, high: float) -> float:
+    """The value at quantile ``u`` of a triangular distribution.
+
+    Written out rather than using ``random.triangular``, so the draws depend
+    only on ``random.random()``, which Python keeps the same across versions
+    for a given seed.
+    """
+    if high <= low:
+        return low
+    width = high - low
+    if u < (mode - low) / width:
+        return low + math.sqrt(u * width * (mode - low))
+    return high - math.sqrt((1.0 - u) * width * (high - mode))
+
+
+def _draw_stream(seed: int, draw: int, name: str) -> random.Random:
+    """The random stream for one actor (or ``Q``) in one draw.
+
+    String seeds are hashed with SHA-512, the same on every platform and
+    Python version.
+    """
+    return random.Random(f"{seed}:{draw}:{name}")
+
+
+def _band_index(value: float, bands: list[Band]) -> int:
+    """The band holding ``value``: low edge inside, high edge in the next."""
+    for index, band in enumerate(bands[:-1]):
+        if value < band["high"]:
+            return index
+    return len(bands) - 1
+
+
+def _is_finite_number(value: object) -> bool:
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _range_problem(
+    bounds: object, value: float, floor: float, ceiling: float
+) -> str | None:
+    """What is wrong with ``bounds`` as a ``[low, high]`` range for ``value``."""
+    if (
+        not isinstance(bounds, list | tuple)
+        or len(cast("list[Any]", bounds)) != 2
+        or not all(_is_finite_number(bound) for bound in cast("list[Any]", bounds))
+    ):
+        return f"must be [low, high], two numbers; got {bounds!r}."
+    low, high = float(bounds[0]), float(bounds[1])
+    if not low <= value <= high:
+        return (
+            f"[{low:g}, {high:g}] must hold the point estimate {value:g}; "
+            f"write [{value:g}, {value:g}] if you are sure of it."
+        )
+    if low < floor or high > ceiling:
+        return f"[{low:g}, {high:g}] must lie within {floor:g}-{ceiling:g}."
+    return None
+
+
+def _band_problems(band: object, path: str) -> list[str]:
+    """What is wrong with one band, taken on its own."""
+    if not isinstance(band, dict):
+        return [f"{path} must be a mapping with low, high, label and description."]
+    data = cast("dict[str, Any]", band)
+    problems = []
+    for key in ("low", "high"):
+        if not _is_finite_number(data.get(key)):
+            problems.append(f"{path}.{key} must be a number.")
+    for key in ("label", "description"):
+        value = data.get(key)
+        if not isinstance(value, str) or not value.strip():
+            problems.append(f"{path}.{key} must be non-empty text.")
+    extra = sorted(set(data) - {"low", "high", "label", "description"})
+    if extra:
+        problems.append(f"{path} has unknown keys {extra}.")
+    if not problems and data["low"] >= data["high"]:
+        problems.append(f"{path}: low must be below high.")
+    return problems
+
+
+def _reading_shares(
+    medians: list[float], settled: list[bool], bands: list[Band]
+) -> tuple[list[float], float]:
+    """Each band's share of the draws, and the share that didn't settle."""
+    counts = [0] * len(bands)
+    unsettled = 0
+    for median, is_settled in zip(medians, settled, strict=True):
+        if is_settled:
+            counts[_band_index(median, bands)] += 1
+        else:
+            unsettled += 1
+    total = len(medians)
+    return [round(count / total, 4) for count in counts], round(unsettled / total, 4)
 
 
 def _ties(value: float, other: float) -> bool:
@@ -602,6 +820,9 @@ class BDMModel:
         self.convergence_epsilon = float(convergence_epsilon)
         self._q_sensitivity_results: list[QSensitivityResult] | None = None
         self._q_sensitivity_fingerprint: tuple[Any, ...] | None = None
+        self.forecast: ForecastDefinition | None = None
+        self._ensemble_result: EnsembleResult | None = None
+        self._ensemble_fingerprint: tuple[Any, ...] | None = None
         # Only _tie_rule_check() sets this, and only for its own re-run: the
         # strict reading is a diagnostic, never an option for a forecast.
         self._strict_no_challenge_tie = False
@@ -1875,6 +2096,345 @@ class BDMModel:
             num_rounds,
         )
 
+    # =================================================================
+    # Forecast definition and ensembles
+    # =================================================================
+
+    def define_forecast(
+        self, resolution_date: str, bands: list[dict[str, Any]] | list[Band]
+    ) -> ForecastDefinition:
+        """Record when the forecast resolves and the bands it is scored on.
+
+        ``resolution_date`` is a calendar date, ``YYYY-MM-DD``. ``bands`` is
+        a list of ``MIN_BANDS``-``MAX_BANDS`` mappings with ``low``,
+        ``high``, ``label`` and ``description``, in order, that tile the
+        issue scale: the first starts at ``issue_min``, each starts where
+        the one before ends, and the last ends at ``issue_max``. Raises
+        ``ValueError`` listing every problem.
+        """
+        problems: list[str] = []
+        if not isinstance(resolution_date, str) or not (
+            RESOLUTION_DATE_PATTERN.fullmatch(resolution_date)
+        ):
+            problems.append(
+                f"resolution_date must be a date written YYYY-MM-DD, got "
+                f"{resolution_date!r}."
+            )
+        else:
+            try:
+                date.fromisoformat(resolution_date)
+            except ValueError:
+                problems.append(f"resolution_date {resolution_date!r} is not a date.")
+        checked: list[Band] = []
+        if not isinstance(bands, list) or not MIN_BANDS <= len(bands) <= MAX_BANDS:
+            problems.append(
+                f"bands must be a list of {MIN_BANDS} to {MAX_BANDS} bands that "
+                f"cover {self.issue_min:g}-{self.issue_max:g}."
+            )
+        else:
+            for index, band in enumerate(cast("list[Any]", bands)):
+                band_problems = _band_problems(band, f"bands[{index}]")
+                problems.extend(band_problems)
+                if not band_problems:
+                    checked.append(
+                        {
+                            "low": float(band["low"]),
+                            "high": float(band["high"]),
+                            "label": band["label"].strip(),
+                            "description": band["description"].strip(),
+                        }
+                    )
+            if len(checked) == len(bands):
+                problems.extend(self._tiling_problems(checked))
+        if problems:
+            raise ValueError("Forecast definition: " + " ".join(problems))
+        forecast: ForecastDefinition = {
+            "resolution_date": resolution_date,
+            "bands": checked,
+        }
+        self.forecast = forecast
+        return deepcopy(forecast)
+
+    def _tiling_problems(self, bands: list[Band]) -> list[str]:
+        """Gaps, overlaps and repeated labels in an otherwise valid band list."""
+        problems: list[str] = []
+        if bands[0]["low"] != self.issue_min:
+            problems.append(
+                f"The first band must start at {self.issue_min:g}, not "
+                f"{bands[0]['low']:g}."
+            )
+        if bands[-1]["high"] != self.issue_max:
+            problems.append(
+                f"The last band must end at {self.issue_max:g}, not "
+                f"{bands[-1]['high']:g}."
+            )
+        for before, after in itertools.pairwise(bands):
+            if after["low"] != before["high"]:
+                problems.append(
+                    f"Band {after['label']!r} must start where {before['label']!r} "
+                    f"ends, at {before['high']:g}, not {after['low']:g}."
+                )
+        labels = [band["label"] for band in bands]
+        repeated = sorted({label for label in labels if labels.count(label) > 1})
+        if repeated:
+            problems.append(f"Band labels must be unique; repeated: {repeated}.")
+        return problems
+
+    def run_ensemble(
+        self,
+        num_rounds: int = 8,
+        *,
+        ranges: dict[str, dict[str, Any]] | dict[str, InputRanges],
+        q_range: list[float] | tuple[float, float],
+        draws: int = DEFAULT_ENSEMBLE_DRAWS,
+        seed: int = DEFAULT_ENSEMBLE_SEED,
+    ) -> EnsembleResult:
+        """Run the model on inputs drawn from their ranges; count the bands.
+
+        ``ranges`` maps every actor to its ``position``, ``capability`` and
+        ``salience`` ranges, each ``[low, high]`` around the point estimate;
+        ``q_range`` is ``[low, high]`` around Q. Each of ``draws`` draws
+        takes every value from a triangular distribution over its range,
+        peaked at the point estimate, and runs the rounds under both
+        readings of the no-challenge tie, with the extra rounds that test
+        whether the median settles. ``define_forecast()`` must come first:
+        the result counts the draws in each band.
+
+        Draws come from ``seed``, one stream per actor and per draw, so the
+        same inputs and seed give the same result. The result is kept for
+        ``export_model()`` with a fingerprint of the state, the ranges and
+        the band edges; export refuses it once any of those changes.
+        """
+        if self.forecast is None:
+            raise ValueError(
+                "Call define_forecast() before run_ensemble(): the ensemble "
+                "counts how many draws land in each band."
+            )
+        if num_rounds < 0:
+            raise ValueError("num_rounds must be non-negative.")
+        if isinstance(draws, bool) or not isinstance(draws, int) or draws < 1:
+            raise ValueError("draws must be a whole number of at least 1.")
+        if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+            raise ValueError("seed must be a whole number of at least 0.")
+        checked_ranges = self._checked_input_ranges(ranges)
+        q_low, q_high = self._checked_q_range(q_range)
+        bands = self.forecast["bands"]
+
+        baseline_q = self.status_quo_probability
+        outcomes: EnsembleOutcomes = {
+            "q": [],
+            "median": [],
+            "settled": [],
+            "strict_median": [],
+            "strict_settled": [],
+        }
+        warning_counts: dict[str, int] = {}
+        try:
+            for draw in range(draws):
+                q_value = _triangular(
+                    _draw_stream(seed, draw, "Q").random(), q_low, baseline_q, q_high
+                )
+                actors = deepcopy(self.actors)
+                for name, data in actors.items():
+                    stream = _draw_stream(seed, draw, f"actor:{name}")
+                    actor_ranges = checked_ranges[name]
+                    for key, field in (
+                        ("pos", "position"),
+                        ("cap", "capability"),
+                        ("sal", "salience"),
+                    ):
+                        low, high = actor_ranges[field]
+                        data[key] = _triangular(stream.random(), low, data[key], high)
+                self.status_quo_probability = q_value
+                median, settled, strict_median, strict_settled, codes = (
+                    self._ensemble_draw(actors, num_rounds)
+                )
+                outcomes["q"].append(round(q_value, 4))
+                outcomes["median"].append(median)
+                outcomes["settled"].append(settled)
+                outcomes["strict_median"].append(strict_median)
+                outcomes["strict_settled"].append(strict_settled)
+                for code in codes:
+                    warning_counts[code] = warning_counts.get(code, 0) + 1
+        finally:
+            self.status_quo_probability = baseline_q
+
+        engine_shares, engine_unsettled = _reading_shares(
+            outcomes["median"], outcomes["settled"], bands
+        )
+        strict_shares, strict_unsettled = _reading_shares(
+            outcomes["strict_median"], outcomes["strict_settled"], bands
+        )
+        readings_agree = all(
+            settled == strict_settled
+            and (
+                not settled or _band_index(median, bands) == _band_index(strict, bands)
+            )
+            for median, settled, strict, strict_settled in zip(
+                outcomes["median"],
+                outcomes["settled"],
+                outcomes["strict_median"],
+                outcomes["strict_settled"],
+                strict=True,
+            )
+        )
+        result: EnsembleResult = {
+            "draws": draws,
+            "seed": seed,
+            "distribution": "triangular",
+            "q_range": [q_low, q_high],
+            "ranges": checked_ranges,
+            "outcomes": outcomes,
+            "band_shares": {"engine": engine_shares, "strict": strict_shares},
+            "unsettled_share": {"engine": engine_unsettled, "strict": strict_unsettled},
+            "readings_agree": readings_agree,
+            "warning_counts": dict(sorted(warning_counts.items())),
+        }
+        self._ensemble_result = result
+        self._ensemble_fingerprint = self._ensemble_key(num_rounds, result)
+        return deepcopy(result)
+
+    def _ensemble_draw(
+        self, actors: dict[str, ActorData], num_rounds: int
+    ) -> tuple[float, bool, float, bool, list[str]]:
+        """One draw: both readings' final medians, whether each settles,
+        and the degeneracy warning codes. The knife-edge checks and the
+        UserWarnings that ``run()`` adds are skipped."""
+        initial = deepcopy(actors)
+        final, _, _, medians, rounds = self._simulate(deepcopy(actors), num_rounds)
+        stability = self._median_stability(final, num_rounds, medians[-1])
+        tie = self._tie_rule_check(initial, num_rounds, medians)
+        codes = [
+            warning.split(":", 1)[0]
+            for warning in self._detect_degeneracy(final, rounds, initial)
+        ]
+        settled = stability["stable"]
+        strict_settled = tie["strict_stable"] if tie["applies"] else settled
+        return medians[-1], settled, tie["strict_final_median"], strict_settled, codes
+
+    def _checked_input_ranges(
+        self, ranges: dict[str, dict[str, Any]] | dict[str, InputRanges]
+    ) -> dict[str, InputRanges]:
+        """Validate ``ranges`` against the actors; return them as floats."""
+        if not isinstance(ranges, dict):
+            raise ValueError("ranges must map every actor to its input ranges.")
+        problems: list[str] = []
+        missing = [name for name in self.actors if name not in ranges]
+        if missing:
+            problems.append(f"No input ranges for {', '.join(missing)}.")
+        unknown = sorted(set(ranges) - set(self.actors))
+        if unknown:
+            problems.append(f"Input ranges for unknown actors: {', '.join(unknown)}.")
+        checked: dict[str, InputRanges] = {}
+        for name, data in self.actors.items():
+            actor_ranges = cast("Any", ranges.get(name))
+            if actor_ranges is None:
+                continue
+            if not isinstance(actor_ranges, dict):
+                problems.append(f"{name}: input ranges must be a mapping.")
+                continue
+            values = {
+                "position": (data["pos"], self.issue_min, self.issue_max),
+                "capability": (data["cap"], 0.0, 100.0),
+                "salience": (data["sal"], 0.0, 100.0),
+            }
+            parsed: dict[str, list[float]] = {}
+            for field, (value, floor, ceiling) in values.items():
+                bounds = cast("Any", actor_ranges).get(field)
+                problem = _range_problem(bounds, value, floor, ceiling)
+                if problem:
+                    problems.append(f"{name}: {field} range {problem}")
+                else:
+                    parsed[field] = [float(bounds[0]), float(bounds[1])]
+            extra = sorted(set(cast("dict[str, Any]", actor_ranges)) - set(values))
+            if extra:
+                problems.append(f"{name}: unknown input range keys {extra}.")
+            if len(parsed) == len(values):
+                checked[name] = {
+                    "position": parsed["position"],
+                    "capability": parsed["capability"],
+                    "salience": parsed["salience"],
+                }
+        if problems:
+            raise ValueError("Input ranges: " + " ".join(problems))
+        return checked
+
+    def _checked_q_range(
+        self, q_range: list[float] | tuple[float, float]
+    ) -> list[float]:
+        problem = _range_problem(q_range, self.status_quo_probability, 0.0, 1.0)
+        if problem:
+            raise ValueError(f"q_range {problem}")
+        return [float(q_range[0]), float(q_range[1])]
+
+    def _ensemble_key(self, num_rounds: int, result: EnsembleResult) -> tuple[Any, ...]:
+        """What an ensemble depends on: export compares it to the current state."""
+        bands = self.forecast["bands"] if self.forecast is not None else []
+        return (
+            self._state_fingerprint(num_rounds),
+            json.dumps(result["ranges"], sort_keys=True),
+            tuple(result["q_range"]),
+            result["draws"],
+            result["seed"],
+            tuple((band["low"], band["high"]) for band in bands),
+        )
+
+    def input_fingerprint(self, num_rounds: int) -> str:
+        """A SHA-256 of the inputs that decide the exported numbers.
+
+        It covers each actor's name, position, capability and salience, Q,
+        the issue bounds, the convergence epsilon, ``num_rounds``, the
+        scenarios' changes, the Q values of a kept Q sweep, a kept
+        ensemble's draws, seed and ranges, and the forecast's resolution
+        date and band edges. Prose (rationales, labels, descriptions) and
+        colors are left out, so editing them keeps the fingerprint.
+        """
+        ensemble = self._ensemble_result
+        payload = {
+            "actors": sorted(
+                [name, float(data["pos"]), float(data["cap"]), float(data["sal"])]
+                for name, data in self.actors.items()
+            ),
+            "status_quo_probability": self.status_quo_probability,
+            "issue": [self.issue_min, self.issue_max],
+            "convergence_epsilon": self.convergence_epsilon,
+            "num_rounds": num_rounds,
+            "scenarios": {
+                name: {
+                    actor: {param: float(value) for param, value in params.items()}
+                    for actor, params in scenario["changes"].items()
+                }
+                for name, scenario in self.scenarios.items()
+            },
+            "q_sensitivity": (
+                None
+                if self._q_sensitivity_results is None
+                else [row["q"] for row in self._q_sensitivity_results]
+            ),
+            "ensemble": (
+                None
+                if ensemble is None
+                else {
+                    "draws": ensemble["draws"],
+                    "seed": ensemble["seed"],
+                    "q_range": ensemble["q_range"],
+                    "ranges": ensemble["ranges"],
+                }
+            ),
+            "forecast": (
+                None
+                if self.forecast is None
+                else {
+                    "resolution_date": self.forecast["resolution_date"],
+                    "edges": [
+                        [band["low"], band["high"]] for band in self.forecast["bands"]
+                    ],
+                }
+            ),
+        }
+        text = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
     def _validate_scenario_changes(self, changes: dict[str, dict[str, Any]]) -> None:
         """Reject unknown actors, unknown params, non-finite or out-of-range values.
 
@@ -2256,6 +2816,18 @@ class BDMModel:
                 "run_q_sensitivity() again, with the same num_rounds as "
                 "run_all_scenarios(), before export_model()."
             )
+        num_rounds = len(baseline["rounds"])
+        ensemble = self._ensemble_result
+        if ensemble is not None and self._ensemble_fingerprint != self._ensemble_key(
+            num_rounds, ensemble
+        ):
+            raise ValueError(
+                "The ensemble was computed for a different model state: the "
+                "actors, Q, issue bounds, convergence epsilon, round count or "
+                "band edges changed after run_ensemble(). Call run_ensemble() "
+                "again, with the same num_rounds as run_all_scenarios(), "
+                "before export_model()."
+            )
         actors_list: list[ActorExport] = [
             {
                 "name": name,
@@ -2318,7 +2890,12 @@ class BDMModel:
             "tie_rule_check": baseline["tie_rule_check"],
             "cautions": baseline["cautions"],
             "scenarios": scenarios_export,
+            "input_fingerprint": self.input_fingerprint(num_rounds),
         }
         if self._q_sensitivity_results is not None:
             export["q_sensitivity"] = self._q_sensitivity_results
+        if self.forecast is not None:
+            export["forecast"] = deepcopy(self.forecast)
+        if ensemble is not None:
+            export["ensemble"] = deepcopy(ensemble)
         return export

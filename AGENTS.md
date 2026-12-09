@@ -99,11 +99,13 @@ Typical workflow:
 
 1. `add_actor(...)` — once per actor
 2. `create_scenario(...)` — optional, define alternative parameter sets on top of the baseline
-3. `run_q_sensitivity()` — optional, sweep Q across a range to produce the `q_sensitivity` export
-4. `run_all_scenarios()` — returns the per-scenario results dict
-5. `export_model(all_results)` — produces the `model.json` payload
+3. `define_forecast(resolution_date, bands)` — the date the forecast resolves and the bands it is scored on (the `forecast` export)
+4. `run_q_sensitivity()` — optional, sweep Q across a range to produce the `q_sensitivity` export
+5. `run_ensemble(ranges=..., q_range=...)` — draw every input from its range and count the draws in each band under both tie readings (the `ensemble` export); needs step 3
+6. `run_all_scenarios()` — returns the per-scenario results dict
+7. `export_model(all_results)` — produces the `model.json` payload (`export_model_dict()` returns it as a `ModelExport` dict)
 
-`run()` mutates a deepcopy of the model state, so the same `BDMModel` instance is safe to reuse. `export_model()` refuses results, or a cached Q sweep, computed before the actors, Q, issue bounds or round count changed. The baseline lives under `BASELINE_KEY` (`"baseline"`), which scenario names may not use in any letter case; actor and scenario names must be unique. `polarization_index()` and `print_trajectory()` are analyst diagnostics.
+`run()` mutates a deepcopy of the model state, so the same `BDMModel` instance is safe to reuse. `export_model()` refuses results, or a cached Q sweep or ensemble, computed before the actors, Q, issue bounds, round count or (for the ensemble) band edges changed. The baseline lives under `BASELINE_KEY` (`"baseline"`), which scenario names may not use in any letter case; actor and scenario names must be unique. `polarization_index()` and `print_trajectory()` are analyst diagnostics.
 
 ## Conventions
 

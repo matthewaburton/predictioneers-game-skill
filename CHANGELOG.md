@@ -10,6 +10,7 @@ Every release of the predictioneers-game skill, newest first. The version policy
 
 ### Added
 
+- **Ensembles: where the forecast lands when every input is drawn from its range.** `BDMModel.define_forecast()` records the date the forecast resolves and the 2-7 bands it is scored on. `run_ensemble()` then draws every actor's position, capability and salience, and Q, from its range (triangular, peaked at the point estimate; 200 draws, seed 1, unless chosen), runs each draw under both readings of the open tie rule, and counts the share of draws that settle in each band, and the share that don't settle, for each reading. `model.json` gains `forecast`, `ensemble` and `input_fingerprint`, a SHA-256 of the inputs that decide the numbers. `references/methodology.md` (Section 2) says what the shares are and are not.
 - **The `model.json` format is written down as types.** `BDMModel.export_model_dict()` returns the document `export_model()` serializes, typed as `ModelExport`, with `ScenarioExport` and `ActorExport` for its parts, so a custom analysis can read the export with a type checker's help. A test keeps the renderer's required keys within these types.
 
 ### Fixed

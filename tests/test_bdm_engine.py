@@ -1483,6 +1483,7 @@ def test_export_model_schema() -> None:
         "tie_rule_check",
         "cautions",
         "scenarios",
+        "input_fingerprint",
     }
     assert exported["methodology"] == "scholz_2011_bdm_reconstruction"
     assert exported["run_config"]["status_quo_probability"] == 0.7
