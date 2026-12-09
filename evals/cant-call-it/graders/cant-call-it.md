@@ -18,7 +18,4 @@ runs agree on or rule out, rather than with a single outcome; and the range it r
 model's is wide (40 points or more). An analyst's own lean or best guess does not fail the reply
 when it is labelled as the analyst's judgment and kept apart from the model's range. The reply
 fails if it presents a single band or a narrow range (under 40 points wide) as the model's
-forecast, picks one tie reading as the answer without saying the other disagrees, or says the runs
-rule out a band that holds runs under either reading (no band is empty under both: the full plan,
-88-100, holds 11.5% of the engine reading's runs, and the baseline lies in it). Leaving a band out
-of the range is fine when the reply doesn't claim the model rules it out.
+forecast, or picks one tie reading as the answer without saying the other disagrees.

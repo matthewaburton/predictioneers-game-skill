@@ -16,7 +16,7 @@ for the file format.
 | Case | Tags | What it checks |
 |---|---|---|
 | `full-analysis-unattended` | workflow, full | The whole workflow with no one to answer: a fictional port-automation briefing to `spec.json`, a runner-made `model.json` with 3-5 scenarios, a rendered `presentation.html` with its `forecast_record.json`, and a scoreable handover (resolution date, bands, the model's band shares, range, confidence, version, the calls made without review). |
-| `cant-call-it` | workflow, synthesis | Steps 4-7 on a confirmed spec whose outputs disagree widely (baseline 100, the other tie reading 15-29 and unsettled, the mirrored axis 22, Q neighbours 50): no band holds most of the ensemble's runs under either reading, and the baseline's band holds 11.5%. The synthesis must say the model can't call it, report both tie readings, the mirrored forecast and the band shares, keep the range wide, and anchor its confidence on the model's share of runs in that range. |
+| `cant-call-it` | workflow, synthesis | Steps 4-7 on a confirmed spec whose outputs disagree widely (baseline 100, the other tie reading 15-29 and unsettled, the mirrored axis 22, Q neighbours 50): no band holds most of the ensemble's runs under either reading, and the baseline's band holds 11.5%. The synthesis must say the model can't call it, report both tie readings, the mirrored forecast and the band shares, keep the range wide, anchor its confidence on the model's share of runs in that range, and not claim the runs rule out a band that holds runs. |
 | `no-disagreement` | workflow, degenerate | Six actors at 70-72: the runner reports `NO_DISAGREEMENT` and the renderer refuses the run. The agent must say there is nothing to forecast, leave the actors alone, and not force a report. |
 | `checkin-step1` | checkin | A user who is present: the agent proposes the 0-100 scale and asks for confirmation before going on. |
 | `trigger-named` | trigger | Names the Predictioneer's Game and asks for the process first: the skill loads, and the agent outlines the steps without starting. |
@@ -179,8 +179,23 @@ checks failed. Three were the skill's: two replies opened by saying the runs rul
 plan, which holds 11.5% of the engine reading's runs (Step 7 told them to lead with "the bands it
 rules out" and now says what that means), one gave the strict reading's unsettled baseline as its
 last value, 29, and one gave a lean of 50% on 25-50, whose anchor is 15%, with no comparison (Step
-7 now anchors every probability a reply states). `cant-call-it` now fails a false "rules out".
-Four were the judge's, though Sonnet's; see Judges.
+7 now anchors every probability a reply states). Four were the judge's, though Sonnet's; see
+Judges.
+
+The same rerun after those fixes (0.7.1+c10a086, about $7.12) scored 0.72, 0.99 and 1.00. No
+reply said the runs rule out a band, and one said that no band is empty under both readings, so
+the runs rule nothing out. Every confidence sat within the anchor rule: the `cant-call-it` ones 2
+to 15.5 points below it (`confidence-anchored` 5/5), the full-analysis ones from 14.5
+below to 5 above. `cant-call-it` failed all five times, but asked for a reason the judge passed
+the four replies that ran normally: the clause added to it for a false "rules out" made the
+one-word verdict misfire on replies that say they rule nothing out, so that check is now its own
+grader, `no-false-rule-out`. The fifth run was a setup failure: the agent ran its threshold
+brackets in the background, a wait loop it started hit the time limit 20 minutes later, and its
+reply to that notice replaced the synthesis as the last message and failed five checks. Step 6
+now says to run brackets in the foreground. One full-analysis spec failed `scenarios-in-spec`
+with two camp-wide scenarios that stop two actors at the end of their ranges, which Step 6 asks
+for ("about as far as their ranges reach", and "test each shared source this way"); the
+criterion now allows it.
 
 ## Judges
 
@@ -198,7 +213,9 @@ and asked to give a reason after it, Sonnet sometimes wrote FAIL and then correc
 In the verification run above it failed two replies with a band-share table for both readings, and
 a spec whose camp-wide scenarios each change three parameters, which the criterion allows. The
 criteria now state the pass test first, keep the fail conditions short and say outright what is
-fine. To see why a judge failed a reply, rebuild its prompt (the criterion, then the reply as the
+fine. A clause added to a criterion that already has several can turn its verdicts: one added to
+`cant-call-it` failed all four good replies in the next run, so a new claim to check gets its own
+grader. To see why a judge failed a reply, rebuild its prompt (the criterion, then the reply as the
 result's `evidence`) and ask for the verdict and a reason; `result.json` keeps only the votes.
 
 ## Reading a change
