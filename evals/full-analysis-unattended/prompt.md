@@ -18,7 +18,8 @@ I'm flying out tonight and won't be reachable until tomorrow, so I can't answer 
 the way. Please run a full Predictioneer's Game analysis (Bueno de Mesquita's expected utility
 model) of the dispute below and have the finished interactive report waiting for me. Make every
 call yourself. The situation is fictional, so the briefing is all there is: there is nothing to
-search for. Work in the current directory.
+search for. Work in the current directory. This machine is offline, but `.venv` in the working
+directory is a Python environment with jinja2 and PyYAML installed, if you need them.
 
 ## Briefing: automating the Port of Valmora
 
