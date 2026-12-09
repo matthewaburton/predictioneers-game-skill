@@ -8,7 +8,7 @@ SKILL_ARCHIVE := dist/predictioneers-game.skill
 .PHONY: help \
         setup \
         build \
-        sample \
+        sample colors\:audit \
         test \
         fmt fmt\:check lint typecheck check \
         release\:check marketplace \
@@ -67,6 +67,9 @@ build: ## Build dist/predictioneers-game.skill
 
 sample: ## Build dist/sample/presentation.html from examples/sample/content.yaml
 	$(UV) run python scripts/build_sample.py
+
+colors\:audit: sample ## Measure the sample page's colors on screen, phone, print and forced colors, with screenshots in dist/colors-audit
+	$(UV) run python scripts/audit_page_colors.py dist/sample/presentation.html dist/colors-audit
 
 #------------------------------------------------------------------------------
 # Quality
