@@ -634,6 +634,9 @@ def range_check(export: Mapping[str, Any], low: float, high: float) -> dict[str,
     keys = ("inside", "below", "above", "crossing")
     shares: dict[str, dict[str, float]] = {key: {} for key in keys}
     inside_counts: list[int] = []
+    # From the counts, not the rounded shares, so the limit is tested the
+    # same way the renderer's range_warnings() tests it at any draw count.
+    outside: dict[str, float] = {}
     for reading, prefix, span in (
         (READINGS[0], "", "median"),
         (READINGS[1], "strict_", "strict"),
@@ -658,10 +661,7 @@ def range_check(export: Mapping[str, Any], low: float, high: float) -> dict[str,
         for key, count in counts.items():
             shares[key][reading] = round(count / draws, 4)
         inside_counts.append(counts["inside"])
-    outside = {
-        reading: shares["below"][reading] + shares["above"][reading]
-        for reading in READINGS
-    }
+        outside[reading] = (counts["below"] + counts["above"]) / draws
     return {
         "range": [low, high],
         **shares,

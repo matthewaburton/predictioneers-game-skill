@@ -9,7 +9,11 @@ from typing import Any
 
 import pytest
 
-from predictioneers_game.generate_presentation import share_in_range, validate_model
+from predictioneers_game.generate_presentation import (
+    range_warnings,
+    share_in_range,
+    validate_model,
+)
 from predictioneers_game.run_model import (
     DEFAULT_COLORS,
     EXIT_INPUT_VALIDATION,
@@ -461,6 +465,39 @@ def test_range_check_counts_every_run_the_way_the_page_does(
     whole = range_check(model, 0, 100)
     assert whole["below"] == whole["above"] == {"engine": 0.0, "strict": 0.0}
     assert whole["outside_fifth"] == []
+
+
+@pytest.mark.parametrize(
+    ("below", "above", "flagged"),
+    [
+        # 400 of 2001 is 19.99%: each side rounds to 10.00%, and the rounded
+        # shares used to add up to the limit while the counts don't.
+        pytest.param(200, 200, False, id="just-under-a-fifth"),
+        pytest.param(201, 200, True, id="just-over-a-fifth"),
+    ],
+)
+def test_range_check_and_the_page_test_the_fifth_the_same_way(
+    below: int, above: int, flagged: bool
+) -> None:
+    draws = 2001
+    inside = draws - below - above
+    strict = [5.0] * below + [95.0] * above + [50.0] * inside
+    outcomes = {
+        "median": [50.0] * draws,
+        "settled": [True] * draws,
+        "median_min": [50.0] * draws,
+        "median_max": [50.0] * draws,
+        "strict_median": strict,
+        "strict_settled": [True] * draws,
+        "strict_min": strict,
+        "strict_max": strict,
+    }
+    model = {"ensemble": {"outcomes": outcomes}}
+    check = range_check(model, 40, 60)
+    assert check["outside_fifth"] == (["strict"] if flagged else [])
+    content = {"prediction": {"range_low": 40, "range_high": 60, "confidence_pct": 0}}
+    warned = [w for w in range_warnings(model, content) if "land outside" in w]
+    assert bool(warned) is flagged
 
 
 def test_range_check_places_each_run_by_its_median_or_its_swing() -> None:

@@ -1217,7 +1217,8 @@ def range_warnings(model: dict[str, Any], content: dict[str, Any]) -> list[str]:
     low = float(prediction["range_low"])
     high = float(prediction["range_high"])
     found = []
-    for reading, places in _draw_places(model, low, high).items():
+    places_by_reading = _draw_places(model, low, high)
+    for reading, places in places_by_reading.items():
         outside = (places.count("below") + places.count("above")) / len(places)
         if outside >= RANGE_OUTSIDE_LIMIT - 1e-9:
             found.append(
@@ -1225,8 +1226,11 @@ def range_warnings(model: dict[str, Any], content: dict[str, Any]) -> list[str]:
                 f"the range {low:g}-{high:g}: widen it, or say in "
                 "prediction.range_label why they are left out (SKILL.md Step 7)."
             )
-    inside = share_in_range(model, low, high)
-    anchor = (inside["engine"] + inside["strict"]) / 2 * 100
+    # From the counts, as run_model.range_check() computes it, not from two
+    # shares already rounded.
+    inside = sum(places.count("inside") for places in places_by_reading.values())
+    runs = sum(len(places) for places in places_by_reading.values())
+    anchor = round(inside / runs, 4) * 100
     confidence = float(prediction["confidence_pct"])
     if confidence > anchor + CONFIDENCE_ABOVE_ANCHOR_LIMIT + 1e-9:
         found.append(
@@ -1768,6 +1772,21 @@ def share_in_range(model: dict[str, Any], low: float, high: float) -> dict[str, 
     }
 
 
+def _point_shown(point: float, bands: list[dict[str, Any]]) -> float:
+    """The point forecast rounded for display, without leaving its band.
+
+    One decimal is enough unless rounding would carry the value onto or
+    past a band edge (34.96 shows as 35, which is in the next band); then
+    as many decimals as keep it where it is, up to three.
+    """
+    index = _band_index(point, bands)
+    for places in (1, 2, 3):
+        shown = round(point, places)
+        if _band_index(shown, bands) == index:
+            return shown
+    return point
+
+
 def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str, Any]:
     """What the page's band chart, hero and forecast box show."""
     forecast = model["forecast"]
@@ -1807,12 +1826,16 @@ def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str,
             for reading in READINGS
         },
         "any_unsettled": any(unsettled[reading] > 0 for reading in READINGS),
-        "point": round(point, 1),
+        "point": _point_shown(point, bands),
         "point_label": bands[point_index]["label"],
         "point_share": {
             reading: _percent(shares[reading][point_index]) for reading in READINGS
         },
         "in_range": {reading: _percent(in_range[reading]) for reading in READINGS},
+        # The readings can agree on every band and still differ on a range
+        # narrower than a band (both settle in 35-65, at 50 and at 60), so
+        # the range line asks about the range, not the bands.
+        "in_range_agree": in_range["engine"] == in_range["strict"],
         "draws": ensemble["draws"],
         "seed": ensemble["seed"],
         "q_range": ensemble["q_range"],

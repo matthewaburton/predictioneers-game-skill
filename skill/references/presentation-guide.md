@@ -103,7 +103,7 @@ Sensitivity analysis as "what if" questions, followed by the synthesis.
 - Prediction box (`id="forecast"`, the hero's link target), opening with the band shares again, the sentence on how the runs were drawn, and notes: the point forecast and its band's share, why the readings differ, what a run that moves between bands means, any degeneracy warnings by count, what the shares leave out (an error shared across a camp), and that they are not calibrated probabilities
 - Range, plain-language outcomes, and caveats
 - Model cautions (unstable or knife-edge median) in the prediction box and on the scenario card, when the engine raised them
-- Analyst Confidence meter: the analyst's subjective probability that the outcome falls in the range, never labeled as the model's, with the share of runs that land inside the range under each reading printed beneath it (settled inside, or kept moving inside it)
+- Analyst Confidence meter: the analyst's subjective probability that the outcome falls in the range, never labeled as the model's, with the share of runs that land inside the range under each reading printed beneath it, or one share when the two are equal (settled inside, or kept moving inside it). The readings can agree on every band and still differ on a range narrower than a band, so this compares the range shares, not the bands
 - Bottom line callout
 
 **Design notes:**

@@ -464,8 +464,11 @@ class EnsembleResult(TypedDict):
     ``between_bands``, so each reading's band shares and between-bands share
     add up to 1 (up to rounding). ``readings_agree`` is true when every
     draw lands in the same band, or in none, under both readings.
-    ``warning_counts`` counts the draws that raised each degeneracy warning
-    code; such draws still count in their band.
+    ``warning_counts`` counts the draws whose engine-reading run raised each
+    degeneracy warning code; such draws still count in their band. The
+    strict reading's runs aren't checked: the codes that depend on the
+    starting positions are the same under both readings, and checking the
+    strict reading's rounds too would take a second strict run per draw.
     """
 
     draws: int
@@ -1764,7 +1767,7 @@ class BDMModel:
         )
         median_pivot = self._median_pivot(initial_actors, actors)
         tie_rule_check = self._tie_rule_check(
-            initial_actors, num_rounds, median_positions
+            initial_actors, num_rounds, median_positions, median_stability
         )
         cautions = [
             *self._convergence_cautions(actors, initial_actors),
@@ -1836,8 +1839,12 @@ class BDMModel:
         initial_actors: dict[str, ActorData],
         num_rounds: int,
         median_positions: list[float],
+        stability: MedianStability,
     ) -> TieRuleCheck:
         """Re-run the same start with the no-challenge tie read strictly.
+
+        ``stability`` is the run's own ``median_stability``: at ``Q = 1``,
+        where the two readings are one, the strict span is the run's span.
 
         Scholz's cases leave open whether a challenger scores an uncoerced
         move by a target at the median as a success (``T = 1``, the
@@ -1854,9 +1861,9 @@ class BDMModel:
                 "applies": False,
                 "strict_final_median": forecast,
                 "strict_median_positions": list(median_positions),
-                "strict_min": forecast,
-                "strict_max": forecast,
-                "strict_stable": True,
+                "strict_min": stability["min"],
+                "strict_max": stability["max"],
+                "strict_stable": stability["stable"],
                 "max_difference": 0.0,
                 "sensitive": False,
             }
@@ -2385,7 +2392,7 @@ class BDMModel:
         initial = deepcopy(actors)
         final, _, _, medians, rounds = self._simulate(deepcopy(actors), num_rounds)
         stability = self._median_stability(final, num_rounds, medians[-1])
-        tie = self._tie_rule_check(initial, num_rounds, medians)
+        tie = self._tie_rule_check(initial, num_rounds, medians, stability)
         codes = [
             warning.split(":", 1)[0]
             for warning in self._detect_degeneracy(final, rounds, initial)

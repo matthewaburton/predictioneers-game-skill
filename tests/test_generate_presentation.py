@@ -30,6 +30,7 @@ from predictioneers_game.generate_presentation import (
     EXIT_OK,
     EXIT_OUTPUT_ERROR,
     MODEL_REQUIRED_KEYS,
+    READINGS,
     SCENARIO_REQUIRED_KEYS,
     _oklab,
     _percent,
@@ -2099,6 +2100,91 @@ def test_page_leads_with_the_band_shares(tmp_path: Path) -> None:
     assert "counts in the upper one" in framework
     # The forecast box compares the analyst's range with the runs.
     assert "Model runs that land inside 45\u201355" in html
+
+
+def test_range_line_names_both_readings_when_they_share_a_band(
+    tmp_path: Path,
+) -> None:
+    # Every run settles in the Split band (40-65) under both readings, at 50
+    # and at 60, so the readings agree on every band; but the analyst's range
+    # is 45-55, which holds every engine run and no strict one.
+    model = _model_dict(tmp_path)
+    ensemble = model["ensemble"]
+    outcomes = ensemble["outcomes"]
+    draws = len(outcomes["median"])
+    for key, value in (("median", 50.0), ("strict_median", 60.0)):
+        outcomes[key] = [value] * draws
+    for key, value in (("median_min", 50.0), ("median_max", 50.0)):
+        outcomes[key] = [value] * draws
+    for key, value in (("strict_min", 60.0), ("strict_max", 60.0)):
+        outcomes[key] = [value] * draws
+    outcomes["settled"] = [True] * draws
+    outcomes["strict_settled"] = [True] * draws
+    ensemble["readings_agree"] = True
+    ensemble["band_shares"] = {reading: [0.0, 1.0, 0.0] for reading in READINGS}
+    ensemble["between_bands"] = dict.fromkeys(READINGS, 0.0)
+    content = _load_minimal_content()
+    assert content["prediction"]["range_low"] == 45
+    assert content["prediction"]["range_high"] == 55
+    view = build_band_view(model, content)
+    assert view["readings_agree"] is True
+    assert view["in_range_agree"] is False
+    html = render_validated(model, content)
+    assert (
+        "Model runs that land inside 45\u201355: 100% under the engine's reading, "
+        "0% under the strict one."
+    ) in html
+
+
+def test_range_line_gives_one_share_when_the_readings_agree_on_it(
+    tmp_path: Path,
+) -> None:
+    model = _model_dict(tmp_path)
+    content = _load_minimal_content()
+    in_range = share_in_range(model, 45, 55)
+    view = build_band_view(model, content)
+    assert view["in_range_agree"] is (in_range["engine"] == in_range["strict"])
+    html = render_validated(model, content)
+    line = html.split("Model runs that land inside 45\u201355: ", 1)[1].split(
+        "</p>", 1
+    )[0]
+    assert ("under the strict one" in line) is not view["in_range_agree"]
+
+
+@pytest.mark.parametrize(
+    ("point", "shown"),
+    [
+        pytest.param(39.96, 39.96, id="rounding-would-cross-the-edge"),
+        pytest.param(39.9996, 39.9996, id="three-places-not-enough"),
+        pytest.param(39.94, 39.9, id="one-place-stays-inside"),
+        pytest.param(40.04, 40.0, id="above-the-edge-rounds-onto-it"),
+        pytest.param(50.0, 50.0, id="whole-number"),
+    ],
+)
+def test_point_forecast_is_shown_without_leaving_its_band(
+    tmp_path: Path, point: float, shown: float
+) -> None:
+    # A value on an edge counts in the upper band, so 39.96 shown as 40.0
+    # would sit on the Beta's way row (0-40) while reading as Split's edge.
+    model = _model_dict(tmp_path)
+    model["median_positions"][-1] = point
+    view = build_band_view(model, _load_minimal_content())
+    assert view["point"] == shown
+    expected_row = 0 if point < 40 else 1
+    assert [row["is_point"] for row in view["rows"]].index(True) == expected_row
+    assert view["point_label"] == TEST_BANDS[expected_row]["label"]
+
+
+def test_page_says_which_reading_raised_the_degeneracy_warnings(
+    tmp_path: Path,
+) -> None:
+    model = _model_dict(tmp_path)
+    model["ensemble"]["warning_counts"] = {"POST_CONVERGENCE_OSCILLATION": 2}
+    html = render_validated(model, _load_minimal_content())
+    assert (
+        "Some runs raised degeneracy warnings under the engine's reading: "
+        "POST_CONVERGENCE_OSCILLATION in 2. They count in their band."
+    ) in html
 
 
 def test_page_shows_one_reading_when_they_agree(tmp_path: Path) -> None:
