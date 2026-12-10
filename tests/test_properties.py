@@ -251,9 +251,10 @@ ORIENTED_CAST: list[ActorSpec] = [
 
 def test_the_model_is_not_mirror_symmetric() -> None:
     # Pins the documented asymmetry (methodology.md, "Orientation
-    # sensitivity"; robustness-4). EEC-9 happens to be mirror-symmetric, so it
-    # can't show this. If this starts failing, the engine has become symmetric
-    # and the orientation notes in methodology.md and SKILL.md need revisiting.
+    # sensitivity"; robustness-4) on 0-100; test_bdm_engine.py's
+    # test_eec9_mirrored_misses_the_round_6_collapse shows it on EEC-9's own
+    # scale. If this starts failing, the engine has become symmetric and the
+    # orientation notes in methodology.md and SKILL.md need revisiting.
     mirrored = [(name, 100.0 - pos, cap, sal) for name, pos, cap, sal in ORIENTED_CAST]
     medians, _history = _run_on_scale(ORIENTED_CAST, 1.0, 0.0, 100.0, num_rounds=8)
     m_medians, _m_history = _run_on_scale(mirrored, 1.0, 0.0, 100.0, num_rounds=8)

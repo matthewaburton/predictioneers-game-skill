@@ -1369,6 +1369,52 @@ def test_scholz_2011_emissions_trajectory() -> None:
     assert medians[7] > medians[6], "Round-8 continued recovery missing"
 
 
+def _mirrored_emissions_medians(q: float) -> list[float]:
+    """EEC-9 run mirrored onto its own 4-10 scale, mapped back (x -> 14 - x)."""
+    base = _emissions_model(q=q)
+    if q in {0.0, 1.0}:
+        with pytest.warns(UserWarning, match="Endpoint status_quo_probability"):
+            mirrored = BDMModel(
+                status_quo_probability=q,
+                q_rationale="EEC-9 mirrored",
+                issue_min=4.0,
+                issue_max=10.0,
+            )
+    else:
+        mirrored = BDMModel(
+            status_quo_probability=q,
+            q_rationale="EEC-9 mirrored",
+            issue_min=4.0,
+            issue_max=10.0,
+        )
+    for name, data in base.actors.items():
+        mirrored.add_actor(
+            name,
+            position=14.0 - data["pos"],
+            capability=data["cap"],
+            salience=data["sal"],
+        )
+    return [14.0 - m for m in mirrored.run(num_rounds=8)["median_positions"]]
+
+
+def test_eec9_mirrored_misses_the_round_6_collapse() -> None:
+    """The weighted-center compromise sort is not mirror-symmetric (methodology
+    Section 5, "Offer selection"), and EEC-9 shows it at Q = 1: mirrored, the
+    run matches through round 3, but Belgium takes France's compromise in
+    round 4 instead of Germany's, so the median holds at 10 through round 7
+    and ends at about 8.2 against the paper's 9.6. At Q = 0.5 the mirrored
+    run is identical to the original."""
+    original = _emissions_model().run(num_rounds=8)["median_positions"]
+    mirrored = _mirrored_emissions_medians(1.0)
+    assert mirrored[:4] == pytest.approx(original[:4], abs=1e-9)
+    assert original[6] < 8.0
+    assert mirrored[4:8] == pytest.approx([10.0] * 4, abs=1e-9)
+    assert mirrored[8] == pytest.approx(8.21, abs=0.01)
+
+    at_half = _emissions_model(q=0.5).run(num_rounds=8)["median_positions"]
+    assert _mirrored_emissions_medians(0.5) == pytest.approx(at_half, abs=1e-9)
+
+
 def test_status_quo_probability_sensitivity_changes_results() -> None:
     # Q affects EU magnitudes regardless of whether the median trajectory
     # itself changes. EEC-9 collapses both Q values to the same final

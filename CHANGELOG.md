@@ -4,6 +4,10 @@ Every release of the predictioneers-game skill, newest first. The version policy
 
 ## [Unreleased]
 
+### Fixed
+
+- **methodology.md no longer says the EEC-9 benchmark is mirror-symmetric.** Since 0.7.1 its "Offer selection" row said that EEC-9, run mirrored onto its own scale, retraces Table 2, collapse included, at Q = 1. It doesn't, and didn't in 0.7.1: in round 4 the compromise sort, which favors the low end, gives Belgium France's offer instead of Germany's, so the median holds at 10 through round 7 instead of collapsing in round 6. The row now says so, and a test pins it. At Q = 0.5 the mirrored run is identical, as the row said. The engine is unchanged.
+
 ## [0.9.0] - 2026-12-09
 
 The report's charts now show in Windows high contrast and in a printout made with the browser's default settings, where every bar and dot used to vanish, and the page's colors were measured as a whole: text at 4.5:1 and data marks at 3:1, on screen, in print and in forced colors. The engine's tie reading is magenta rather than an amber that looked like the page's emphasis, the degenerate-run banner looks like a warning, and the renderer notes actor colors a reader may not see. The same inputs give the same forecasts as 0.8.0, and every spec, content file and `model.json` that worked still renders.
