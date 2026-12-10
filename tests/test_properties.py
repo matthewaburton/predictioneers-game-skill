@@ -239,6 +239,44 @@ def test_rescaling_to_an_inexact_scale_rescales_the_run(
     )
 
 
+@PROPERTY_SETTINGS
+@given(
+    actors=five_point_specs,
+    q=q_values,
+    scale=st.sampled_from([(0.0, 100.0), *INEXACT_SCALES]),
+)
+def test_the_no_challenge_tie_reading_does_not_change_the_run(
+    actors: tuple[ActorSpec, ...], q: float, scale: tuple[float, float]
+) -> None:
+    # Under BDM's utilities a tie is no change and scores U_sq whatever T is
+    # (methodology.md, "Better and worse utilities"), so the strict re-run is
+    # the run itself, on scales where the tie is an ulp off too. Under
+    # Scholz's sum form, which engines before 0.10.0 used, the strict reading
+    # moved the final median by more than 5 points on about two thirds of
+    # random casts at Q = 0.5.
+    issue_min, issue_max = scale
+    model = BDMModel(
+        status_quo_probability=q,
+        q_rationale="Property test",
+        issue_min=issue_min,
+        issue_max=issue_max,
+    )
+    for name, position, capability, salience in actors:
+        model.add_actor(
+            name,
+            issue_min + position / 100.0 * (issue_max - issue_min),
+            capability,
+            salience,
+        )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = model.run(num_rounds=6)
+    check = result["tie_rule_check"]
+    assert check["strict_median_positions"] == result["median_positions"]
+    assert check["max_difference"] == 0.0
+    assert not check["sensitive"]
+
+
 # Mirroring this cast changes its forecast: 50 on this axis, 75 when the run
 # on the mirrored axis is mapped back. No two sides hold equal power, so the
 # lower-position Condorcet tie-break plays no part.

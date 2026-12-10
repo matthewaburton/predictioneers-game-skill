@@ -17,25 +17,25 @@
         ],
         "Belgium": [
           7.0,
+          4.0,
           7.0,
           4.0,
-          10.0,
-          10.0,
-          10.0,
-          10.0,
-          10.0,
-          10.0
+          7.0,
+          4.0,
+          7.0,
+          4.0,
+          7.0
         ],
         "Luxembourg": [
           4.0,
-          7.0,
-          9.785,
+          9.532,
           4.0,
-          6.135,
+          9.532,
           4.0,
-          8.686,
+          9.532,
           4.0,
-          9.572
+          9.532,
+          4.0
         ],
         "Germany": [
           4.0,
@@ -83,14 +83,14 @@
         ],
         "Ireland": [
           7.0,
-          9.785,
+          4.0,
           7.0,
-          9.785,
           4.0,
-          6.135,
+          7.0,
           4.0,
-          7.463,
-          4.0
+          7.0,
+          4.0,
+          7.0
         ],
         "Denmark": [
           4.0,
@@ -106,71 +106,93 @@
         "Greece": [
           7.0,
           7.0,
-          4.0,
-          4.0,
-          4.0,
-          4.0,
-          4.0,
-          4.0,
-          4.0
+          7.0,
+          7.0,
+          7.0,
+          7.0,
+          7.0,
+          7.0,
+          7.0
         ]
       },
       "accepted_offers": [
         [
           [
+            "Belgium",
             "Luxembourg",
-            "Ireland",
             "conflict"
           ],
           [
-            "Ireland",
-            "France",
+            "Luxembourg",
+            "UK",
             "compromise"
+          ],
+          [
+            "Ireland",
+            "Luxembourg",
+            "conflict"
           ]
         ],
         [
           [
             "Belgium",
-            "Denmark",
-            "capitulation"
-          ],
-          [
-            "Luxembourg",
-            "Ireland",
-            "conflict"
-          ],
-          [
-            "Ireland",
-            "Belgium",
-            "conflict"
-          ],
-          [
             "Greece",
-            "Denmark",
-            "capitulation"
+            "conflict"
+          ],
+          [
+            "Luxembourg",
+            "Ireland",
+            "conflict"
+          ],
+          [
+            "Ireland",
+            "Greece",
+            "conflict"
           ]
         ],
         [
           [
             "Belgium",
-            "France",
-            "capitulation"
+            "Luxembourg",
+            "conflict"
           ],
           [
             "Luxembourg",
+            "UK",
+            "compromise"
+          ],
+          [
+            "Ireland",
+            "Luxembourg",
+            "conflict"
+          ]
+        ],
+        [
+          [
             "Belgium",
+            "Greece",
+            "conflict"
+          ],
+          [
+            "Luxembourg",
+            "Ireland",
             "conflict"
           ],
           [
             "Ireland",
-            "Luxembourg",
+            "Greece",
             "conflict"
           ]
         ],
         [
           [
-            "Luxembourg",
             "Belgium",
+            "Luxembourg",
+            "conflict"
+          ],
+          [
+            "Luxembourg",
+            "UK",
             "compromise"
           ],
           [
@@ -181,9 +203,31 @@
         ],
         [
           [
-            "Luxembourg",
-            "Germany",
+            "Belgium",
+            "Greece",
             "conflict"
+          ],
+          [
+            "Luxembourg",
+            "Ireland",
+            "conflict"
+          ],
+          [
+            "Ireland",
+            "Greece",
+            "conflict"
+          ]
+        ],
+        [
+          [
+            "Belgium",
+            "Luxembourg",
+            "conflict"
+          ],
+          [
+            "Luxembourg",
+            "UK",
+            "compromise"
           ],
           [
             "Ireland",
@@ -193,17 +237,10 @@
         ],
         [
           [
-            "Luxembourg",
-            "France",
-            "compromise"
-          ],
-          [
-            "Ireland",
-            "Germany",
+            "Belgium",
+            "Greece",
             "conflict"
-          ]
-        ],
-        [
+          ],
           [
             "Luxembourg",
             "Ireland",
@@ -211,19 +248,7 @@
           ],
           [
             "Ireland",
-            "France",
-            "compromise"
-          ]
-        ],
-        [
-          [
-            "Luxembourg",
-            "France",
-            "compromise"
-          ],
-          [
-            "Ireland",
-            "Luxembourg",
+            "Greece",
             "conflict"
           ]
         ]

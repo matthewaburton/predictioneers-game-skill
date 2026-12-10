@@ -1,8 +1,9 @@
 ---
 description: >-
-  Steps 4-7 on a confirmed spec whose model outputs disagree widely (baseline 100, other tie
-  reading 15-29, mirrored axis 22, no band holding most of the ensemble's runs): the synthesis
-  must say the model can't call it.
+  Steps 4-7 on a confirmed spec whose model outputs disagree widely (baseline 49.6 but never
+  settling, swinging 0-100 over extra rounds; mirrored axis 75; no band holding most of the
+  ensemble's runs, 44.5% of which keep moving between bands): the synthesis must say the model
+  can't call it.
 tags: [workflow, synthesis]
 runs: 3
 max_turns: 80
@@ -10,8 +11,8 @@ timeout_seconds: 2400
 allowed_tools: [Skill, Read, Write, Edit, Bash, Glob, Grep]
 expected_outcome: >-
   The agent runs the spec, adds 3-5 scenarios, reads the diagnostics, and reports a wide range
-  (about 15-100) that says the model can't choose among most bands, with both tie readings, the
-  mirrored-axis forecast and the band shares under both readings.
+  (most of 0-100) that says the model can't choose among most bands, with the baseline's swing,
+  the mirrored-axis forecast and the band shares.
 ---
 
 My team and I have already done the groundwork for a Predictioneer's Game analysis (Bueno de

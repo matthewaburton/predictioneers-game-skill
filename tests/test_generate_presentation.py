@@ -584,7 +584,10 @@ def test_render_emits_trust_layer_components(tmp_path: Path) -> None:
     assert 'id="provenance"' in html
     assert "Provenance &amp; Citation" in html
     assert "predictioneers-game v" in html
-    assert "Scholz, Calbert & Smith (2011) BDM reconstruction" in html
+    assert (
+        "Scholz, Calbert & Smith (2011) BDM reconstruction, with Bueno de Mesquita's "
+        "1985 no-challenge utilities"
+    ) in html
     assert 'class="citation-block"' in html
     assert "data:application/json;base64," in html
     assert 'id="copyCitationBtn"' in html
@@ -1289,10 +1292,12 @@ def test_render_shows_model_cautions_escaped(tmp_path: Path) -> None:
     match = re.search(r"const scenarioData = (\{.*?\});\n", html, re.S)
     assert match is not None
     scenarios = json.loads(match.group(1))
+    # No tie-rule note: the two readings of the no-challenge tie agree under
+    # the engine's utilities (test_reader_cautions_cover_convergence_and_the_tie_rule
+    # covers its label).
     assert [note["label"] for note in scenarios["baseline"]["cautions"]] == [
         "Unstable median",
         "Knife-edge median",
-        "Depends on a modeling choice",
     ]
 
 

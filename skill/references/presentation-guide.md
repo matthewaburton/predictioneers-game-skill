@@ -29,7 +29,7 @@ Under the title, the page leads with where the model lands on the resolution dat
 
 **Elements:**
 - One row per band: its range and label, a tag on the point forecast's band, and one bar per reading of the open tie rule, each with its share printed beside it (`<1%` and `>99%` at the ends, so a sliver never reads as zero or a near-certainty as certain)
-- One bar per band when the two readings put every run in the same band (always at Q = 1); two, with a legend, when they don't
+- One bar per band when the two readings put every run in the same band (always at Q = 1, and at every Q since engine 0.10.0, whose utilities make the readings agree); two, with a legend, when they don't, which only a `model.json` from an earlier engine can show
 - A "Moves between bands" row when any run's median keeps crossing a band edge after the last round (`ensemble.between_bands`)
 - A sentence under the title saying how many runs there were, that each draws every estimate on its own, and that an error shared across a whole camp is not in the shares
 
@@ -100,7 +100,7 @@ Sensitivity analysis as "what if" questions, followed by the synthesis.
 - Predicted outcome display (number + fill bar)
 - Actor comparison bars showing final positions per scenario
 - Q-sensitivity microchart (when `q_sensitivity` is populated)
-- Prediction box (`id="forecast"`, the hero's link target), opening with the band shares again, the sentence on how the runs were drawn, and notes: the point forecast and its band's share, why the readings differ, what a run that moves between bands means, any degeneracy warnings by count, what the shares leave out (an error shared across a camp), and that they are not calibrated probabilities
+- Prediction box (`id="forecast"`, the hero's link target), opening with the band shares again, the sentence on how the runs were drawn, and notes: the point forecast and its band's share, why the readings differ (when they do), what a run that moves between bands means, any degeneracy warnings by count, what the shares leave out (an error shared across a camp), and that they are not calibrated probabilities
 - Range, plain-language outcomes, and caveats
 - Model cautions (unstable or knife-edge median) in the prediction box and on the scenario card, when the engine raised them
 - Analyst Confidence meter: the analyst's subjective probability that the outcome falls in the range, never labeled as the model's, with the share of runs that land inside the range under each reading printed beneath it, or one share when the two are equal (settled inside, or kept moving inside it). The readings can agree on every band and still differ on a range narrower than a band, so this compares the range shares, not the bands
@@ -155,7 +155,7 @@ The palette is deliberately monochromatic — gold on near-black with neutral mi
 
 **Contrast.** Two minimums apply everywhere, measured where a color is drawn, with translucent colors blended onto each surface first: 4.5:1 for all text, and 3:1 for what must be seen without being read (data marks, legend swatches, focus rings, the selected-state indicator, list markers). Tracks, axes, gridlines and control borders recede and are exempt, as is pure decoration. The tightest text on screen is `--text-muted` on a card, at about 5:1.
 
-**Band-share colors.** The two readings of the open tie rule get the page's only two series colors: magenta `#e24d8b` for the engine's reading and blue `#338ced` for the strict one. They name a modeling choice, not an outcome direction, so they don't break the rule above. They have the same lightness, so neither bar looks heavier, and magenta sits well clear of the gold accent (an amber engine bar would read as the page's emphasis, and so as the answer). A palette validator (lightness band, chroma floor, separation under the common color-vision deficiencies, 3:1 against the surface) passes them on the card `#13161f` and on white paper, with the same values, and every bar prints its share beside it.
+**Band-share colors.** The two readings of the open tie rule get the page's only two series colors: magenta `#e24d8b` for the engine's reading and blue `#338ced` for the strict one. Since engine 0.10.0 the readings agree, so pages show the magenta bars alone; the blue appears only for a `model.json` from an earlier engine. They name a modeling choice, not an outcome direction, so they don't break the rule above. They have the same lightness, so neither bar looks heavier, and magenta sits well clear of the gold accent (an amber engine bar would read as the page's emphasis, and so as the answer). A palette validator (lightness band, chroma floor, separation under the common color-vision deficiencies, 3:1 against the surface) passes them on the card `#13161f` and on white paper, with the same values, and every bar prints its share beside it.
 
 **Actor colors.** Each actor's color is drawn as a dot and a bar on the dark page and, in print, on white paper, so it must stand out at 3:1 from both `#08090d` and `#ffffff`: a relative luminance between about 0.11 and 0.30. Most mid-tone colors pass; very dark ones (navy, maroon) vanish on screen and very light ones (pastels, pale yellow) vanish on paper. The renderer prints a `NOTE:` for each color outside that range, with a same-hue color that passes; notes never block and never appear on the page, and colors are not part of the model's fingerprint, so changing one in the spec or in `model.json` changes no number. Hue may group actors into camps (shades of one hue for one side): every dot and bar carries its actor's name, so color never identifies an actor alone. Give each color as a 6-digit hex string (`#rrggbb`): the dot glow appends a two-digit alpha suffix, so `add_actor()` and the renderer reject shorthand, 8-digit and named colors.
 
@@ -265,7 +265,7 @@ The terminal `prediction.caveats` list remains as the consolidated reference ind
 
 1. Title
 2. Attribution
-3. Skill version (resolved from package metadata or stamped at build) and the methodology label (Scholz, Calbert & Smith (2011) BDM reconstruction)
+3. Skill version (resolved from package metadata or stamped at build) and the methodology label (Scholz, Calbert & Smith (2011) BDM reconstruction, with Bueno de Mesquita's 1985 no-challenge utilities)
 4. Status-quo Q and scope (N actors / N rounds / N scenarios)
 5. The ensemble: its run count, its seed and the first 12 hex digits of `input_fingerprint`, which changes whenever an input, a range, a setting or a band edge does
 6. Run timestamp (`model.generated_at`; falls back to "not recorded" for older JSONs)
