@@ -475,7 +475,9 @@ def test_tie_rule_check_counts_a_strict_run_that_only_stops_near_the_forecast(
         model, "_median_stability", lambda *_args: _stability(52.0, 70.0)
     )
 
-    check = model._tie_rule_check(dict(model.actors), 2, [50.0, 50.0, 50.0])
+    check = model._tie_rule_check(
+        dict(model.actors), 2, [50.0, 50.0, 50.0], _stability(50.0, 50.0)
+    )
 
     assert check["strict_stable"] is False
     assert check["max_difference"] == 20.0
@@ -493,6 +495,21 @@ def test_tie_rule_check_is_skipped_at_q_one() -> None:
     assert not any(c.startswith("TIE_RULE_SENSITIVE") for c in results["cautions"])
 
 
+def test_tie_rule_check_at_q_one_reports_the_runs_own_span() -> None:
+    """At Q = 1 the strict reading is the run itself, so its span and whether
+    it settles are the run's, even when the run doesn't settle (EEC-9 over
+    eight rounds keeps moving between 7.0 and 9.9)."""
+    model = _emissions_model(q=1.0)
+    results = model.run(num_rounds=8)
+    stability = results["median_stability"]
+    check = results["tie_rule_check"]
+    assert stability["stable"] is False
+    assert check["strict_min"] == stability["min"]
+    assert check["strict_max"] == stability["max"]
+    assert check["strict_stable"] is False
+    assert check["strict_final_median"] == results["final_median_position"]
+
+
 def test_tie_rule_check_resets_the_switch_after_an_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -503,7 +520,9 @@ def test_tie_rule_check_resets_the_switch_after_an_error(
 
     monkeypatch.setattr(model, "_simulate", fail)
     with pytest.raises(RuntimeError, match="boom"):
-        model._tie_rule_check(dict(model.actors), 2, [50.0, 50.0, 50.0])
+        model._tie_rule_check(
+            dict(model.actors), 2, [50.0, 50.0, 50.0], _stability(50.0, 50.0)
+        )
     assert model._strict_no_challenge_tie is False
 
 

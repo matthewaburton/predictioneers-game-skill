@@ -1632,7 +1632,7 @@
           <li>The point forecast, {{ "%g"|format(bv.point) }}, uses every estimate as given; it lies in {{ bv.point_label | e }}, where {{ bv.point_share.engine }} of runs land{% if not bv.readings_agree %} under the engine's reading and {{ bv.point_share.strict }} under the strict one{% endif %}.</li>
           {% if not bv.readings_agree %}<li>The two readings differ on a tie the method leaves open: whether a challenger scores a target's move as a success or a failure when the median and the target are equally far away. Neither has a benchmark, so both are shown.</li>{% endif %}
           {% if bv.any_unsettled %}<li>A run that moves between bands is still moving after round {{ provenance.n_rounds }} and keeps crossing a band edge with more rounds, so it gives no answer. A run that keeps moving inside one band counts in that band.</li>{% endif %}
-          {% if bv.warning_counts %}<li>Some runs raised degeneracy warnings: {% for code, count in bv.warning_counts.items() %}{{ code }} in {{ count }}{% if not loop.last %}, {% endif %}{% endfor %}. They count in their band.</li>{% endif %}
+          {% if bv.warning_counts %}<li>Some runs raised degeneracy warnings under the engine's reading: {% for code, count in bv.warning_counts.items() %}{{ code }} in {{ count }}{% if not loop.last %}, {% endif %}{% endfor %}. They count in their band.</li>{% endif %}
           <li>Each run draws every estimate on its own, so errors in different estimates partly cancel out. An error shared by many estimates, such as sources that overrate a whole camp, doesn't cancel, and the runs leave it out: the shares can look surer than the research behind them. A scenario that shifts the whole camp tests it.</li>
           <li>These are the model's answers across the analyst's ranges, not calibrated probabilities; with {{ bv.draws }} runs a share near 50% is good to about {{ "%.0f"|format(98 / bv.draws ** 0.5) }} points either way, and closer near 0% or 100%.</li>
         </ul>
@@ -1680,7 +1680,7 @@
       </div>
       <span class="confidence-pct">{{ prediction.confidence_pct }}%</span>
     </div>
-    <p class="confidence-model fade-in">Model runs that land inside {{ "%g"|format(prediction.range_low) }}–{{ "%g"|format(prediction.range_high) }}: {{ band_view.in_range.engine }}{% if not band_view.readings_agree %} under the engine's reading, {{ band_view.in_range.strict }} under the strict one{% endif %}.</p>
+    <p class="confidence-model fade-in">Model runs that land inside {{ "%g"|format(prediction.range_low) }}–{{ "%g"|format(prediction.range_high) }}: {{ band_view.in_range.engine }}{% if not band_view.in_range_agree %} under the engine's reading, {{ band_view.in_range.strict }} under the strict one{% endif %}.</p>
     <p class="fade-in" style="font-size:13px; color:var(--text-secondary); font-style:italic; margin-top:8px;">{{ prediction.confidence_note }}</p>
     <div class="bottom-line fade-in">
       <span class="bottom-line-label">Bottom Line</span>
