@@ -4,6 +4,10 @@ Every release of the predictioneers-game skill, newest first. The version policy
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-09
+
+Fixes from an outside review of the forecast's statistics and of the engine against Scholz, Calbert & Smith (2011). When both readings of the tie rule settle in the same band, the page no longer leaves out the strict reading's share of runs inside the analyst's range. The point forecast no longer shows on a band edge it doesn't reach, and `--check-range` and the renderer now agree on the one-fifth limit. `references/methodology.md` records more of where the engine and the paper part ways, chiefly that the paper's formula for the better and worse utilities appears to differ from the BDM (1985) equation it quotes. The same inputs give the same forecasts as 0.9.0, and every spec, content file and `model.json` that worked still renders.
+
 ### Fixed
 
 - **The page could leave out the strict reading's share of runs inside the analyst's range.** Under Analyst Confidence the page prints the share of runs that land inside the range, under both readings when they differ. It decided that by asking whether the readings agreed on every band, but two readings can settle in the same band at different points (50 and 60, both in 35-65) and still differ on a range narrower than the band: the page then printed "Model runs that land inside 45-55: 100%" when the strict reading had none there, while the renderer warned about it only in the terminal. It now compares the range shares themselves.
