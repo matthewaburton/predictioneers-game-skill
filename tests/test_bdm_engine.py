@@ -321,22 +321,23 @@ def test_no_challenge_indicator_follows_scholz_cases(
         pytest.param(50, 30, 70, id="target-mirrors-median"),
     ],
 )
-def test_no_challenge_indicator_tie_resolves_to_better(
+def test_no_challenge_tie_scores_the_status_quo_either_way(
     i_pos: float, j_pos: float, median: float
 ) -> None:
-    """The tie |x_i - mu| == |x_i - x_j| gives T = 1 (the engine's `<=`).
+    """The tie |x_i - mu| == |x_i - x_j| gives T = 1 (the engine's `<=`), to no effect.
 
-    Scholz's figures are all strict, so this is an interpretive choice
-    (methodology.md, 'No-challenge T at ties'). It decides a lot: at a tie
-    d_b is twice d, so U_b equals U_s and U_w equals U_f, and the choice
-    decides whether the target's move scores as the challenger's success or
-    its failure. The strict reading moves the sample's forecast from 50 to
-    60.
+    Scholz's figures are all strict, so T at a tie is an interpretive choice
+    (methodology.md, 'No-challenge T at ties'). Under BDM's (1985) utilities
+    the target's move to the median leaves its distance from the challenger
+    unchanged, so U_b and U_w both equal U_sq exactly and either T gives the
+    same no-challenge utility. Under Scholz's eqs. (18)-(23), which engines
+    before 0.10.0 used, U_b equaled U_s and U_w equaled U_f here, and the
+    strict reading moved the sample's forecast from 50 to 60.
     """
     utilities = _dyad_utilities(i_pos, j_pos, median)
     assert utilities["t_better"] == 1
-    assert utilities["better"] == pytest.approx(utilities["success"])
-    assert utilities["worse"] == pytest.approx(utilities["failure"])
+    assert utilities["better"] == utilities["status_quo"]
+    assert utilities["worse"] == utilities["status_quo"]
 
 
 @pytest.mark.parametrize(
@@ -388,45 +389,60 @@ def test_no_challenge_tie_is_a_tie_on_an_inexact_scale(
         model.actors, perspective="I", target="J", median=median, risk=1.0
     )
     assert utilities["t_better"] == t_better
+    # The noise doesn't leak into the utilities either: a tie is no change.
+    assert utilities["better"] == utilities["worse"] == utilities["status_quo"]
 
 
-def test_tie_rule_check_flags_the_sample() -> None:
-    """The sample holds at 50 under `<=` and ends at 60 under the strict reading."""
+def test_tie_rule_check_finds_the_readings_agree_on_the_sample() -> None:
+    """The sample holds at 50 under both readings of the no-challenge tie.
+
+    Under Scholz's sum form, which engines before 0.10.0 used, the strict
+    reading went 50, 45, 60, 45, 60 and held at 60; under BDM's utilities a
+    tie scores U_sq either way, so the strict run is the run itself.
+    """
     model = _active_crisis_model(q=0.5)
-    with pytest.warns(UserWarning, match="TIE_RULE_SENSITIVE"):
-        results = model.run(num_rounds=8)
+    results = model.run(num_rounds=8)
 
     check = results["tie_rule_check"]
     assert results["final_median_position"] == 50.0
     assert check == {
         "applies": True,
-        "strict_final_median": 60.0,
-        "strict_median_positions": [
-            50.0,
-            45.0,
-            60.0,
-            45.0,
-            60.0,
-            60.0,
-            60.0,
-            60.0,
-            60.0,
-        ],
-        # It swings early but holds at 60 through 8 more rounds.
-        "strict_min": 60.0,
-        "strict_max": 60.0,
+        "strict_final_median": 50.0,
+        "strict_median_positions": [50.0] * 9,
+        "strict_min": 50.0,
+        "strict_max": 50.0,
         "strict_stable": True,
-        "max_difference": 10.0,
-        "sensitive": True,
+        "max_difference": 0.0,
+        "sensitive": False,
     }
-    (caution,) = [c for c in results["cautions"] if c.startswith("TIE_RULE_SENSITIVE")]
-    assert caution.startswith("TIE_RULE_SENSITIVE: the final median is 50, but")
-    assert "it is 60 (medians by round: 50, 45, 60, 45, 60, 60, 60, 60, 60)." in caution
-    assert "doesn't settle" not in caution
-    assert "report both readings" in caution
+    assert not any(c.startswith("TIE_RULE_SENSITIVE") for c in results["cautions"])
     # The strict reading is only ever a diagnostic.
     assert model._strict_no_challenge_tie is False
     assert results["degeneracy_warnings"] == []
+
+
+def test_tie_rule_check_does_not_flag_a_cycle_both_readings_share() -> None:
+    """EEC-9 at Q = 0.5 cycles between 7 and 9.532 under both readings.
+
+    Measured from the final median, as through 0.9.1, the strict run's span
+    would sit 2.532 from it, 42% of the range, and the run would be
+    TIE_RULE_SENSITIVE though the readings are one. Measured against the
+    run's own span it differs by nothing, and UNSTABLE_MEDIAN reports the
+    cycle.
+    """
+    results = _emissions_model(q=0.5).run(num_rounds=8)
+    check = results["tie_rule_check"]
+    assert results["median_stability"]["stable"] is False
+    assert (results["median_stability"]["min"], results["median_stability"]["max"]) == (
+        7.0,
+        9.532,
+    )
+    assert check["strict_median_positions"] == results["median_positions"]
+    assert (check["strict_min"], check["strict_max"]) == (7.0, 9.532)
+    assert check["max_difference"] == 0.0
+    assert check["sensitive"] is False
+    assert any(c.startswith("UNSTABLE_MEDIAN") for c in results["cautions"])
+    assert not any(c.startswith("TIE_RULE_SENSITIVE") for c in results["cautions"])
 
 
 def _stability(low: float, high: float) -> MedianStability:
@@ -529,11 +545,13 @@ def test_tie_rule_check_resets_the_switch_after_an_error(
 @pytest.mark.parametrize(
     ("risk", "expected"),
     [
-        # Range 0-100, i=20, j=60, mu=40: d = 0.4 and d_b = 0.2 + 0.4 = 0.6, so
-        # U_s = 2-4(0.3)^r, U_f = 2-4(0.7)^r, U_b = 2-4(0.35)^r,
-        # U_w = 2-4(0.65)^r and U_sq = 2-4(0.5)^r.
-        (1.0, (0.8, -0.8, 0.6, -0.6, 0.0)),
-        (0.5, (-0.1908902, -1.3466401, -0.3664319, -1.2249031, -0.8284271)),
+        # Range 0-100, i=20, j=60, mu=40: d = 0.4, and j's move to the median
+        # brings it to d_mu = 0.2, a change of 0.2. So U_s = 2-4(0.3)^r,
+        # U_f = 2-4(0.7)^r, U_b = 2-4(0.4)^r, U_w = 2-4(0.6)^r and
+        # U_sq = 2-4(0.5)^r. (Scholz's sum form gave U_b = 2-4(0.35)^r and
+        # U_w = 2-4(0.65)^r, from d + d_mu = 0.6.)
+        (1.0, (0.8, -0.8, 0.4, -0.4, 0.0)),
+        (0.5, (-0.1908902, -1.3466401, -0.5298221, -1.0983867, -0.8284271)),
     ],
 )
 def test_base_utilities_match_hand_computation(
@@ -797,7 +815,7 @@ def test_eec9_at_q1_is_flagged_unstable_as_scholz_observed() -> None:
 
 
 def test_stable_median_raises_no_stability_caution() -> None:
-    model = _emissions_model(q=0.5)
+    model = _active_crisis_model(q=0.5)
     results = model.run(num_rounds=8)
     assert results["median_stability"]["stable"] is True
     assert not any(c.startswith("UNSTABLE_MEDIAN") for c in results["cautions"])
@@ -921,21 +939,24 @@ def test_export_carries_stability_pivot_and_cautions_per_scenario() -> None:
 
 
 def _oscillation_model() -> BDMModel:
-    """7-actor Q=0.7 configuration that converges by round 5 then re-explodes.
+    """7-actor Q=1 configuration that converges in round 5 then moves again.
 
     Reproducer captured from a random search probe; see
     the post-convergence oscillation row of the methodology.md section 7
-    failure-mode table.
+    failure-mode table. At Q = 1 the no-challenge utilities are multiplied
+    by zero, so changes to them can't retire the fixture (the Q = 0.7 one
+    used through 0.9.1 stopped oscillating when they followed BDM).
     """
-    model = BDMModel(status_quo_probability=0.7, convergence_epsilon=1e-3)
+    with pytest.warns(UserWarning, match="Endpoint status_quo_probability"):
+        model = BDMModel(status_quo_probability=1.0, convergence_epsilon=1e-3)
     for name, pos, cap, sal in [
-        ("A0", 3.131138, 19.213617, 86.695519),
-        ("A1", 1.570018, 18.914779, 82.599860),
-        ("A2", 46.774283, 24.382271, 70.433287),
-        ("A3", 22.144733, 75.575979, 25.097034),
-        ("A4", 73.583038, 67.397115, 51.508386),
-        ("A5", 71.981642, 83.548820, 25.301067),
-        ("A6", 72.971385, 32.082698, 55.449292),
+        ("A0", 25.0, 27.0, 7.0),
+        ("A1", 16.0, 23.0, 68.0),
+        ("A2", 34.0, 17.0, 68.0),
+        ("A3", 14.0, 46.0, 11.0),
+        ("A4", 60.0, 12.0, 69.0),
+        ("A5", 11.0, 85.0, 88.0),
+        ("A6", 26.0, 48.0, 76.0),
     ]:
         model.add_actor(name, position=pos, capability=cap, salience=sal)
     return model
@@ -1076,6 +1097,9 @@ def test_co_located_actors_cannot_create_phantom_conflicts() -> None:
     # Two pairs share positions. Before the co-location guard, ulp noise
     # produced accepted 75 -> 75 "conflicts" that pinned A1 and blocked real
     # moves; the forecast was 0.0 or 19.359 depending on insertion order.
+    # The EU tie tolerance now stops them too, so either guard alone
+    # suffices: with both off, 48 zero-shift conflicts get through across
+    # the 24 orders and the forecast is 33.778.
     spec = [
         ("A0", 0.0, 22.0, 54.0),
         ("A1", 75.0, 35.0, 29.0),
@@ -1092,25 +1116,32 @@ def test_co_located_actors_cannot_create_phantom_conflicts() -> None:
         for round_result in result["rounds"]:
             for offer in round_result["accepted_offers"]:
                 assert offer["shift"] != 0.0
-    assert runs[0]["final_median_position"] == pytest.approx(28.382, abs=1e-3)
+    assert runs[0]["final_median_position"] == pytest.approx(43.95, abs=1e-3)
 
 
 def test_condorcet_margin_noise_cannot_override_lower_position_tiebreak() -> None:
     # No co-location at the start; later rounds hit head-to-head vote ties
-    # whose margins are equal in exact arithmetic. Raw float comparison let
-    # insertion order pick 13.587, 14.287, 30.0 or 90.0 as the forecast.
+    # whose margins are equal in exact arithmetic. Compared exactly
+    # (SHARE_TIE_TOLERANCE = 0), insertion order gives five different median
+    # paths here, ending at 59.632 or 60.0. At Q = 1, so the no-challenge
+    # utilities can't retire the fixture: the Q = 0.5 one used through 0.9.1
+    # stopped meeting such ties when they followed BDM.
     spec = [
-        ("A0", 0.0, 10.0, 40.0),
-        ("A1", 20.0, 20.0, 80.0),
-        ("A2", 30.0, 40.0, 50.0),
-        ("A3", 90.0, 80.0, 50.0),
+        ("A0", 10.0, 20.0, 20.0),
+        ("A1", 40.0, 70.0, 60.0),
+        ("A2", 60.0, 80.0, 80.0),
+        ("A3", 70.0, 90.0, 20.0),
     ]
-    medians = {
-        tuple(_orders_model(spec, order, q=0.5).run(num_rounds=8)["median_positions"])
-        for order in itertools.permutations(range(len(spec)))
-    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        medians = {
+            tuple(
+                _orders_model(spec, order, q=1.0).run(num_rounds=8)["median_positions"]
+            )
+            for order in itertools.permutations(range(len(spec)))
+        }
     assert len(medians) == 1
-    assert next(iter(medians))[-1] == pytest.approx(30.0)
+    assert next(iter(medians))[-1] == pytest.approx(59.632)
 
 
 def test_compromise_and_capitulation_movement_formulas() -> None:
@@ -1421,8 +1452,10 @@ def test_eec9_mirrored_misses_the_round_6_collapse() -> None:
     Section 5, "Offer selection"), and EEC-9 shows it at Q = 1: mirrored, the
     run matches through round 3, but Belgium takes France's compromise in
     round 4 instead of Germany's, so the median holds at 10 through round 7
-    and ends at about 8.2 against the paper's 9.6. At Q = 0.5 the mirrored
-    run is identical to the original."""
+    and ends at about 8.2 against the paper's 9.6. At Q = 0.5 the two part
+    from round 1: the original cycles between 7 and 9.532, while the mirrored
+    run reaches 10 in round 2 and holds there from round 4. (Under Scholz's
+    sum form, which engines before 0.10.0 used, the Q = 0.5 runs matched.)"""
     original = _emissions_model().run(num_rounds=8)["median_positions"]
     mirrored = _mirrored_emissions_medians(1.0)
     assert mirrored[:4] == pytest.approx(original[:4], abs=1e-9)
@@ -1431,7 +1464,10 @@ def test_eec9_mirrored_misses_the_round_6_collapse() -> None:
     assert mirrored[8] == pytest.approx(8.21, abs=0.01)
 
     at_half = _emissions_model(q=0.5).run(num_rounds=8)["median_positions"]
-    assert _mirrored_emissions_medians(0.5) == pytest.approx(at_half, abs=1e-9)
+    assert at_half == pytest.approx([7.0, 9.532] * 4 + [7.0], abs=1e-9)
+    assert _mirrored_emissions_medians(0.5) == pytest.approx(
+        [7.0, 7.0, 10.0, 7.0, 10.0, 10.0, 10.0, 10.0, 10.0], abs=1e-9
+    )
 
 
 def test_status_quo_probability_sensitivity_changes_results() -> None:
@@ -1644,15 +1680,16 @@ def test_export_values_match_the_run(
     """Every exported value is the run's own, not just a key that exists.
 
     The fixtures differ on every flag: the two-actor model never moves and
-    converges at once, while EEC-9 at Q=0.5 is still moving after two rounds
-    with its median far from its mean. So hardcoding a flag, exporting the
-    starting positions, or exporting the weighted mean as the prediction
-    fails at least one of them.
+    converges at once, while EEC-9 at Q=0.5 is still moving after three
+    rounds with its median (9.532) far from its mean (about 7.3) and from
+    where it started (7). So hardcoding a flag, exporting the starting
+    positions, or exporting the weighted mean as the prediction fails at
+    least one of them.
     """
     model = build()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
-        results = model.run_all_scenarios(num_rounds=2)
+        results = model.run_all_scenarios(num_rounds=3)
     exported = json.loads(model.export_model(results))
 
     def round_trip(value: object) -> object:

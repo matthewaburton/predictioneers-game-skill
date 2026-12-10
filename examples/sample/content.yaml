@@ -34,9 +34,9 @@ situation:
     - number: "2"
       label: "Q-sensitivity sweeps"
       description: "Re-runs at Q=0.3 and Q=0.7 to bound the prediction against the assumption that the analyst correctly identified the operational band."
-    - number: "0.76"
+    - number: "0.80"
       label: "Polarization index"
-      description: "Final-round dispersion of actor positions on a 0-1 scale. High polarization reflects the hardline factions pulling their soft counterparts all the way to the bloc extremes (5 on the loyalist side, 95 on the rebel side), leaving only the institutional center actors near the median."
+      description: "Final-round dispersion of actor positions on a 0-1 scale. High polarization reflects the hardline factions pulling their soft counterparts all the way to the bloc extremes (5 on the loyalist side, 100 on the rebel side), leaving only the institutional center actors near the median."
 
 framework:
   paragraphs:
@@ -69,21 +69,21 @@ dynamics_section:
     institutional arbiter holds the median at 50.
   round_narratives:
     - "Initial positions, before any bargaining. Two organized blocs mirror each other across the institutional center: hardline and soft loyalists at 5 and 25, hardline and soft rebels at 95 and 60. The cabinet moderate (45) and institutional arbiter (50) anchor the structural median; the external spoiler sits at the upper endpoint with limited but escalable leverage."
-    - "Round 1. The hardline factions exploit their offers. HardLoyalists pulls the Incumbent from 10 down to 5 (conflict). HardRebels pulls the Challenger from 85 up to 95 (conflict). HardLoyalists pulls SoftLoyalists partway down (compromise, 25 to 17). UnionBloc capitulates to the Challenger and shifts from 70 to 85. HardRebels pulls the ExternalSpoiler from 100 down to 95 (conflict). The Condorcet median holds at 50; the weighted mean ticks to 53.5."
-    - "Round 2. Polarization completes. HardLoyalists finishes pulling SoftLoyalists all the way to 5 (conflict). Challenger pulls UnionBloc the rest of the way to 95 (conflict). UnionBloc, now at 95, pulls the ExternalSpoiler back down to 85 (conflict). Median still 50; mean 53.15."
-    - "Round 3. Final shake-out. Challenger pulls the ExternalSpoiler from 85 back to 95 (conflict). The system reaches numerical equilibrium after this round. Median 50; mean 53.65."
-    - "Round 4. The system is at equilibrium: no further accepted moves. Final clusters are well-separated: a three-actor loyalist bloc at 5 (Incumbent, HardLoyalists, SoftLoyalists), a moderate center at 45/50 (CabinetModerate, InstitutionalArbiter), a lone SoftRebels at 60, and a four-actor rebel bloc at 95 (Challenger, HardRebels, UnionBloc, ExternalSpoiler)."
+    - "Round 1. The hardline factions exploit their offers. HardLoyalists pulls the Incumbent from 10 down to 5 (conflict). HardRebels pulls the Challenger from 85 up to 95 (conflict). SoftLoyalists capitulates to the Incumbent and shifts from 25 to 10. The ExternalSpoiler pulls HardRebels from 95 to 100 (conflict). UnionBloc capitulates to the Challenger and shifts from 70 to 85, and the Challenger pulls the ExternalSpoiler from 100 down to 85 (conflict). The Condorcet median holds at 50; the weighted mean ticks to 52.9."
+    - "Round 2. Polarization deepens. HardRebels pulls the Challenger the rest of the way to 100 (conflict). HardLoyalists pulls SoftLoyalists all the way to 5 (conflict). The Challenger pulls both UnionBloc and the ExternalSpoiler from 85 to 95 (conflict). Median still 50; mean 54.86."
+    - "Round 3. Final shake-out. The Challenger pulls UnionBloc and the ExternalSpoiler from 95 to 100 (conflict). The system reaches numerical equilibrium after this round. Median 50; mean 55.6."
+    - "Round 4. The system is at equilibrium: no further accepted moves. Final clusters are well-separated: a three-actor loyalist bloc at 5 (Incumbent, HardLoyalists, SoftLoyalists), a moderate center at 45/50 (CabinetModerate, InstitutionalArbiter), a lone SoftRebels at 60, and a four-actor rebel bloc at 100 (Challenger, HardRebels, UnionBloc, ExternalSpoiler)."
     - "Round 5. Positions stable. Showing this round confirms the round 4 convergence is genuine rather than transient."
     - "Round 6. Stable. The bargaining has burned through all profitable offers. Every remaining potential challenge is either too weak (target rejects) or symmetric (no enforcer)."
     - "Round 7. Stable. Beyond convergence, the equilibrium is robust under continued iteration."
-    - "Round 8. Final state. The BDM forecast (median) sits at 50.0; the diagnostic weighted mean sits at 53.65. The gap reflects the rebel-side actors clustered at 95 with slightly greater aggregate weight than the loyalist-side actors at 5."
+    - "Round 8. Final state. The BDM forecast (median) sits at 50.0; the diagnostic weighted mean sits at 55.6. The gap reflects the rebel-side actors clustered at 100 with greater aggregate weight than the loyalist-side actors at 5."
   key_finding: |
     The institutional arbiter pins the Condorcet median at 50.0 throughout all eight rounds,
-    even as the surrounding field polarizes sharply: hardline factions pull their soft
-    counterparts entirely to the bloc extremes within two rounds. A polarization index of
-    0.76 (vs. 0.0 for full agreement and 1.0 for maximum spread) captures the resulting
-    split: three loyalist-side actors at 5, two centrists near 50, and four rebel-side
-    actors at 95. The substantive question is whether the institutional center can actually
+    even as the surrounding field polarizes sharply: within three rounds the hardline
+    factions pull SoftLoyalists, UnionBloc and the ExternalSpoiler to the bloc extremes. A
+    polarization index of 0.80 (vs. 0.0 for full agreement and 1.0 for maximum spread)
+    captures the resulting split: three loyalist-side actors at 5, two centrists near 50, and
+    four rebel-side actors at 100. The substantive question is whether the institutional center can actually
     <em>enforce</em> the structural median against this kind of bipolar pressure — something
     the model cannot decide and that the scenarios below probe.
   key_finding_caveat: |
@@ -93,8 +93,8 @@ dynamics_section:
     Treat the 50.0 result as conditional on a credible center, not as an unconditional
     forecast.
   closing_paragraphs:
-    - "Three persistent clusters are the defining feature of this baseline: a loyalist bloc at 5, an institutional center at 45/50, and a rebel bloc at 95. Hard factions on both flanks pull their moderate counterparts all the way to the bloc extreme rather than to a negotiated middle. SoftRebels alone at 60 is the only actor not swallowed into a bloc extreme. A polarization index of 0.76 reflects this near-maximal split."
-    - "Read the convergence number with care. The median's stability at 50.0 reflects the structural weight of the institutional arbiter rather than an emergent agreement among the actors: the arbiter holds the balance of power, and neither side of it reaches half. Shift enough power across that line and the median moves, whether through a loss of legitimacy the model does not endogenize, through outside pressure, which the External Intervention scenario below tests, or because the research overrated the loyalist camp, which the Loyalist Camp Overrated scenario tests. The hold also rests on how the engine reads a tie that the model's source paper leaves open: under the other reading the median swings between 45 and 60 for three rounds and then holds at 60 (see the model cautions)."
+    - "Three persistent clusters are the defining feature of this baseline: a loyalist bloc at 5, an institutional center at 45/50, and a rebel bloc at 100. Hard factions on both flanks pull their moderate counterparts all the way to the bloc extreme rather than to a negotiated middle. SoftRebels alone at 60 is the only flank actor not swallowed into a bloc extreme. A polarization index of 0.80 reflects this near-maximal split."
+    - "Read the convergence number with care. The median's stability at 50.0 reflects the structural weight of the institutional arbiter rather than an emergent agreement among the actors: the arbiter holds the balance of power, and neither side of it reaches half. Shift enough power across that line and the median moves, whether through a loss of legitimacy the model does not endogenize, through outside pressure, which the External Intervention scenario below tests, or because the research overrated the loyalist camp, which the Loyalist Camp Overrated scenario tests."
 
 scenarios_section:
   intro: "Four scenarios test the robustness of the baseline. The first two each change one actor while holding everything else constant. The last two change no event: each moves one camp's estimates together, to test an error shared across a camp, which the model runs at the top of the page leave out because they vary each estimate on its own. The point is not to enumerate every possibility but to identify which structural moves shift the outcome materially."
@@ -106,38 +106,34 @@ scenarios_section:
     "Rebel Resolve Overrated": "Rebel Resolve"
   scenario_caveats:
     "External Intervention": "This result is a threshold, not a forecast of 60. The outcome stays at 50 while the spoiler's capability is 49.6 or less and jumps to 60 at 49.7 or more, so the scenario's value of 50 sits just past the line. Capability +15 is a stand-in for a coordinated diplomatic-plus-economic push; whether real pressure clears the line matters more than its exact size."
-    "Loyalist Defection": "The model treats SoftLoyalists moving from 25 to 40 as exogenous. In practice that move is triggered by signals (polling, capital flight, peer pressure) the model does not represent — the scenario's interest is in what happens after the move, not in predicting whether it occurs. Like the baseline, it ends at 60 under the other reading of the model's open tie."
-    "Loyalist Camp Overrated": "This scenario tests the research, not an event. The outcome moves to 60 with a cut of 4 points to each loyalist capability estimate (a cut of 3 leaves it at 50), well inside the ranges the model runs draw each estimate from. It stays in the negotiated-transition band under both readings. A shared error doesn't always stay in its band: see Rebel Resolve."
-    "Rebel Resolve Overrated": "This scenario tests the research, not an event, and keeps every rebel-side salience estimate inside its range. Under the engine's reading SoftRebels joins the rebel bloc at 95 and the institutional arbiter still holds the median at 50. Under the strict reading the median climbs to 79.3 by round 3 and stays there, in the challenger-leads band: a shared error of 5 salience points takes that reading out of the negotiated-transition band."
+    "Loyalist Defection": "The model treats SoftLoyalists moving from 25 to 40 as exogenous. In practice that move is triggered by signals (polling, capital flight, peer pressure) the model does not represent — the scenario's interest is in what happens after the move, not in predicting whether it occurs."
+    "Loyalist Camp Overrated": "This scenario tests the research, not an event. The outcome moves to 60 with a cut of 4 points to each loyalist capability estimate (a cut of 3 leaves it at 50), well inside the ranges the model runs draw each estimate from. It stays in the negotiated-transition band."
+    "Rebel Resolve Overrated": "This scenario tests the research, not an event, and keeps every rebel-side salience estimate inside its range. A shared overstatement of 5 salience points changes no outcome: every actor ends where it does in the baseline, and the institutional arbiter holds the median at 50."
 
 prediction:
   range: "45–65"
   range_low: 45.0
   range_high: 65.0
-  range_label: "The baseline holds at 50 under the engine's reading of a rule the model's source paper leaves open, and ends at 60 under the other. External pressure that lifts the spoiler's capability from 35 to 49.7 or more also tips the outcome to 60, and so does cutting every loyalist capability estimate by 4 points or more. Both values are an actor's unmoved starting position, so the outcome is known no more precisely than those positions are: the low end, 45, is the bottom of the institutional arbiter's position range (45–55), and the high end, 65, the top of SoftRebels' (55–65). One output falls outside: the strict reading of the Rebel Resolve Overrated scenario, 79.3, which the confidence allows for."
+  range_label: "The baseline holds at 50, where the institutional arbiter sits. External pressure that lifts the spoiler's capability from 35 to 49.7 or more tips the outcome to 60, and so does cutting every loyalist capability estimate by 4 points or more. Both values are an actor's unmoved starting position, so the outcome is known no more precisely than those positions are: the low end, 45, is the bottom of the institutional arbiter's position range (45–55), and the high end, 65, the top of SoftRebels' (55–65)."
   items:
-    - "Across 200 model runs, each drawing every estimate and Q from the analyst's ranges, every run lands in the negotiated-transition band (35–65) under the engine's reading of the model's open tie rule. Under the strict reading 66% do, about a tenth land higher, and about a quarter keep moving between bands."
-    - "The 50 depends on a modeling choice. The source paper does not say how an actor scores leaving alone a rival who already sits at the median; under the engine's reading the median never leaves 50, and under the other it settles at 60. Nothing published settles which reading is right, so the forecast range spans both."
-    - "A soft-loyalist defection (SoftLoyalists shifting from 25 to 40) does not move the median (still 50.0), but the now-larger loyalist bloc pulls the CabinetModerate all the way down to 5 in addition to swallowing SoftLoyalists. The InstitutionalArbiter still anchors the median; the weighted mean drops to 49.4 as the loyalist bloc gains numerical weight."
-    - "External pressure moves the outcome only past a threshold. Raising the ExternalSpoiler's capability from 35 leaves the median at 50 up to 49.6; from 49.7 it is 60. The jump happens at the starting positions, before any bargaining: enough power then sits above 50 to move the weighted median from the arbiter to SoftRebels. During bargaining the CabinetModerate and InstitutionalArbiter are pulled down to the loyalist bloc at 5, which leaves the loyalist side just short of half the power, so 60 holds by 0.03% of it. A 5-point change to the capability or salience of any one of the ten actors tips it, and every such change we re-ran settled back at 50. Treat 60 as the far side of a tipping point, not a stable second forecast."
-    - "Errors shared across a camp, which the model runs leave out because they vary each estimate on its own, can move the outcome. If the research overrates all three loyalist actors' capability, the outcome moves to 60 under both readings (a cut of 4 points each is enough), within its band. If it overrates the rebels' resolve by 5 salience points each, the engine's reading stays at 50, but the strict reading ends at 79.3, in the challenger-leads band."
+    - "Across 200 model runs, each drawing every estimate and Q from the analyst's ranges, 99% land in the negotiated-transition band (35–65); the other 1% keep moving between bands."
+    - "A soft-loyalist defection (SoftLoyalists shifting from 25 to 40) does not move the median (still 50.0). It takes SoftLoyalists out of the loyalist bloc, where it ends at 5 in the baseline, and leaves it at 40 beside the CabinetModerate at 45, while the rebel side consolidates at 100 as before. The InstitutionalArbiter still anchors the median; the weighted mean rises to 57.9 because the loyalist bloc is smaller."
+    - "External pressure moves the outcome only past a threshold. Raising the ExternalSpoiler's capability from 35 leaves the median at 50 up to 49.6; from 49.7 it is 60. The jump happens at the starting positions, before any bargaining: enough power then sits above 50 to move the weighted median from the arbiter to SoftRebels. During bargaining the CabinetModerate pulls the InstitutionalArbiter down to 45, which leaves the actors below 60 just short of half the power, so 60 holds by 0.03% of it. A 5-point change to the capability or salience of any one of the ten actors tips it, and every such change we re-ran settled back at 50. Treat 60 as the far side of a tipping point, not a stable second forecast."
+    - "Errors shared across a camp, which the model runs leave out because they vary each estimate on its own, can move the outcome. If the research overrates all three loyalist actors' capability, the outcome moves to 60 (a cut of 4 points each is enough), within its band. If it overrates the rebels' resolve by 5 salience points each, nothing changes: every actor ends where it does in the baseline."
     - "The median stays at 50.0 at both neighboring Q values tested, Q=0.3 and Q=0.7, and the model runs draw Q from 0.35 to 0.65. Two values cannot show that the forecast is independent of Q; a finer sweep would be needed before calling it structural."
-  confidence_pct: 50
-  confidence_note: "The analyst's judgment, not a model output: 50% that the outcome falls between 45 and 65. The model's runs land in that range in 100% of runs under the engine's reading and 61% under the strict one. Neither reading has a benchmark, so the anchor is their midpoint, about 80%, though the range is much likelier under the engine's reading than the strict one. The 50% sits about 30 points below it for two things the runs can't see. A shared overstatement of rebel resolve by 5 salience points takes the strict reading to 79.3, outside the range; the runs draw each estimate on its own, so they leave that error out (about 20 points). The model also leaves out escalation and violence (about 10 points)."
+  confidence_pct: 75
+  confidence_note: "The analyst's judgment, not a model output: 75% that the outcome falls between 45 and 65. The model's runs land in that range in 99% of runs, which is the anchor. The 75% sits about 25 points below it for two things the runs can't see. The model leaves out escalation and violence (about 10 points). It also holds every capability constant across rounds, though a crisis can shift capability fast, and the part of the model that weighs leaving a rival alone, which matters below Q = 1, has no published benchmark (about 15 points)."
   bottom_line: |
     On 30 June 2027 the crisis most likely stands between 45 and 65, a negotiated
-    transition, while the institutional arbiter retains legitimacy. Every model run lands in the
-    negotiated-transition band (35–65) under the engine's reading of a rule the model's source
-    paper leaves open; under the other, 66% do and about a quarter keep moving between
-    bands. Inside the band the outcome is 50 or 60: 50 under the engine's reading, 60 under
-    the other, and 60 if external
-    pressure lifts the spoiler's capability from 35 to about 50 or the research overrated the
-    whole loyalist camp. If it overrated the rebels' resolve instead, the other reading leaves
-    the band for 79.3. Polarization is sharp throughout (0.76+ in every scenario).
+    transition, while the institutional arbiter retains legitimacy. 99% of model runs land in
+    the negotiated-transition band (35–65); the rest keep moving between bands. Inside the
+    band the outcome is 50, or 60 if external pressure lifts the spoiler's capability from 35
+    to about 50 or the research overrated the whole loyalist camp. Polarization is sharp
+    throughout (0.74 or more in every scenario).
   caveats:
     - "Parameter estimates are illustrative analytical judgments authored for the sample, not measurements from a real situation."
     - "Capability is held constant across rounds. In a real crisis, capability can degrade rapidly (capital flight, security-service defections, sanctions enforcement) or escalate suddenly (foreign intervention)."
     - "The model does not endogenize loss of institutional legitimacy. If the arbiter is openly defied mid-crisis, the structural median anchor is lost (below a capability of about 41 the median moves to 60) and the model's central finding evaporates."
     - "No escalation thresholds are modeled. Violence, mass mobilization, and external military intervention are not represented as discrete states."
-    - "Below a status-quo probability of 1 the model depends on a rule its source paper leaves open, and the two readings give 50 and 60 here. This open reconstruction has no published benchmark for that part of the model."
+    - "Below a status-quo probability of 1 the model weighs what each actor expects from leaving a rival alone. This open reconstruction follows Bueno de Mesquita's own 1985 formula for that, where its source paper departs from it, and no published benchmark tests that part of the model: the source paper's worked example runs at Q = 1."
     - "The sample is a teaching artifact. Numerical outputs are perishable and must not be cited as a forecast of any real situation."

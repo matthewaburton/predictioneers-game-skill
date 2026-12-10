@@ -62,6 +62,9 @@ The original predictive model is described in Bueno de Mesquita's 2009 book
 The predictive engine within the `predictioneers-game` skill implements the
 mature open-literature reconstruction described by Scholz, Calbert & Smith in
 their 2011 paper [*Unravelling Bueno De Mesquita's Group Decision Model*](https://www.scitepress.org/papers/2011/31215/31215.pdf).
+In one place it follows Bueno de Mesquita over the paper: the utility an actor
+expects from leaving a rival alone uses his own 1985 formula, which the paper
+quotes and then replaces for a reason that doesn't hold.
 The skill's [methodology documentation](skill/references/methodology.md)
 provides details on interpretation choices for Q (status-quo probability),
 zero-denominator probabilities, tie handling, and offer selection. It also
@@ -76,18 +79,17 @@ Two are degeneracy warnings (`NO_DISAGREEMENT`,
 a flagged run unless overridden. Five are cautions (`TOTAL_CONVERGENCE`,
 `LOW_POLARIZATION`, `UNSTABLE_MEDIAN`, `KNIFE_EDGE_MEDIAN`,
 `TIE_RULE_SENSITIVE`): the report shows them next to the forecast, which
-should then be read as a judgment call, a range or a threshold. Tie-rule
-sensitivity matters most: below Q = 1 the paper leaves open how a tie is
-read, and the other reading changes most forecasts, so every run reports
-both. The report leads with the share of model runs, each drawing every input
-from the range the analyst gave it, that land in each of the question's
-bands, under both readings (settled there, or still moving but never
-leaving the band). Each run draws every estimate on its own, so an
-error shared across a whole camp isn't in those shares; a scenario that moves
-the camp together tests it. Together with the Q sweep, the scenarios and the mirrored-axis check,
-that often leaves a range too wide to name one outcome (in random test casts
-at Q = 0.5, about a third of ranges were 50 points or wider); the skill then
-says the model can't call it and leads with what the runs agree on. The other
+should then be read as a judgment call, a range or a threshold. Below Q = 1
+the paper leaves open how a tie is read; under Bueno de Mesquita's formula
+both readings give the same run, and every run re-checks that. The report
+leads with the share of model runs, each drawing every input from the range
+the analyst gave it, that land in each of the question's bands (settled
+there, or still moving but never leaving the band). Each run draws every
+estimate on its own, so an error shared across a whole camp isn't in those
+shares; a scenario that moves the camp together tests it. Together with the
+Q sweep, the scenarios and the mirrored-axis check, that can leave a range
+too wide to name one outcome; the skill then says the model can't call it
+and leads with what the runs agree on. The other
 four are diagnostics the analyst checks by hand.
 
 ### Agent Skill Packaging

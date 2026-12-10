@@ -53,10 +53,16 @@ Named ambiguity decisions:
 * ``Q`` is configurable and must be chosen explicitly.
 * All distances use the fixed issue denominator ``issue_max - issue_min``
   rather than observed actor spread.
+* The no-challenge utilities ``U_b`` and ``U_w`` follow Bueno de
+  Mesquita (1985), the change in ``i``'s distance to ``j`` when ``j``
+  moves to the median, not Scholz's eqs. (18)-(23), which sum the two
+  distances. BDM's printed sign makes a move toward ``i`` a loss; the
+  engine reads it as a gain.
 * ``T`` is 1 when the median ``mu`` is at least as close to actor ``i``
   as the target is (``abs(x_i - mu) <= abs(x_i - x_j)``), so an exact
-  tie gives ``T = 1``. Scholz et al. leave the tie open; every run
-  measures its effect with ``_tie_rule_check()``.
+  tie gives ``T = 1``. Scholz et al. leave the tie open, but under BDM's
+  utilities a tie is no change and scores ``U_sq`` either way;
+  ``_tie_rule_check()`` re-runs every run under ``T = 0`` as a guard.
 * Equal Condorcet margins choose the lower position.
 * Ties are ties on every scale. Distances and positions are compared as
   shares of the issue range, and those within ``SHARE_TIE_TOLERANCE``
@@ -283,15 +289,18 @@ class TieRuleCheck(TypedDict):
     open, and every challenge against an actor at the median is one. The
     engine reads it as ``T = 1``; this check re-runs the same starting
     positions with ``T = 0`` for the same rounds, then as many again on a
-    copy, as ``MedianStability`` does, because the strict reading often
-    has not settled by the last exported round. ``strict_min`` and
+    copy, as ``MedianStability`` does, so that a strict run still moving at
+    the last exported round shows its whole span. ``strict_min`` and
     ``strict_max`` cover its median from the last exported round on, and
     ``strict_stable`` applies the ``median_stability`` test to that span.
-    ``max_difference`` is the largest gap between the forecast and the
-    span, and ``sensitive`` is true when it exceeds ``TIE_RULE_TOLERANCE``
-    of the issue range, so an unsettled strict run that merely stops near
-    the forecast still counts. ``applies`` is false at ``Q = 1``, where
-    ``T`` has no effect; the strict values are then the run's own.
+    ``max_difference`` is how far that span reaches beyond the run's own
+    ``median_stability`` span (the larger gap between their lows or their
+    highs), and ``sensitive`` is true when it exceeds ``TIE_RULE_TOLERANCE``
+    of the issue range. ``applies`` is false at ``Q = 1``, where ``T`` has
+    no effect; the strict values are then the run's own. Since 0.10.0 the
+    engine's no-challenge utilities follow BDM (1985), under which a tie
+    scores ``U_sq`` whatever ``T`` is, so the strict run matches the run
+    and ``sensitive`` stays false; the check is kept as a guard.
     """
 
     applies: bool
@@ -558,9 +567,9 @@ UNSTABLE_MEDIAN_TOLERANCE = 0.05
 #: Size, in points, of the one-actor capability or salience change tested
 #: for KNIFE_EDGE_MEDIAN.
 KNIFE_EDGE_PARAMETER_STEP = 5.0
-#: When the strict reading of the no-challenge tie puts the median more
-#: than this share of the range from the forecast, at the last exported
-#: round or in the extra rounds after it, the run is TIE_RULE_SENSITIVE.
+#: When the strict reading of the no-challenge tie reaches more than this
+#: share of the range beyond the run's own median span (the last exported
+#: round and the extra rounds after it), the run is TIE_RULE_SENSITIVE.
 TIE_RULE_TOLERANCE = 0.05
 
 # Tie tolerances. Equal in exact arithmetic is not equal in floating point:
@@ -1116,23 +1125,37 @@ class BDMModel:
     ) -> UtilityBundle:
         """Calculate U_s, U_f, U_b, U_w, U_sq and the T indicator.
 
-        Scholz et al. (2011), appendix step 4.
-        Equations (with d = |x_i - x_j| / issue_range and
-        d_b = (|x_i - mu| + |x_i - x_j|) / issue_range):
+        Scholz et al. (2011), appendix step 4, except U_b and U_w, which
+        follow Bueno de Mesquita (1985) rather than Scholz's eqs. (18)-(23).
+        Equations (with d = |x_i - x_j| / issue_range, the target's distance
+        now, and d_mu = |x_i - mu| / issue_range, its distance once it has
+        moved to the median):
 
-            U_s  = 2 - 4 * clamp(0.5 - 0.5  * d  ) ** r_i
-            U_f  = 2 - 4 * clamp(0.5 + 0.5  * d  ) ** r_i
-            U_b  = 2 - 4 * clamp(0.5 - 0.25 * d_b) ** r_i
-            U_w  = 2 - 4 * clamp(0.5 + 0.25 * d_b) ** r_i
+            U_s  = 2 - 4 * clamp(0.5 - 0.5 * d) ** r_i
+            U_f  = 2 - 4 * clamp(0.5 + 0.5 * d) ** r_i
+            U_b  = 2 - 4 * clamp(0.5 - 0.5 * |d - d_mu|) ** r_i
+            U_w  = 2 - 4 * clamp(0.5 + 0.5 * |d - d_mu|) ** r_i
             U_sq = 2 - 4 * (0.5 ** r_i)
             T    = 1 if |x_i - mu| <= |x_i - x_j| else 0
 
-        Scholz's cases don't cover the tie; ``<=`` resolves it to ``T = 1``
-        (methodology ledger, "No-challenge T at ties"). ``run()`` measures
-        how much the forecast depends on that with ``_tie_rule_check()``.
-        The two distances are compared as shares of the issue range with
-        `_ties`, so a tie is a tie on every scale: with raw floats, rounding
-        noise settled it on scales that can't store the positions exactly.
+        BDM's utility for the target's uncoerced move measures the change
+        in `i`'s distance to `j` that the move brings, so the no-challenge
+        term ``T U_b + (1 - T) U_w`` is ``2 - 4 * (0.5 - 0.5 * (d - d_mu))
+        ** r_i``: above U_sq when the move brings `j` closer, below it when
+        the move takes `j` away. Scholz et al. quote BDM's equation with its
+        bracket as their eq. (17), then replace it with a sum of the two
+        distances, for a reason that holds only without the bracket; BDM's
+        printed sign makes a move toward `i` a loss, which the engine reads
+        the other way (methodology ledger, "Better and worse utilities").
+
+        A tie, ``|x_i - mu| == |x_i - x_j|``, is no change, so U_b and U_w
+        both equal U_sq there and the open question of how to score it
+        (``T`` at the tie, methodology ledger "No-challenge T at ties") has
+        no effect: ``_tie_rule_check()`` re-runs the strict reading anyway,
+        as a guard. The two distances are compared as shares of the issue
+        range with `_ties`, so a tie is a tie on every scale: with raw
+        floats, rounding noise settled it on scales that can't store the
+        positions exactly.
 
         U_s/U_f are `i`'s utilities for success/failure of a challenge
         against `j`. U_b/U_w are utilities for being on the better/worse
@@ -1143,18 +1166,20 @@ class BDMModel:
         i_pos = actors[perspective]["pos"]
         j_pos = actors[target]["pos"]
         distance = abs(i_pos - j_pos) / self.issue_range
-        better_distance = (abs(i_pos - median) + abs(i_pos - j_pos)) / self.issue_range
         median_share = abs(i_pos - median) / self.issue_range
         tied = _ties(median_share, distance)
         if self._strict_no_challenge_tie:
             t_better = 1 if median_share < distance and not tied else 0
         else:
             t_better = 1 if median_share < distance or tied else 0
+        # How far the move to the median brings j toward i (or takes it
+        # away); a tie is no change, so U_b and U_w meet at U_sq exactly.
+        change = 0.0 if tied else abs(distance - median_share)
 
         success = 2.0 - 4.0 * self._distance_base(0.5 - 0.5 * distance) ** risk
         failure = 2.0 - 4.0 * self._distance_base(0.5 + 0.5 * distance) ** risk
-        better = 2.0 - 4.0 * self._distance_base(0.5 - 0.25 * better_distance) ** risk
-        worse = 2.0 - 4.0 * self._distance_base(0.5 + 0.25 * better_distance) ** risk
+        better = 2.0 - 4.0 * self._distance_base(0.5 - 0.5 * change) ** risk
+        worse = 2.0 - 4.0 * self._distance_base(0.5 + 0.5 * change) ** risk
         status_quo = 2.0 - 4.0 * (0.5**risk)
         return {
             "success": success,
@@ -1847,13 +1872,18 @@ class BDMModel:
         where the two readings are one, the strict span is the run's span.
 
         Scholz's cases leave open whether a challenger scores an uncoerced
-        move by a target at the median as a success (``T = 1``, the
-        engine's reading) or a failure (``T = 0``). Every challenge against
-        the median actor is such a tie, so below ``Q = 1`` the reading can
-        decide the forecast: on random 5-12 actor casts at ``Q = 0.5`` it
-        moved the final median by more than 5 points in about two thirds of
-        cases (methodology ledger). No benchmark settles it, so each run
-        reports both medians rather than trusting one.
+        move by a target at the median as a better (``T = 1``, the engine's
+        reading) or a worse outcome (``T = 0``). Under Scholz's eqs.
+        (18)-(23), which engines before 0.10.0 used, the reading moved the
+        final median by more than 5 points on about two thirds of random
+        casts at ``Q = 0.5``. Under BDM's utilities a tie is no change and
+        scores ``U_sq`` either way, so the two runs are the same; the check
+        stays as a guard on that.
+
+        ``max_difference`` is how far the strict run's span reaches beyond
+        this run's own span, the larger of the gaps between their lows and
+        between their highs. Measured from the final median instead, a run
+        whose median keeps moving would differ from itself.
         """
         forecast = median_positions[-1]
         if self.status_quo_probability >= 1.0:
@@ -1872,13 +1902,16 @@ class BDMModel:
             strict_actors, _, _, strict_medians, _ = self._simulate(
                 deepcopy(initial_actors), num_rounds
             )
-            # The strict reading often keeps moving, so its last exported
-            # median alone can be wherever it happened to stop.
+            # A strict run that keeps moving would otherwise be judged by
+            # wherever its last exported median happened to stop.
             span = self._median_stability(strict_actors, num_rounds, strict_medians[-1])
         finally:
             self._strict_no_challenge_tie = False
         max_difference = round(
-            max(abs(span["min"] - forecast), abs(span["max"] - forecast)), 3
+            max(
+                abs(span["min"] - stability["min"]), abs(span["max"] - stability["max"])
+            ),
+            3,
         )
         return {
             "applies": True,
@@ -2077,11 +2110,13 @@ class BDMModel:
                 f"TIE_RULE_SENSITIVE: the final median is {forecast:g}, but "
                 "under the other reading of the no-challenge tie, which "
                 "Scholz et al. leave open (whether a challenger scores an "
-                "uncoerced move by a target at the median as a success or a "
-                f"failure), it is {tie_check['strict_final_median']:g} "
-                f"(medians by round: {path}){settles}. No benchmark below "
-                "Q = 1 settles which reading is right: report both readings "
-                "and treat the outcome as depending on this modeling choice."
+                "uncoerced move by a target at the median as better or "
+                f"worse for it), it is {tie_check['strict_final_median']:g} "
+                f"(medians by round: {path}){settles}. The engine's "
+                "utilities score that tie the same either way, so the two "
+                "readings should agree and this difference is unexpected: "
+                "report both readings and treat the outcome as depending on "
+                "this modeling choice."
             )
         return cautions
 

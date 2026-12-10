@@ -76,7 +76,10 @@ if sys.version_info < (3, 11):  # noqa: UP036
     )
     raise SystemExit(60)
 
-METHODOLOGY_LABEL = "Scholz, Calbert & Smith (2011) BDM reconstruction"
+METHODOLOGY_LABEL = (
+    "Scholz, Calbert & Smith (2011) BDM reconstruction, with Bueno de Mesquita's "
+    "1985 no-challenge utilities"
+)
 
 
 def missing_dependency_message(package: str) -> str:

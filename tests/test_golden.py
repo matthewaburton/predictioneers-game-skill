@@ -5,7 +5,7 @@ oracle is ``test_scholz_2011_emissions_trajectory`` in test_bdm_engine.py.
 They exist so that any change to the dynamics shows up as a diff, including
 drift too small for the paper's tolerances and the branches the Q=1.0 oracle
 never runs: the no-challenge term, which Q=1.0 multiplies by zero, and
-capitulation, which EEC-9 accepts only below Q=1.0.
+capitulation, which the sample accepts in round 1 and the EEC-9 runs never do.
 
 Each golden records, for every run, each actor's position after every round
 and the offers accepted in each round as (target, challenger, offer_type).
