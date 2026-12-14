@@ -294,7 +294,8 @@ make sample
 ```
 
 The rendered HTML opens with the model's band shares, the two benchmarks
-and the analyst's call, and ends with a provenance footer that surfaces the skill version, run
+and the analyst's call (or, when most of the model's runs never settle, with
+the starting median, ahead of the shares), and ends with a provenance footer that surfaces the skill version, run
 timestamp, status-quo Q, a copy-pasteable citation block, and single-file
 `Download model.json` and `Download forecast_record.json` links (base64 data
 URIs). The forecast record holds the question, the resolution date, the
