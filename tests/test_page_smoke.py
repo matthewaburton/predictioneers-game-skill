@@ -280,9 +280,55 @@ def test_the_downloads_decode_to_the_model_and_the_record(
         record["provenance"]["input_fingerprint"] == sample.model["input_fingerprint"]
     )
     shares = sample.model["ensemble"]["band_shares"]
+    benchmark_shares = sample.model["ensemble"]["benchmark_shares"]
     for index, band in enumerate(record["bands"]):
         assert band["model_share"] == {
             "engine": shares["engine"][index],
             "strict": shares["strict"][index],
         }
+        assert band["benchmark_share"] == {
+            key: values[index] for key, values in benchmark_shares.items()
+        }
+    assert (
+        record["benchmarks"]["starting_median"]["point"]
+        == (sample.model["median_positions"][0])
+    )
     assert record["outcome"]["band"] is None
+
+
+def test_the_benchmarks_sit_beside_the_models_shares(
+    session: Session, sample: SamplePage
+) -> None:
+    page = session.page
+    ensemble = sample.model["ensemble"]
+    table = page.locator("#benchmarks .benchmark-table")
+    assert table.is_visible()
+    bands = sample.model["forecast"]["bands"]
+    body = table.locator("tbody tr:not(.benchmark-row-unsettled)")
+    assert body.count() == len(bands)
+    for index, band in enumerate(bands):
+        cells = [cell.inner_text() for cell in body.nth(index).locator("td").all()]
+        assert band["label"] in body.nth(index).locator("th").inner_text()
+        assert cells == [
+            _percent(ensemble["band_shares"]["engine"][index]),
+            _percent(ensemble["benchmark_shares"]["starting_median"][index]),
+            _percent(ensemble["benchmark_shares"]["weighted_mean"][index]),
+        ]
+    hero = page.locator("#heroBenchmarks").inner_text()
+    assert f"starting median {sample.model['median_positions'][0]:g}" in hero
+    assert page.locator("#roundsMovedNote").count() == 1
+
+
+def test_the_page_fits_a_phone(browser: Browser, sample: SamplePage) -> None:
+    context = browser.new_context(
+        reduced_motion="reduce", viewport={"width": 375, "height": 800}
+    )
+    page = context.new_page()
+    page.route(WEB, _refuse)
+    page.goto(sample.html.as_uri())
+    page.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+    # Nothing pushes the page wider than the screen; a wide table scrolls
+    # inside its own box instead.
+    width = page.evaluate("document.documentElement.scrollWidth")
+    context.close()
+    assert width <= 375

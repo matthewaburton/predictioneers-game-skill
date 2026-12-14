@@ -908,6 +908,33 @@ def _check_ensemble(
                 problems.append(
                     f"ensemble.outcomes.{field} must list true or false per draw."
                 )
+        # The benchmarks' per-draw values arrived in 0.10.0; older files
+        # leave them out and still render.
+        for field in ("start_median", "weighted_mean"):
+            values = outcome_map.get(field)
+            if values is not None and (
+                not _is_number_list(values)
+                or (draws is not None and len(cast("list[Any]", values)) != draws)
+            ):
+                problems.append(
+                    f"ensemble.outcomes.{field} must list one number per draw."
+                )
+    benchmark_shares = data.get("benchmark_shares")
+    if benchmark_shares is not None:
+        if not isinstance(benchmark_shares, dict):
+            problems.append(
+                "ensemble.benchmark_shares must map starting_median and "
+                "weighted_mean to their shares."
+            )
+        else:
+            for key, _ in BENCHMARKS:
+                item = cast("dict[str, Any]", benchmark_shares).get(key)
+                if not _is_number_list(item) or (
+                    n_bands is not None and len(cast("list[Any]", item)) != n_bands
+                ):
+                    problems.append(
+                        f"ensemble.benchmark_shares.{key} must be one share per band."
+                    )
     for field, kind in (("band_shares", "list"), ("between_bands", "number")):
         value = data.get(field)
         if not isinstance(value, dict):
@@ -1691,9 +1718,16 @@ def reader_cautions(run: dict[str, Any]) -> list[dict[str, str]]:
 
 
 READINGS = ("engine", "strict")
+# The two forecasts that skip the bargaining rounds, by their key in
+# ``ensemble.benchmark_shares`` and their name on the page.
+BENCHMARKS = (
+    ("starting_median", "Starting median"),
+    ("weighted_mean", "Weighted mean"),
+)
 # The record's own format version, separate from the skill's: bump it when a
-# field changes meaning, so a scoring script can tell records apart.
-RECORD_FORMAT = 1
+# field changes meaning, so a scoring script can tell records apart. Format 2
+# added the benchmarks.
+RECORD_FORMAT = 2
 
 
 def _band_index(value: float, bands: list[dict[str, Any]]) -> int:
@@ -1790,12 +1824,23 @@ def _point_shown(point: float, bands: list[dict[str, Any]]) -> float:
     return point
 
 
+def _benchmark_points(model: dict[str, Any]) -> dict[str, float]:
+    """The baseline's two benchmarks: its round-0 median and weighted mean."""
+    return {
+        "starting_median": model["median_positions"][0],
+        "weighted_mean": model["weighted_means"][0],
+    }
+
+
 def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str, Any]:
     """What the page's band chart, hero and forecast box show."""
     forecast = model["forecast"]
     ensemble = model["ensemble"]
     bands = forecast["bands"]
     shares = ensemble["band_shares"]
+    # Files from before 0.10.0 have no benchmark shares; the page then
+    # gives the benchmarks' points without the table.
+    benchmark_shares = ensemble.get("benchmark_shares")
     point = model["median_positions"][-1]
     point_index = _band_index(point, bands)
     rows = [
@@ -1812,9 +1857,25 @@ def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str,
                 }
                 for reading in READINGS
             },
+            "benchmark_shares": (
+                {key: _percent(benchmark_shares[key][index]) for key, _ in BENCHMARKS}
+                if benchmark_shares is not None
+                else None
+            ),
         }
         for index, band in enumerate(bands)
     ]
+    benchmark_points = _benchmark_points(model)
+    benchmarks = [
+        {
+            "key": key,
+            "name": name,
+            "point": _point_shown(benchmark_points[key], bands),
+            "label": bands[_band_index(benchmark_points[key], bands)]["label"],
+        }
+        for key, name in BENCHMARKS
+    ]
+    start_index = _band_index(benchmark_points["starting_median"], bands)
     unsettled = ensemble["between_bands"]
     prediction = content["prediction"]
     in_range = share_in_range(model, prediction["range_low"], prediction["range_high"])
@@ -1839,6 +1900,12 @@ def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str,
         # narrower than a band (both settle in 35-65, at 50 and at 60), so
         # the range line asks about the range, not the bands.
         "in_range_agree": in_range["engine"] == in_range["strict"],
+        "benchmarks": benchmarks,
+        "has_benchmark_shares": benchmark_shares is not None,
+        # The rounds carry the point forecast out of the band the starting
+        # median lies in: the part of the result the one backtest so far
+        # found least reliable.
+        "rounds_left_start_band": point_index != start_index,
         "draws": ensemble["draws"],
         "seed": ensemble["seed"],
         "q_range": ensemble["q_range"],
@@ -1856,15 +1923,20 @@ def build_forecast_record(
 
     It holds what scoring needs and nothing else: the question, the date,
     the bands and what each looks like, the model's share for each band
-    under each tie reading, the analyst's range and confidence, and what
-    identifies the run. ``outcome`` is left for the user to fill in.
+    under each tie reading and each benchmark's share beside it, the
+    benchmarks' own points, the analyst's range and confidence, and what
+    identifies the run. ``outcome`` is left for the user to fill in. A
+    model file from before 0.10.0 has no benchmark shares, so each band's
+    ``benchmark_share`` is then null.
     """
     forecast = model["forecast"]
     ensemble = model["ensemble"]
     bands = forecast["bands"]
     shares = ensemble["band_shares"]
+    benchmark_shares = ensemble.get("benchmark_shares")
     prediction = content["prediction"]
     point = model["median_positions"][-1]
+    benchmark_points = _benchmark_points(model)
     return {
         "record_format": RECORD_FORMAT,
         "title": content["metadata"]["title"],
@@ -1879,9 +1951,21 @@ def build_forecast_record(
                 "model_share": {
                     reading: shares[reading][index] for reading in READINGS
                 },
+                "benchmark_share": (
+                    {key: benchmark_shares[key][index] for key, _ in BENCHMARKS}
+                    if benchmark_shares is not None
+                    else None
+                ),
             }
             for index, band in enumerate(bands)
         ],
+        "benchmarks": {
+            key: {
+                "point": benchmark_points[key],
+                "band": bands[_band_index(benchmark_points[key], bands)]["label"],
+            }
+            for key, _ in BENCHMARKS
+        },
         "model": {
             "between_bands": dict(ensemble["between_bands"]),
             "readings_agree": ensemble["readings_agree"],
@@ -1916,8 +2000,17 @@ def build_forecast_record(
             "range_low-range_high. For the model, a reading's Brier score is "
             "the sum over bands of (model_share - 1)^2 for the band that "
             "happened and model_share^2 for the others, plus between_bands^2: "
-            "0 is perfect, 2 is the worst; compare it with a forecast that "
-            "gives every band the same share."
+            "0 is perfect, 2 is the worst. Score each benchmark the same way "
+            "from its benchmark_share (a benchmark always lands in a band, so "
+            "it has no between_bands). The benchmarks forecast from the same "
+            "inputs without the bargaining rounds: the starting median and "
+            "the capability-and-salience weighted mean of the starting "
+            "positions (benchmarks gives each one's point and band). Compare "
+            "the model with them and with a forecast that gives every band "
+            "the same share; where the model scores worse than the starting "
+            "median, the rounds didn't help on this question. With "
+            "outcome.position, compare how far each point forecast was from "
+            "it too."
         ),
     }
 

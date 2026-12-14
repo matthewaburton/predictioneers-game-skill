@@ -643,7 +643,8 @@ def range_check(export: Mapping[str, Any], low: float, high: float) -> dict[str,
     Every share is of all draws, so the four add up to 1, and ``inside`` is
     the share the page prints under the analyst's confidence. ``anchor`` is
     the midpoint of the two readings' shares inside, where SKILL.md Step 7
-    starts the analyst's confidence (neither reading has a benchmark);
+    starts the analyst's confidence (neither reading is known to be right,
+    so they count equally; when they agree it is their common share);
     ``outside_fifth`` lists the readings with a fifth or more of their runs
     below or above the range.
     """

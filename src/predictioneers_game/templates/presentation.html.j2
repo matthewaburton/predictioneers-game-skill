@@ -849,6 +849,39 @@
   .hero-call strong { color: var(--text-primary); }
   .hero-call a { color: var(--accent-gold); }
   .forecast-shares { margin-bottom: 28px; padding-bottom: 24px; border-bottom: 1px solid var(--border-medium); }
+  /* The benchmarks beside the model: a plain table, text only, so it adds
+     no data marks to the palette. */
+  .forecast-benchmarks { margin-top: 28px; }
+  .benchmark-table-wrap { overflow-x: auto; }
+  .benchmark-table { width: 100%; max-width: 640px; border-collapse: collapse; font-size: 14px; }
+  .benchmark-table th, .benchmark-table td {
+    text-align: left;
+    padding: 7px 12px 7px 0;
+    vertical-align: baseline;
+    color: var(--text-primary);
+    font-weight: 400;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .benchmark-table thead th {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    border-bottom-color: var(--border-medium);
+  }
+  .benchmark-table thead th + th, .benchmark-table td.num { text-align: right; }
+  .benchmark-table td.num { font-family: 'JetBrains Mono', monospace; font-size: 12px; white-space: nowrap; }
+  .benchmark-table .benchmark-row-unsettled th { color: var(--text-secondary); font-style: italic; }
+  /* On a phone both tables tighten and let names wrap, so neither pushes
+     the page wider than the screen. */
+  @media (max-width: 640px) {
+    .benchmark-table th, .benchmark-table td,
+    .actor-table th, .actor-table td { padding-right: 6px; }
+    .benchmark-table thead th, .actor-table thead th { letter-spacing: 0.04em; }
+    .benchmark-table .band-range { display: block; margin: 0; }
+    .actor-table tbody th { white-space: normal; overflow-wrap: anywhere; }
+  }
   .confidence-model { font-size: 14px; color: var(--text-secondary); margin: -12px 0 8px; }
   .band-defs { margin: 20px 0 8px; display: grid; gap: 10px; }
   .band-def { display: grid; grid-template-columns: minmax(0, 16rem) minmax(0, 1fr); gap: 4px 20px; }
@@ -1207,7 +1240,9 @@
       break-inside: avoid;
       page-break-inside: avoid;
     }
-    .actor-table th, .actor-table td { border-color: #ccc !important; }
+    .actor-table th, .actor-table td,
+    .benchmark-table th, .benchmark-table td { border-color: #ccc !important; }
+    .benchmark-table tr { break-inside: avoid; page-break-inside: avoid; }
     .actor-table-wrap summary { list-style: none; }
     .hero { border-bottom: 2px solid var(--accent-gold) !important; }
     footer { border-top: 1px solid #ccc !important; padding: 24px 0 !important; }
@@ -1357,6 +1392,7 @@
       <div class="band-shares-title">Where the model lands on {{ bv.resolution_date_text }}</div>
       <p class="band-shares-sub">Share of {{ bv.draws }} model runs, each drawing every estimate from the analyst's range on its own{% if not bv.readings_agree %}, under both readings of a tie rule the method leaves open{% endif %}. An error shared across a whole camp is not in these shares.</p>
       {{ band_shares(bv) }}
+      <p class="hero-call" id="heroBenchmarks">Without the bargaining rounds: {% for b in bv.benchmarks %}{{ b.name | lower }} <strong>{{ "%g"|format(b.point) }}</strong> ({{ b.label | e }}){% if not loop.last %}, {% endif %}{% endfor %}.</p>
       <p class="hero-call">Analyst's call: <strong>{{ prediction.range }}</strong>, {{ prediction.confidence_pct }}% confident. <a href="#forecast">The forecast and how it was reached</a></p>
     </div>
   </div>
@@ -1446,10 +1482,10 @@
       <div class="spectrum-track"></div>
       <div class="actor-rows" id="actorRows" aria-hidden="true"></div>
       <div class="wm-display">
-        <span class="wm-label">Naive Weighted Mean<br>(before iterative dynamics)</span>
+        <span class="wm-label">Weighted Mean<br>(benchmark, before bargaining)</span>
         <div class="wm-bar-wrap">
           <div class="wm-bar-track">
-            <div class="wm-bar-fill" id="naiveBar" style="width:{{ initial_mean }}%"></div>
+            <div class="wm-bar-fill" id="weightedMeanBar" style="width:{{ initial_mean }}%"></div>
           </div>
         </div>
         <span class="wm-value">{{ "%.1f"|format(initial_mean) }}</span>
@@ -1630,12 +1666,57 @@
         {{ band_shares(bv) }}
         <ul class="band-notes">
           <li>The point forecast, {{ "%g"|format(bv.point) }}, uses every estimate as given; it lies in {{ bv.point_label | e }}, where {{ bv.point_share.engine }} of runs land{% if not bv.readings_agree %} under the engine's reading and {{ bv.point_share.strict }} under the strict one{% endif %}.</li>
-          {% if not bv.readings_agree %}<li>The two readings differ on a tie the method leaves open: whether a challenger scores a target's move as a success or a failure when the median and the target are equally far away. Neither has a benchmark, so both are shown.</li>{% endif %}
+          {% if not bv.readings_agree %}<li>The two readings differ on a tie the method leaves open: whether a challenger scores a target's move as a success or a failure when the median and the target are equally far away. Neither is known to be the right one, so both are shown.</li>{% endif %}
           {% if bv.any_unsettled %}<li>A run that moves between bands is still moving after round {{ provenance.n_rounds }} and keeps crossing a band edge with more rounds, so it gives no answer. A run that keeps moving inside one band counts in that band.</li>{% endif %}
           {% if bv.warning_counts %}<li>Some runs raised degeneracy warnings under the engine's reading: {% for code, count in bv.warning_counts.items() %}{{ code }} in {{ count }}{% if not loop.last %}, {% endif %}{% endfor %}. They count in their band.</li>{% endif %}
           <li>Each run draws every estimate on its own, so errors in different estimates partly cancel out. An error shared by many estimates, such as sources that overrate a whole camp, doesn't cancel, and the runs leave it out: the shares can look surer than the research behind them. A scenario that shifts the whole camp tests it.</li>
           <li>These are the model's answers across the analyst's ranges, not calibrated probabilities; with {{ bv.draws }} runs a share near 50% is good to about {{ "%.0f"|format(98 / bv.draws ** 0.5) }} points either way, and closer near 0% or 100%.</li>
         </ul>
+        <div class="forecast-benchmarks" id="benchmarks">
+          <div class="band-shares-title">Without the bargaining rounds</div>
+          <p class="band-shares-sub">Two simpler forecasts from the same estimates, before any round: the starting median, and the weighted mean of the starting positions (each weighted by capability × salience: the compromise model).{% if bv.has_benchmark_shares %} Each column counts the same {{ bv.draws }} runs.{% endif %}</p>
+          {% if bv.has_benchmark_shares %}
+          <div class="benchmark-table-wrap">
+          <table class="benchmark-table">
+            <caption class="sr-only">Share of the {{ bv.draws }} runs in each band: the model's, then the starting median's and the weighted mean's from the same drawn estimates</caption>
+            <thead>
+              <tr>
+                <th scope="col">Band</th>
+                <th scope="col">Model{% if not bv.readings_agree %}, engine's reading{% endif %}</th>
+                {% if not bv.readings_agree %}<th scope="col">Model, strict reading</th>{% endif %}
+                {% for b in bv.benchmarks %}<th scope="col">{{ b.name }}</th>{% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in bv.rows %}
+              <tr>
+                <th scope="row"><span class="band-range">{{ "%g"|format(row.low) }}–{{ "%g"|format(row.high) }}</span>{{ row.label | e }}</th>
+                <td class="num">{{ row.shares.engine.text }}</td>
+                {% if not bv.readings_agree %}<td class="num">{{ row.shares.strict.text }}</td>{% endif %}
+                {% for b in bv.benchmarks %}<td class="num">{{ row.benchmark_shares[b.key] }}</td>{% endfor %}
+              </tr>
+              {% endfor %}
+              {% if bv.any_unsettled %}
+              <tr class="benchmark-row-unsettled">
+                <th scope="row">Moves between bands</th>
+                <td class="num">{{ bv.unsettled.engine.text }}</td>
+                {% if not bv.readings_agree %}<td class="num">{{ bv.unsettled.strict.text }}</td>{% endif %}
+                {% for b in bv.benchmarks %}<td class="num">0%</td>{% endfor %}
+              </tr>
+              {% endif %}
+            </tbody>
+          </table>
+          </div>
+          {% endif %}
+          <ul class="band-notes">
+            <li>From the estimates as given, {% for b in bv.benchmarks %}the {{ b.name | lower }} is {{ "%g"|format(b.point) }}, in {{ b.label | e }}{% if not loop.last %}, and {% endif %}{% endfor %}.</li>
+            {% if bv.rounds_left_start_band %}
+            <li id="roundsMovedNote">The bargaining rounds carry the point forecast out of the starting median's band, from {{ bv.benchmarks[0].label | e }} to {{ bv.point_label | e }}. Treat that move as the least-tested part of the result: on the one test so far, the rounds didn't improve on the starting median (<a href="#provenance">How this was produced</a>).</li>
+            {% else %}
+            <li id="roundsMovedNote">The bargaining rounds leave the point forecast in the starting median's band, {{ bv.point_label | e }}.</li>
+            {% endif %}
+          </ul>
+        </div>
       </div>
       <div class="prediction-range">
         <span class="prediction-range-num">{{ prediction.range }}</span>
@@ -1701,13 +1782,13 @@
     <div class="provenance-sub">Provenance &amp; Citation</div>
     <h2>How this was produced</h2>
     <p class="provenance-blurb">Every chart and model value on this page comes from one model file; the prose is the analyst's reading of it. The citation below identifies it, and model.json holds the inputs needed to re-run it, the band-share runs included.</p>
-    <p class="provenance-blurb">This open reconstruction of the model has no published out-of-sample validation, and the accuracy figures quoted for Bueno de Mesquita's proprietary models don't carry over to it. Treat the result as a structured way to reason about the actors, not as a calibrated probability.</p>
+    <p class="provenance-blurb">This open reconstruction of the model has no published out-of-sample validation, and the accuracy figures quoted for Bueno de Mesquita's proprietary models don't carry over to it. On one unpublished test, 353 issues in EU legislation, its bargaining rounds didn't improve on the starting median: by average distance the weighted mean came closest to the outcome, and by landing in the outcome's third of the scale the starting median did best. That is one dataset of one kind of bargaining, but it is why the two benchmarks sit beside the model's answer. Treat the result as a structured way to reason about the actors, not as a calibrated probability.</p>
     <p class="provenance-blurb" id="affiliationNote">Made with predictioneers-game, an unofficial open-source reconstruction. It is not affiliated with or endorsed by Bruce Bueno de Mesquita, his firms, or the publisher of <em>The Predictioneer's Game</em>.</p>
     <div class="citation-block-wrap">
       <pre class="citation-block" id="citationBlock">{{ provenance.citation_text }}</pre>
       <button type="button" class="copy-btn" id="copyCitationBtn" aria-label="Copy citation to clipboard">Copy</button>
     </div>
-    <p class="provenance-blurb">The band shares come from {{ band_view.draws }} runs drawn with seed {{ band_view.seed }}, so the same inputs give the same shares. The forecast record holds the question, the date, the bands, the model's shares and the analyst's call: keep it, and score the forecast once {{ band_view.resolution_date_text }} has passed.</p>
+    <p class="provenance-blurb">The band shares come from {{ band_view.draws }} runs drawn with seed {{ band_view.seed }}, so the same inputs give the same shares. The forecast record holds the question, the date, the bands, the model's shares beside the two benchmarks' and the analyst's call: keep it, and score the forecast once {{ band_view.resolution_date_text }} has passed.</p>
     <a class="download-link" download="model.json" href="data:application/json;base64,{{ provenance.model_b64 }}">Download model.json</a>
     <a class="download-link" download="forecast_record.json" href="data:application/json;base64,{{ provenance.record_b64 }}">Download forecast_record.json</a>
   </div>
