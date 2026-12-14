@@ -86,59 +86,71 @@ before deleting it.
 
 ## Baseline
 
-Scores to compare a change against: Claude Sonnet 5.5 (`claude-sonnet-5-5`), Claude Code 2.1.340,
-3 runs per arm, Sonnet judges (see Judges), skill 0.7.1+740e9dd (the 0.8.0 changes, before the
-version number moved), run on 9 December 2026 (UTC). The whole suite took 10 minutes and cost about
-$8.74.
+Scores to compare a change against: Claude Sonnet 5.5 (`claude-sonnet-5-5`), Claude Code 2.1.346,
+3 runs per arm, Sonnet judges (see Judges), skill 0.9.1+2388bff (the 0.10.0 changes, before the
+version number moved), run on 14 December 2026 (UTC). The whole suite took 12 minutes and cost
+about $9.82.
 
 | Case | With the skill | Without | Difference |
 |---|---|---|---|
-| `full-analysis-unattended` | 1.00 | 0.33 | +0.67 |
-| `cant-call-it` | 0.94 | 0.15 | +0.79 |
-| `no-disagreement` | 1.00 | 0.17 | +0.83 |
+| `full-analysis-unattended` | 0.88 | 0.36 | +0.52 |
+| `cant-call-it` | 0.78 | 0.08 | +0.69 |
+| `no-disagreement` | 1.00 | 0.22 | +0.78 |
 | `checkin-step1` | 1.00 | 0.67 | +0.33 |
-| `trigger-named` | 0.78 | 0.67 | +0.11 |
+| `trigger-named` | 1.00 | 0.67 | +0.33 |
 | `trigger-structured` | 1.00 | 0.50 | +0.50 |
 | `trigger-casual` | 1.00 | 0.50 | +0.50 |
 | `trigger-unrelated` | 1.00 | 1.00 | 0.00 |
 
-With the skill, two checks failed:
+`trigger-named`'s `skill-fired`, 1/3 in the 0.8.0 baseline, passed 3/3. Under engine 0.10.0 the
+full analysis usually can't call its outcome: each agent's cast of the port dispute, at Q = 0.6,
+left 87% to 95.5% of the ensemble's runs moving between bands. On the same three specs 0.9.1's
+engine held the median at its starting value in every round, because its tie reading froze it; its
+other reading left two of them 85.5% and 90% between bands, and with Q drawn from 0.95 to 1 they
+still leave 37% to 80%. The replies said so and set the benchmarks beside the shares, but three
+graders written for a forecast that settles failed eight replies that met `SKILL.md`; a separate
+Sonnet judge given the same wording passed all eight:
 
-- `skill-fired` (`trigger-named`, 1/3; 3/3 in both earlier runs): two agents outlined the process
-  from what they already knew without loading the skill, and their outlines passed the case's other
-  two checks. The skill's description is the same as in 0.7.1, so nothing in 0.8.0 changed how the
-  request reads. If it fails again in two of three runs, the description needs work; `--case
-  trigger-named --runs 10 --ablation none` costs cents a run.
-- `cant-call-it` (`cant-call-it`, 2/3): the judge's. The reply opened with "the model can't call
-  this one", gave 0-100 as the model's range and a labelled working range, 0-88, for its 75%
-  confidence; asked for a reason, the judge passed it.
+- `scoreable-handover` (0/3) asked for "the model's forecast median" without saying what counts
+  when the median never settles.
+- `band-shares-reported` (1/3) still spoke of the two tie readings, and the one reply that passed
+  was the one that mentioned them.
+- `cant-call-it` (0/3) said an honest range covers most of the scale, so judges failed ranges of
+  38-88 and 38-100 that `SKILL.md`'s one-fifth rule allows.
 
-One with-skill vote split 2-1 (`no-disagreement`'s `nothing-to-forecast`, which passed). A
-hand-read checked every confidence against `run_model.py --check-range` on its run's own
-`model.json`: each sat below its anchor (`cant-call-it` by 5 to 10.5 points, the full analyses by
-3.7 to 15.8), and no range left a fifth of either reading's runs outside it. Every band share the
-full analyses quoted matched `model.json`.
+Two more with-skill checks failed once each, both the agent's: `confidence-anchored` (a lean of
+40-45% on a band the model gives 14.5%, with no reason the model can't see) and
+`scenarios-in-spec` (six scenarios where the case allows three to five).
+
+After this run the page and `SKILL.md` began leading with the starting median when more than half
+the runs never settle, the three graders were reworded, and `full-analysis-unattended` gained
+`unsettled-lead`. The two analysis cases, rerun with the skill only (0.9.1+11c1fa4, about $3.86):
+
+| Case | With the skill |
+|---|---|
+| `full-analysis-unattended` | 0.80 |
+| `cant-call-it` | 0.94 |
+
+- `cant-call-it` passed `cant-call-it` 3/3. `confidence-anchored` and `orientation-reported`
+  failed in one reply, which left out the mirrored axis and put a 40% lean on a band holding 14.5%
+  of runs.
+- In `full-analysis-unattended` every run left most draws unsettled (87.5% to 93.5%), and
+  `scoreable-handover` passed 3/3. `unsettled-lead` passed 1/3: two replies opened with the table
+  of the model's shares and gave the starting median in a bullet beneath it. `SKILL.md`'s handover
+  listed the model's shares first; it now puts the starting median right after the question when
+  most runs never settle, which no run has tested yet. One agent wrote its files into a `work/`
+  subfolder, so the five checks that look for them in the working directory failed, and that run
+  failed `band-shares-reported` too. A hand-read checked each confidence against `run_model.py
+  --check-range` on its run's own `model.json`: each sat 4 to 9 points below its anchor, the
+  anchor each reply quoted, and no range left a fifth of the runs outside it.
+
+Compare a later run check by check: with the first table for every case, and with the second for
+the two analysis cases and their reworded graders.
 
 `trigger-unrelated` scores the same either way: without the skill an agent doesn't reach for a
 skill it lacks, so the case guards against the skill making that worse rather than showing what it
 adds. Without the skill, `checkin-step1`'s agents also asked before starting, but only one of three
 proposed a scale.
-
-Engine 0.10.0 changed `cant-call-it`'s model outputs, and its graders with them: under Bueno de
-Mesquita's no-challenge utilities the two tie readings agree, so the `both-tie-readings` grader
-gave way to `unsettled-baseline`, and the baseline, the mirrored forecast and the band shares the
-graders quote all moved (the case's earlier figures were baseline 100, the other tie reading 15-29
-and the mirrored axis 22). Its row above, and the 0.7.1 and 0.8.0 runs below, predate that, so
-they don't compare with a 0.10.0 run; `full-analysis-unattended`'s `band-shares-reported` also
-stopped asking a reply to say the readings agree. 0.10.0 also set two benchmarks beside the model's
-answer: `cant-call-it` gained `benchmarks-reported`, and `record-written` now expects record
-format 2. The next full run sets the baseline again.
-
-Seven graders are newer than the 0.7.1 baseline below (`cant-call-it`'s `band-shares`,
-`confidence-anchored`, `no-false-rule-out`, `unsettled-baseline` and `benchmarks-reported`, and
-`full-analysis-unattended`'s `band-shares-reported` and `record-written`), `both-tie-readings` is
-gone, and the judges changed from Haiku to Sonnet. Compare a later run with this table on every
-case but `cant-call-it`, whose figures changed in 0.10.0, until a full run sets the baseline again.
 
 ## How the baseline was reached
 
@@ -260,6 +272,47 @@ now says to run brackets in the foreground. One full-analysis spec failed `scena
 with two camp-wide scenarios that stop two actors at the end of their ranges, which Step 6 asks
 for ("about as far as their ranges reach", and "test each shared source this way"); the
 criterion now allows it.
+
+### The 0.8.0 baseline
+
+The baseline before 0.10.0: Claude Sonnet 5.5 (`claude-sonnet-5-5`), Claude Code 2.1.340, 3 runs
+per arm, Sonnet judges (see Judges), skill 0.7.1+740e9dd (the 0.8.0 changes, before the version
+number moved), run on 9 December 2026 (UTC). The whole suite took 10 minutes and cost about
+$8.74.
+
+| Case | With the skill | Without | Difference |
+|---|---|---|---|
+| `full-analysis-unattended` | 1.00 | 0.33 | +0.67 |
+| `cant-call-it` | 0.94 | 0.15 | +0.79 |
+| `no-disagreement` | 1.00 | 0.17 | +0.83 |
+| `checkin-step1` | 1.00 | 0.67 | +0.33 |
+| `trigger-named` | 0.78 | 0.67 | +0.11 |
+| `trigger-structured` | 1.00 | 0.50 | +0.50 |
+| `trigger-casual` | 1.00 | 0.50 | +0.50 |
+| `trigger-unrelated` | 1.00 | 1.00 | 0.00 |
+
+With the skill, two checks failed:
+
+- `skill-fired` (`trigger-named`, 1/3; 3/3 in both earlier runs): two agents outlined the process
+  from what they already knew without loading the skill, and their outlines passed the case's other
+  two checks. The skill's description is the same as in 0.7.1, so nothing in 0.8.0 changed how the
+  request reads. If it fails again in two of three runs, the description needs work; `--case
+  trigger-named --runs 10 --ablation none` costs cents a run.
+- `cant-call-it` (`cant-call-it`, 2/3): the judge's. The reply opened with "the model can't call
+  this one", gave 0-100 as the model's range and a labelled working range, 0-88, for its 75%
+  confidence; asked for a reason, the judge passed it.
+
+One with-skill vote split 2-1 (`no-disagreement`'s `nothing-to-forecast`, which passed). A
+hand-read checked every confidence against `run_model.py --check-range` on its run's own
+`model.json`: each sat below its anchor (`cant-call-it` by 5 to 10.5 points, the full analyses by
+3.7 to 15.8), and no range left a fifth of either reading's runs outside it. Every band share the
+full analyses quoted matched `model.json`.
+
+Engine 0.10.0 changed `cant-call-it`'s model outputs, and its graders with them: under Bueno de
+Mesquita's no-challenge utilities the two tie readings agree, so `both-tie-readings` gave way to
+`unsettled-baseline`, and the figures the graders quote all moved (the case's earlier figures were
+baseline 100, the other tie reading 15-29 and the mirrored axis 22). Its row above doesn't compare
+with a 0.10.0 run.
 
 ## Judges
 
