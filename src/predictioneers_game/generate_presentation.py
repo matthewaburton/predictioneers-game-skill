@@ -7,9 +7,10 @@
 Combines BDM engine output (JSON) with a content file (YAML or JSON) and
 produces a single-file interactive HTML presentation following the
 five-act structure, plus ``forecast_record.json`` next to it: the
-question, resolution date, bands, the model's share for each band, and the
-analyst's range and confidence, to keep and score on the resolution date
-(``--record`` writes it elsewhere).
+question, resolution date, bands, the model's share for each band beside
+the two benchmarks' (the starting median and the weighted mean, which skip
+the bargaining rounds), and the analyst's range and confidence, to keep and
+score on the resolution date (``--record`` writes it elsewhere).
 
 Two-file contract:
 

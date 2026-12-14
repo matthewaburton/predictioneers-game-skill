@@ -21,12 +21,13 @@ Usage (skill archive; run from the working directory, not the skill's):
         (adds round-1 alliance probabilities for the A-B contest; repeatable.
         It re-runs everything, so give it the same -o: the results match)
     python3 <skill-dir>/scripts/run_model.py model.json --check-range 45 65
-        (reads model.json and runs nothing: the share of each reading's runs
-        inside, below and above 45-65, placed by the median a run settles at
-        or, if it never settles, by its whole swing, and the share that
-        swings across an end; the confidence anchor; and the readings with a
-        fifth or more of their runs outside. SKILL.md Step 7. The summary's
-        range_inputs.envelope_check gives the same for the envelope)
+        (reads model.json and runs nothing: the share of the runs, per tie
+        reading (they should agree), inside, below and above 45-65, placed
+        by the median a run settles at or, if it never settles, by its whole
+        swing, and the share that swings across an end; the confidence
+        anchor; and the readings with a fifth or more of their runs outside.
+        SKILL.md Step 7. The summary's range_inputs.envelope_check gives the
+        same for the envelope)
 
 Usage (installed package):
     predictioneers-run spec.json -o model.json
