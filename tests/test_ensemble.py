@@ -292,6 +292,30 @@ def test_zero_width_ranges_repeat_the_point_run_in_every_draw() -> None:
     assert outcomes["strict_settled"] == [tie["strict_stable"]] * 5
     assert outcomes["strict_min"] == [tie["strict_min"]] * 5
     assert outcomes["strict_max"] == [tie["strict_max"]] * 5
+    assert outcomes["start_median"] == [run["median_positions"][0]] * 5
+    assert outcomes["weighted_mean"] == [run["weighted_means"][0]] * 5
+
+
+def test_benchmark_shares_place_each_draws_round_zero_values() -> None:
+    model = _model()
+    result = _run(model, draws=40)
+    outcomes = result["outcomes"]
+    assert model.forecast is not None
+    bands = model.forecast["bands"]
+    for key, field in (
+        ("starting_median", "start_median"),
+        ("weighted_mean", "weighted_mean"),
+    ):
+        shares = result["benchmark_shares"][key]
+        counts = [0] * len(bands)
+        for value in outcomes[field]:
+            counts[band_index(value, bands)] += 1
+        assert shares == [round(count / 40, 4) for count in counts]
+        # A benchmark is one value per draw: every draw lands in a band.
+        assert sum(shares) == pytest.approx(1.0, abs=1e-3)
+    # The benchmarks come from the drawn inputs, before any round: each
+    # starting median is some actor's drawn position.
+    assert all(15 <= value <= 85 for value in outcomes["start_median"])
 
 
 def test_each_readings_shares_and_between_bands_share_add_up_to_one() -> None:

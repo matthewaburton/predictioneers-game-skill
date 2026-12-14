@@ -351,7 +351,7 @@ class ScenarioExport(TypedDict):
     """One run under ``scenarios`` in ``model.json``; the baseline is one too.
 
     ``prediction`` and ``median`` are the same final median; ``mean`` is
-    the final weighted mean, a naive diagnostic; ``actors`` maps each actor
+    the final weighted mean, a diagnostic; ``actors`` maps each actor
     to its final position; ``changes`` is empty for the baseline.
     """
 
@@ -421,7 +421,10 @@ class EnsembleOutcomes(TypedDict):
     median covers from the final round through the extra rounds;
     ``strict_median``, ``strict_settled`` and ``strict_min``-``strict_max``
     are the same under the strict reading (``tie_rule_check``). At ``Q = 1``
-    the two readings are one.
+    the two readings are one. ``start_median`` and ``weighted_mean`` are the
+    draw's two benchmarks, taken from its drawn inputs before any round: the
+    round-0 median and the round-0 capability-times-salience weighted mean
+    (the compromise model).
     """
 
     q: list[float]
@@ -433,6 +436,8 @@ class EnsembleOutcomes(TypedDict):
     strict_settled: list[bool]
     strict_min: list[float]
     strict_max: list[float]
+    start_median: list[float]
+    weighted_mean: list[float]
 
 
 #: One ensemble draw under one reading: final median, settled, span low, span high.
@@ -448,6 +453,20 @@ class BandShares(TypedDict):
 
     engine: list[float]
     strict: list[float]
+
+
+class BenchmarkShares(TypedDict):
+    """Each benchmark's share of the draws in each band, in band order.
+
+    The benchmarks forecast without the bargaining rounds, from the same
+    drawn inputs as the model: ``starting_median`` is the round-0 median and
+    ``weighted_mean`` the round-0 capability-times-salience weighted mean
+    (the compromise model). A benchmark is one value per draw, so every draw
+    lands in a band and each benchmark's shares add up to 1.
+    """
+
+    starting_median: list[float]
+    weighted_mean: list[float]
 
 
 class BetweenBandsShares(TypedDict):
@@ -473,6 +492,9 @@ class EnsembleResult(TypedDict):
     ``between_bands``, so each reading's band shares and between-bands share
     add up to 1 (up to rounding). ``readings_agree`` is true when every
     draw lands in the same band, or in none, under both readings.
+    ``benchmark_shares`` places each draw's starting median and weighted
+    mean in the bands, so the model's shares can be read against forecasts
+    made without the bargaining rounds from the same inputs.
     ``warning_counts`` counts the draws whose engine-reading run raised each
     degeneracy warning code; such draws still count in their band. The
     strict reading's runs aren't checked: the codes that depend on the
@@ -489,6 +511,7 @@ class EnsembleResult(TypedDict):
     band_shares: BandShares
     between_bands: BetweenBandsShares
     readings_agree: bool
+    benchmark_shares: BenchmarkShares
     warning_counts: dict[str, int]
 
 
@@ -976,11 +999,12 @@ class BDMModel:
         return actor_data["cap"] * (actor_data["sal"] / 100.0)
 
     def weighted_mean(self, actors: dict[str, ActorData]) -> float:
-        """Calculate the diagnostic weighted mean outcome across actors.
+        """Calculate the capability-times-salience weighted mean position.
 
-        Diagnostic only -- NOT the BdM prediction. The BdM forecast is the
-        median/Condorcet outcome from `median_position`. Retained as a naive
-        baseline for comparison and reporting.
+        Not the BdM prediction, which is the median/Condorcet outcome from
+        `median_position`. At round 0 it is the compromise model, a benchmark
+        the ensemble scores beside the model (``benchmark_shares``); after
+        later rounds it is a diagnostic of where the actors have moved.
         """
         total_weight = 0.0
         total_wp = 0.0
@@ -2350,6 +2374,8 @@ class BDMModel:
             "strict_settled": [],
             "strict_min": [],
             "strict_max": [],
+            "start_median": [],
+            "weighted_mean": [],
         }
         warning_counts: dict[str, int] = {}
         try:
@@ -2369,7 +2395,9 @@ class BDMModel:
                         low, high = actor_ranges[field]
                         data[key] = _triangular(stream.random(), low, data[key], high)
                 self.status_quo_probability = q_value
-                engine_run, strict_run, codes = self._ensemble_draw(actors, num_rounds)
+                engine_run, strict_run, benchmarks, codes = self._ensemble_draw(
+                    actors, num_rounds
+                )
                 outcomes["q"].append(round(q_value, 4))
                 outcomes["median"].append(engine_run[0])
                 outcomes["settled"].append(engine_run[1])
@@ -2379,6 +2407,8 @@ class BDMModel:
                 outcomes["strict_settled"].append(strict_run[1])
                 outcomes["strict_min"].append(strict_run[2])
                 outcomes["strict_max"].append(strict_run[3])
+                outcomes["start_median"].append(benchmarks[0])
+                outcomes["weighted_mean"].append(benchmarks[1])
                 for code in codes:
                     warning_counts[code] = warning_counts.get(code, 0) + 1
         finally:
@@ -2401,6 +2431,15 @@ class BDMModel:
         engine_shares, engine_unsettled = _reading_shares(engine_bands, bands)
         strict_shares, strict_unsettled = _reading_shares(strict_bands, bands)
         readings_agree = engine_bands == strict_bands
+        # A benchmark is one value per draw, so every draw lands in a band.
+        start_bands: list[int | None] = [
+            band_index(value, bands) for value in outcomes["start_median"]
+        ]
+        mean_bands: list[int | None] = [
+            band_index(value, bands) for value in outcomes["weighted_mean"]
+        ]
+        start_shares, _ = _reading_shares(start_bands, bands)
+        mean_shares, _ = _reading_shares(mean_bands, bands)
         result: EnsembleResult = {
             "draws": draws,
             "seed": seed,
@@ -2411,6 +2450,10 @@ class BDMModel:
             "band_shares": {"engine": engine_shares, "strict": strict_shares},
             "between_bands": {"engine": engine_unsettled, "strict": strict_unsettled},
             "readings_agree": readings_agree,
+            "benchmark_shares": {
+                "starting_median": start_shares,
+                "weighted_mean": mean_shares,
+            },
             "warning_counts": dict(sorted(warning_counts.items())),
         }
         self._ensemble_result = result
@@ -2419,13 +2462,14 @@ class BDMModel:
 
     def _ensemble_draw(
         self, actors: dict[str, ActorData], num_rounds: int
-    ) -> tuple[DrawRun, DrawRun, list[str]]:
+    ) -> tuple[DrawRun, DrawRun, tuple[float, float], list[str]]:
         """One draw: for each reading, the final median, whether it settles
-        and the span it covers through the extra rounds; then the degeneracy
-        warning codes. The knife-edge checks and the UserWarnings that
-        ``run()`` adds are skipped."""
+        and the span it covers through the extra rounds; the two benchmarks
+        (the round-0 median and weighted mean); then the degeneracy warning
+        codes. The knife-edge checks and the UserWarnings that ``run()``
+        adds are skipped."""
         initial = deepcopy(actors)
-        final, _, _, medians, rounds = self._simulate(deepcopy(actors), num_rounds)
+        final, _, means, medians, rounds = self._simulate(deepcopy(actors), num_rounds)
         stability = self._median_stability(final, num_rounds, medians[-1])
         tie = self._tie_rule_check(initial, num_rounds, medians, stability)
         codes = [
@@ -2446,7 +2490,7 @@ class BDMModel:
                 tie["strict_min"],
                 tie["strict_max"],
             )
-        return engine_run, strict_run, codes
+        return engine_run, strict_run, (medians[0], means[0]), codes
 
     def input_range_problems(self, ranges: object, q_range: object) -> list[str]:
         """Every problem with ensemble ranges for these actors and Q.
