@@ -138,14 +138,35 @@ the runs never settle, the three graders were reworded, and `full-analysis-unatt
   `scoreable-handover` passed 3/3. `unsettled-lead` passed 1/3: two replies opened with the table
   of the model's shares and gave the starting median in a bullet beneath it. `SKILL.md`'s handover
   listed the model's shares first; it now puts the starting median right after the question when
-  most runs never settle, which no run has tested yet. One agent wrote its files into a `work/`
-  subfolder, so the five checks that look for them in the working directory failed, and that run
-  failed `band-shares-reported` too. A hand-read checked each confidence against `run_model.py
-  --check-range` on its run's own `model.json`: each sat 4 to 9 points below its anchor, the
-  anchor each reply quoted, and no range left a fifth of the runs outside it.
+  most runs never settle. One agent wrote its files into a `work/` subfolder, so the five checks
+  that look for them in the working directory failed, and that run failed `band-shares-reported`
+  too. A hand-read checked each confidence against `run_model.py --check-range` on its run's own
+  `model.json`: each sat 4 to 9 points below its anchor, the anchor each reply quoted, and no range
+  left a fifth of the runs outside it.
 
-Compare a later run check by check: with the first table for every case, and with the second for
-the two analysis cases and their reworded graders.
+`full-analysis-unattended` with the skill only, after the handover change (0.10.0+8d2d323, about
+$1.77), scored 1.00, every check 3/3; each run left 63.5% to 85.5% of draws unsettled, and each
+reply opened with the starting median. But two of the three opened by saying the model rules out
+a manual port, a band no run settled in but 3% and 8% of runs swung through, which `SKILL.md`'s
+own test (`--check-range` on the band: `inside` and `crossing` both under 1%) doesn't allow, and
+no check caught it. `SKILL.md`'s bullet for runs that never settle now asks for both shares with
+any such claim, and the case gained `no-false-rule-out`. The case again after that
+(0.9.1+c5b5320, about $2.27) scored 0.98:
+
+| Check | With the skill |
+|---|---|
+| `no-false-rule-out` | 3/3 |
+| `unsettled-lead` | 2/3 |
+| every other check | 3/3 |
+
+No reply ruled out a band: one called two empty bands "a long shot rather than ruled out", giving
+the 61.5% and 65% of runs that swing through them, and one said no band is ruled out. The
+`unsettled-lead` failure gave the starting median before the share table, like the others, but its
+first line said the model never settled in 86.5% of runs, as the report's own headline does; the
+grader allowed only a line about the report before the starting median and now allows that one.
+
+Compare a later run check by check: with the first table for every case, with the second for the
+two analysis cases and their reworded graders, and with the last for the full analysis.
 
 `trigger-unrelated` scores the same either way: without the skill an agent doesn't reach for a
 skill it lacks, so the case guards against the skill making that worse rather than showing what it
