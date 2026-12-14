@@ -12,8 +12,9 @@ behind it, with translucent colors and faded ancestors blended in first:
   floor. A quoted ``::before``/``::after`` with no letter or digit (a list
   marker) is decoration that should still be seen, at 3:1.
 - Data marks (dots, bars, swatches, ticks, Q-chart points) need 3:1 against
-  the surface just above and below them. Tracks, axes and control borders
-  recede, so they are not held to a floor.
+  the surface just above and below them; the Q chart's drawn lines
+  (``NOT_SURFACES``) are left out of that surface. Tracks, axes and control
+  borders recede, so they are not held to a floor.
 - In print, every mark and track must print without "background graphics",
   and the hero's glow must not cover the title.
 - In forced colors (Windows high contrast), every mark must still stand out
@@ -72,6 +73,16 @@ DATA_MARKS = (
     ".q-chart-dot",
     ".q-chart-dot-baseline",
 )
+# Lines drawn on the Q chart. A mark beside one sits on the surface around
+# it, not on the line: a dot 3 px above a range edge would otherwise be
+# measured against the edge whenever sub-pixel layout put the line in
+# the rows sampled around the dot.
+NOT_SURFACES = (
+    ".q-chart-range-edge",
+    ".q-chart-axis",
+    ".q-chart-axis-gridline",
+    ".q-chart-baseline-leader",
+)
 TRACKS = (
     ".actor-track",
     ".spectrum-track",
@@ -107,9 +118,9 @@ svg text, svg tspan { fill: transparent !important; }
 
 # Every visible run of text (and quoted pseudo-element content) and every
 # data mark, with its drawn color, its opacity and its boxes in page
-# coordinates.
+# coordinates, and the boxes of the lines that are never a surface.
 COLLECT_JS = r"""
-({roots, marks}) => {
+({roots, marks, lines}) => {
   const opacity = (el) => {
     let o = 1;
     for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
@@ -189,14 +200,24 @@ COLLECT_JS = r"""
       });
     }
   }
-  return {runs, marks: found};
+  const skip = [];
+  for (const sel of lines) {
+    for (const el of document.querySelectorAll(sel)) {
+      if (!shown(el)) continue;
+      // One pixel either side for antialiasing; a line can be 0 wide.
+      const r = el.getBoundingClientRect();
+      skip.push([r.left + scrollX - 1, r.top + scrollY - 1,
+                 r.width + 2, r.height + 2]);
+    }
+  }
+  return {runs, marks: found, skip};
 }
 """
 
 # Draws the screenshot tiles on a canvas and measures each run against the
 # pixels under it and each mark against the rows just above and below it.
 MEASURE_JS = r"""
-async ({tiles, width, height, runs, marks}) => {
+async ({tiles, width, height, runs, marks, skip}) => {
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext('2d', {willReadFrequently: true});
   for (const tile of tiles) {
@@ -277,13 +298,26 @@ async ({tiles, width, height, runs, marks}) => {
     return [...groups.values()]
       .map((s) => [[s[0] / s[3], s[1] / s[3], s[2] / s[3]], s[3]]);
   };
+  // count(), leaving out the pixels inside a line that is never a surface.
+  const countSurface = (x0, y0, x1, y1, into) => {
+    const lines = skip.filter(([sx, sy, sw, sh]) =>
+      sx < x1 && sx + sw > x0 && sy < y1 && sy + sh > y0);
+    if (!lines.length) return count(x0, y0, x1, y1, into);
+    for (let py = Math.max(0, y0); py < Math.min(height, y1); py++) {
+      for (let px = Math.max(0, x0); px < Math.min(width, x1); px++) {
+        const inLine = lines.some(([sx, sy, sw, sh]) =>
+          px + 1 > sx && px < sx + sw && py + 1 > sy && py < sy + sh);
+        if (!inLine) count(px, py, px + 1, py + 1, into);
+      }
+    }
+  };
   const measured = [];
   for (const mark of marks) {
     const [x, y, w, h] = mark.rect;
     const around = new Map();
     const x0 = Math.floor(x), x1 = Math.ceil(x + w);
-    count(x0, Math.floor(y) - 3, x1, Math.floor(y) - 1, around);
-    count(x0, Math.ceil(y + h) + 1, x1, Math.ceil(y + h) + 3, around);
+    countSurface(x0, Math.floor(y) - 3, x1, Math.floor(y) - 1, around);
+    countSurface(x0, Math.ceil(y + h) + 1, x1, Math.ceil(y + h) + 3, around);
     const groups = clusters(around);
     const total = groups.reduce((s, g) => s + g[1], 0);
     const pairs = [];
@@ -438,7 +472,12 @@ def measure(
     """Measure every run of text, and the data marks unless ``roots`` limits
     the run to some elements, against the pixels the page draws."""
     found = page.evaluate(
-        COLLECT_JS, {"roots": roots, "marks": [] if roots else list(DATA_MARKS)}
+        COLLECT_JS,
+        {
+            "roots": roots,
+            "marks": [] if roots else list(DATA_MARKS),
+            "lines": [] if roots else list(NOT_SURFACES),
+        },
     )
     background = capture(page, viewport_only=viewport_only)
     return page.evaluate(MEASURE_JS, {**background, **found})

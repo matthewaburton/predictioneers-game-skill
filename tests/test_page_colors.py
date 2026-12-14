@@ -179,11 +179,7 @@ def test_strict_reading_marks_when_the_readings_differ(
     printed = audit.measure(page)
     gaps = audit.print_gaps(page)
     page.context.close()
-    # Only the band-share marks this page adds: on it the Q chart's dots fall
-    # 3 px above a seam between the audit's 1000 px print tiles and are
-    # measured against the wrong pixels (1.23:1), though the printed chart
-    # matches the sample's, where test_text_and_marks_in_print measures them.
-    assert [s for s in audit.shortfalls("print", printed) if ".band-" in s] == []
+    assert audit.shortfalls("print", printed) == []
     assert gaps == []
 
     page = audit.open_page(
