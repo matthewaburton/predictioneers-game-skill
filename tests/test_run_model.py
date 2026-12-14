@@ -120,10 +120,15 @@ def test_runner_writes_a_renderable_model_and_a_summary(
     assert set(baseline["final_positions"]) == {"Alpha", "Beta", "Gamma"}
     assert len(baseline["max_shift_by_round"]) == 2
     assert summary["orientation_check"]["prediction"] == baseline["prediction"]
-    # The naive baseline is the round-0 weighted mean, not the final one.
-    assert baseline["naive_weighted_mean"] == model["weighted_means"][0]
+    # The two benchmarks come from round 0: the starting median and the
+    # weighted mean of the starting positions, not the final one.
+    assert baseline["benchmarks"] == {
+        "starting_median": model["median_positions"][0],
+        "weighted_mean": model["weighted_means"][0],
+    }
     assert baseline["final_weighted_mean"] == model["weighted_means"][-1]
     assert "weighted_mean" not in baseline
+    assert "naive_weighted_mean" not in baseline
     # Step 7's range inputs, gathered in one place with their span.
     inputs = summary["range_inputs"]
     assert inputs["baseline"] == baseline["prediction"]
@@ -183,6 +188,18 @@ def test_runner_writes_a_renderable_model_and_a_summary(
             model["ensemble"]["band_shares"][reading]
         )
     assert ensemble["baseline_band"] in {row["band"] for row in ensemble["band_shares"]}
+    # The benchmarks' shares sit beside the model's in each band row, and
+    # the baseline's own benchmarks are named by band.
+    for key in ("starting_median", "weighted_mean"):
+        assert [row[key] for row in ensemble["band_shares"]] == (
+            model["ensemble"]["benchmark_shares"][key]
+        )
+        assert sum(row[key] for row in ensemble["band_shares"]) == pytest.approx(
+            1, abs=1e-3
+        )
+    names = {row["band"] for row in ensemble["band_shares"]}
+    assert ensemble["benchmark_bands"]["starting_median"] in names
+    assert ensemble["benchmark_bands"]["weighted_mean"] in names
     assert model["forecast"]["bands"][0]["label"] == "Low"
     assert model["ensemble"]["ranges"]["Beta"]["salience"] == [70.0, 70.0]
     assert len(model["input_fingerprint"]) == 64
