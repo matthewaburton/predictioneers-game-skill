@@ -70,9 +70,9 @@ provides details on interpretation choices for Q (status-quo probability),
 zero-denominator probabilities, tie handling, and offer selection. It also
 lists the known failure modes (no disagreement, total convergence,
 post-convergence oscillation, low polarization, an unstable median, a
-knife-edge median, tie-rule sensitivity, Q-near-1 stalemate,
-clustered-position median rigidity, uniform-risk degeneracy, and orientation
-sensitivity) so analysts know when a numerical result needs a closer look
+knife-edge median, tie-rule sensitivity, non-settling actors, Q-near-1
+stalemate, clustered-position median rigidity, uniform-risk degeneracy, and
+orientation sensitivity) so analysts know when a numerical result needs a closer look
 before it is treated as a prediction. The engine detects the first seven.
 Two are degeneracy warnings (`NO_DISAGREEMENT`,
 `POST_CONVERGENCE_OSCILLATION`): the renderer refuses to build a report from
@@ -95,7 +95,7 @@ shares; a scenario that moves the camp together tests it. Together with the
 Q sweep, the scenarios and the mirrored-axis check, that can leave a range
 too wide to name one outcome; the skill then says the model can't call it
 and leads with what the runs agree on. The other
-four are diagnostics the analyst checks by hand.
+five are diagnostics the analyst checks by hand.
 
 ### Agent Skill Packaging
 
@@ -321,7 +321,7 @@ m.add_actor('A', position=70, capability=80, salience=90)
 m.add_actor('B', position=30, capability=60, salience=70)
 r = m.run(num_rounds=8)
 print(r['final_median_position'])  # primary BdM prediction
-print(r['final_weighted_mean'])    # diagnostic baseline
+print(r['initial_weighted_mean'])  # weighted-mean benchmark (round 0)
 print(r['ever_moved'], r['convergence_round'], r['polarization_index'])
 "
 
@@ -345,8 +345,9 @@ where the skill is installed):
    the range the analyst gave it, counting the share of runs that land in
    each of the question's bands), the baseline and every scenario, writes
    `model.json`, and prints the diagnostics. The point forecast is
-   `median_positions` / each scenario's `prediction`; `weighted_means` are
-   retained as diagnostics. For custom analyses, import `scripts/bdm_engine.py`
+   `median_positions` / each scenario's `prediction`. `median_positions[0]`
+   and `weighted_means[0]` are the two benchmarks the report sets beside it;
+   the later `weighted_means` are diagnostics. For custom analyses, import `scripts/bdm_engine.py`
    directly.
 2. Write prose in `content.yaml` per `references/content-schema.md`.
 3. Render: `python3 <skill-dir>/scripts/generate_presentation.py model.json content.yaml -o presentation.html`.
