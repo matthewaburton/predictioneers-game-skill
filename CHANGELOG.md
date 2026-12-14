@@ -10,7 +10,7 @@ Every release of the predictioneers-game skill, newest first. The version policy
 
 ### Added
 
-- **`references/methodology.md` reports a backtest on EU legislation.** On 353 contested issues from the DEU III dataset (EU legislative proposals, 1996-2019, with expert-coded positions, saliences and outcomes), the engine's forecasts missed by 30 to 36 points on average on 0-100, against 28.6 for the starting median and 23.6 for the capability-and-salience weighted mean, the engine's `weighted_means` diagnostic. When the median moved it usually moved away from the outcome. Scholz's and Bueno de Mesquita's no-challenge utilities did equally well once scored without depending on the round the run stops at. Section 9 ("Evidence Base") has the method and its limits.
+- **`references/methodology.md` reports a backtest on EU legislation.** On 353 contested issues from the DEU III dataset (EU legislative proposals, 1996-2019, with expert-coded positions, saliences and outcomes), the bargaining rounds didn't help: by mean absolute error on 0-100 the engine's forecasts missed by 30 to 36 points, against 28.6 for the starting median and 23.6 for the capability-and-salience weighted mean (the engine's `weighted_means`), and by landing in the outcome's third of the scale the starting median did best. Scholz's no-challenge utilities looked better than Bueno de Mesquita's at round 8 only because 0.9.1's tie reading froze most medians; under the other reading they did worse. Section 9 ("Evidence Base") has the method, the numbers and the limits.
 
 ### Changed
 
