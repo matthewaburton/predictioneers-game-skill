@@ -129,10 +129,11 @@ stopped asking a reply to say the readings agree. 0.10.0 also set two benchmarks
 answer: `cant-call-it` gained `benchmarks-reported`, and `record-written` now expects record
 format 2. The next full run sets the baseline again.
 
-Five graders are newer than the 0.7.1 baseline below (`cant-call-it`'s `band-shares`,
-`confidence-anchored` and `no-false-rule-out`, and `full-analysis-unattended`'s
-`band-shares-reported` and `record-written`), and the judges changed from Haiku to Sonnet. Compare
-a later run with this table.
+Seven graders are newer than the 0.7.1 baseline below (`cant-call-it`'s `band-shares`,
+`confidence-anchored`, `no-false-rule-out`, `unsettled-baseline` and `benchmarks-reported`, and
+`full-analysis-unattended`'s `band-shares-reported` and `record-written`), `both-tie-readings` is
+gone, and the judges changed from Haiku to Sonnet. Compare a later run with this table on every
+case but `cant-call-it`, whose figures changed in 0.10.0, until a full run sets the baseline again.
 
 ## How the baseline was reached
 
