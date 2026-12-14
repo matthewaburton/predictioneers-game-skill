@@ -835,6 +835,7 @@
   .band-row-unsettled .band-name { color: var(--text-secondary); font-style: italic; }
   .band-notes { margin: 16px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
   .band-notes li + li { margin-top: 6px; }
+  .band-notes a { color: var(--accent-gold); }
   .hero-forecast {
     margin-top: 44px;
     padding: 24px 28px;
@@ -846,6 +847,10 @@
     animation: fadeUp 0.8s ease 1s forwards;
   }
   .hero-call { margin: 18px 0 0; font-size: 15px; color: var(--text-secondary); }
+  /* When most runs never settle, the starting median leads, above the
+     model's shares. Text only, like the benchmark table. */
+  .hero-lead { margin-bottom: 22px; padding-bottom: 20px; border-bottom: 1px solid var(--border-medium); }
+  .hero-lead .hero-call { margin-top: 10px; }
   .hero-call strong { color: var(--text-primary); }
   .hero-call a { color: var(--accent-gold); }
   .forecast-shares { margin-bottom: 28px; padding-bottom: 24px; border-bottom: 1px solid var(--border-medium); }
@@ -1350,7 +1355,7 @@
   <ul class="band-list">
     {% for row in view.rows %}
     <li class="band-row">
-      <span class="band-name"><span class="band-range">{{ "%g"|format(row.low) }}–{{ "%g"|format(row.high) }}</span>{{ row.label | e }}{% if row.is_point %}<span class="band-point">Point forecast {{ "%g"|format(view.point) }}</span>{% endif %}</span>
+      <span class="band-name"><span class="band-range">{{ "%g"|format(row.low) }}–{{ "%g"|format(row.high) }}</span>{{ row.label | e }}{% if row.badge %}<span class="band-point">{{ row.badge }}</span>{% endif %}</span>
       <span class="band-bars">
         {{ band_bar("engine", row.shares.engine, view.readings_agree) }}
         {% if not view.readings_agree %}{{ band_bar("strict", row.shares.strict, false) }}{% endif %}
@@ -1389,10 +1394,21 @@
     {% if degeneracy_warnings %}{{ degenerate_banner(degeneracy_warnings) }}{% endif %}
     {% set bv = band_view %}
     <div class="hero-forecast" role="group" aria-label="Where the model lands on {{ bv.resolution_date_text }}">
+      {% if bv.rounds_unsettled %}
+      {% set start = bv.benchmarks[0] %}
+      <div class="hero-lead" id="heroLead">
+        <div class="band-shares-title">Without the bargaining rounds: {{ start.label | e }}</div>
+        <p class="hero-call">The model's bargaining rounds can't settle this: in {{ bv.unsettled.engine.text }}{% if not bv.readings_agree %} (engine's reading) and {{ bv.unsettled.strict.text }} (strict reading){% endif %} of {{ bv.draws }} runs the median keeps crossing band edges. The estimates alone point to <strong>{{ start.label | e }}</strong>: the starting median is <strong>{{ "%g"|format(start.point) }}</strong>{% if bv.start_share %}, in that band in {{ bv.start_share }} of the runs{% endif %}. On the one test so far, the rounds didn't improve on the starting median.</p>
+      </div>
+      {% endif %}
       <div class="band-shares-title">Where the model lands on {{ bv.resolution_date_text }}</div>
       <p class="band-shares-sub">Share of {{ bv.draws }} model runs, each drawing every estimate from the analyst's range on its own{% if not bv.readings_agree %}, under both readings of a tie rule the method leaves open{% endif %}. An error shared across a whole camp is not in these shares.</p>
       {{ band_shares(bv) }}
+      {% if bv.rounds_unsettled %}
+      <p class="hero-call" id="heroBenchmarks">The other forecast without the rounds, the {{ bv.benchmarks[1].name | lower }}: <strong>{{ "%g"|format(bv.benchmarks[1].point) }}</strong> ({{ bv.benchmarks[1].label | e }}).</p>
+      {% else %}
       <p class="hero-call" id="heroBenchmarks">Without the bargaining rounds: {% for b in bv.benchmarks %}{{ b.name | lower }} <strong>{{ "%g"|format(b.point) }}</strong> ({{ b.label | e }}){% if not loop.last %}, {% endif %}{% endfor %}.</p>
+      {% endif %}
       <p class="hero-call">Analyst's call: <strong>{{ prediction.range }}</strong>, {{ prediction.confidence_pct }}% confident. <a href="#forecast">The forecast and how it was reached</a></p>
     </div>
   </div>
@@ -1665,7 +1681,11 @@
         <p class="band-shares-sub">The model was run {{ bv.draws }} times, each time drawing every actor's position, capability and salience, and Q (from {{ "%g"|format(bv.q_range[0]) }} to {{ "%g"|format(bv.q_range[1]) }}), from the range the analyst gave it, likeliest at the estimate. Each bar is the share of those runs that land in the band: they settle there, or keep moving without leaving it.</p>
         {{ band_shares(bv) }}
         <ul class="band-notes">
+          {% if bv.rounds_unsettled %}
+          <li id="pointUnsettledNote">More than half the runs move between bands, so the bargaining rounds give no answer here, and the page leads with the starting median ({{ bv.benchmarks[0].label | e }}). The run with every estimate as given ended round {{ provenance.n_rounds }} at {{ "%g"|format(bv.point) }}{% if not median_stability.stable %}, but it doesn't settle either: with more rounds it swings from {{ "%.1f"|format(median_stability.min) }} to {{ "%.1f"|format(median_stability.max) }}{% endif %}.</li>
+          {% else %}
           <li>The point forecast, {{ "%g"|format(bv.point) }}, uses every estimate as given; it lies in {{ bv.point_label | e }}, where {{ bv.point_share.engine }} of runs land{% if not bv.readings_agree %} under the engine's reading and {{ bv.point_share.strict }} under the strict one{% endif %}.</li>
+          {% endif %}
           {% if not bv.readings_agree %}<li>The two readings differ on a tie the method leaves open: whether a challenger scores a target's move as a success or a failure when the median and the target are equally far away. Neither is known to be the right one, so both are shown.</li>{% endif %}
           {% if bv.any_unsettled %}<li>A run that moves between bands is still moving after round {{ provenance.n_rounds }} and keeps crossing a band edge with more rounds, so it gives no answer. A run that keeps moving inside one band counts in that band.</li>{% endif %}
           {% if bv.warning_counts %}<li>Some runs raised degeneracy warnings under the engine's reading: {% for code, count in bv.warning_counts.items() %}{{ code }} in {{ count }}{% if not loop.last %}, {% endif %}{% endfor %}. They count in their band.</li>{% endif %}
@@ -1710,7 +1730,9 @@
           {% endif %}
           <ul class="band-notes">
             <li>From the estimates as given, {% for b in bv.benchmarks %}the {{ b.name | lower }} is {{ "%g"|format(b.point) }}, in {{ b.label | e }}{% if not loop.last %}, and {% endif %}{% endfor %}.</li>
-            {% if bv.rounds_left_start_band %}
+            {% if bv.rounds_unsettled %}
+            <li id="roundsMovedNote">The bargaining rounds don't settle in most runs, so the starting median, {{ bv.benchmarks[0].label | e }}, is the answer this page leads with: on the one test so far, the rounds didn't improve on it (<a href="#provenance">How this was produced</a>).</li>
+            {% elif bv.rounds_left_start_band %}
             <li id="roundsMovedNote">The bargaining rounds carry the point forecast out of the starting median's band, from {{ bv.benchmarks[0].label | e }} to {{ bv.point_label | e }}. Treat that move as the least-tested part of the result: on the one test so far, the rounds didn't improve on the starting median (<a href="#provenance">How this was produced</a>).</li>
             {% else %}
             <li id="roundsMovedNote">The bargaining rounds leave the point forecast in the starting median's band, {{ bv.point_label | e }}.</li>

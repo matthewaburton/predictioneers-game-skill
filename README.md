@@ -89,7 +89,8 @@ that forecast from the same inputs without the bargaining rounds: the
 starting median and the weighted mean of the starting positions. On one
 unpublished test, 353 issues in EU legislation, the rounds didn't improve
 on the starting median, so the report says whether they move the answer out
-of the starting median's band. Each run draws every
+of the starting median's band, and when most runs never settle in a band it
+leads with the starting median instead. Each run draws every
 estimate on its own, so an error shared across a whole camp isn't in those
 shares; a scenario that moves the camp together tests it. Together with the
 Q sweep, the scenarios and the mirrored-axis check, that can leave a range

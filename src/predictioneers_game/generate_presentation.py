@@ -1729,6 +1729,10 @@ BENCHMARKS = (
 # field changes meaning, so a scoring script can tell records apart. Format 2
 # added the benchmarks.
 RECORD_FORMAT = 2
+# When more than this share of runs moves between bands under every reading
+# the page shows, the bargaining rounds give no answer, and the page leads
+# with the starting median instead (SKILL.md Step 7 uses the same rule).
+UNSETTLED_LEAD_SHARE = 0.5
 
 
 def _band_index(value: float, bands: list[dict[str, Any]]) -> int:
@@ -1833,6 +1837,19 @@ def _benchmark_points(model: dict[str, Any]) -> dict[str, float]:
     }
 
 
+def rounds_unsettled(ensemble: dict[str, Any]) -> bool:
+    """Whether most runs move between bands under every reading shown.
+
+    Then the bargaining rounds give no answer, and the page and the record
+    lead with the starting median. The page shows the strict reading only
+    when the readings differ.
+    """
+    shown = ("engine",) if ensemble["readings_agree"] else READINGS
+    return all(
+        ensemble["between_bands"][reading] > UNSETTLED_LEAD_SHARE for reading in shown
+    )
+
+
 def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str, Any]:
     """What the page's band chart, hero and forecast box show."""
     forecast = model["forecast"]
@@ -1844,6 +1861,17 @@ def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str,
     benchmark_shares = ensemble.get("benchmark_shares")
     point = model["median_positions"][-1]
     point_index = _band_index(point, bands)
+    benchmark_points = _benchmark_points(model)
+    start = benchmark_points["starting_median"]
+    start_index = _band_index(start, bands)
+    unsettled_lead = rounds_unsettled(ensemble)
+    # The chart marks the forecast the page leads with: the point forecast,
+    # or the starting median when most runs never settle.
+    badge_index, badge = (
+        (start_index, f"Starting median {_point_shown(start, bands):g}")
+        if unsettled_lead
+        else (point_index, f"Point forecast {_point_shown(point, bands):g}")
+    )
     rows = [
         {
             "low": band["low"],
@@ -1851,6 +1879,7 @@ def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str,
             "label": band["label"],
             "description": band["description"],
             "is_point": index == point_index,
+            "badge": badge if index == badge_index else None,
             "shares": {
                 reading: {
                     "text": _percent(shares[reading][index]),
@@ -1866,7 +1895,6 @@ def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str,
         }
         for index, band in enumerate(bands)
     ]
-    benchmark_points = _benchmark_points(model)
     benchmarks = [
         {
             "key": key,
@@ -1876,7 +1904,6 @@ def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str,
         }
         for key, name in BENCHMARKS
     ]
-    start_index = _band_index(benchmark_points["starting_median"], bands)
     unsettled = ensemble["between_bands"]
     prediction = content["prediction"]
     in_range = share_in_range(model, prediction["range_low"], prediction["range_high"])
@@ -1907,6 +1934,14 @@ def build_band_view(model: dict[str, Any], content: dict[str, Any]) -> dict[str,
         # median lies in: the part of the result the one backtest so far
         # found least reliable.
         "rounds_left_start_band": point_index != start_index,
+        # Most runs never settle: the page leads with the starting median,
+        # with its share of the runs when the file has benchmark shares.
+        "rounds_unsettled": unsettled_lead,
+        "start_share": (
+            _percent(benchmark_shares["starting_median"][start_index])
+            if benchmark_shares is not None
+            else None
+        ),
         "draws": ensemble["draws"],
         "seed": ensemble["seed"],
         "q_range": ensemble["q_range"],
@@ -1925,10 +1960,11 @@ def build_forecast_record(
     It holds what scoring needs and nothing else: the question, the date,
     the bands and what each looks like, the model's share for each band
     under each tie reading and each benchmark's share beside it, the
-    benchmarks' own points, the analyst's range and confidence, and what
-    identifies the run. ``outcome`` is left for the user to fill in. A
-    model file from before 0.10.0 has no benchmark shares, so each band's
-    ``benchmark_share`` is then null.
+    benchmarks' own points, which forecast the report led with, the
+    analyst's range and confidence, and what identifies the run.
+    ``outcome`` is left for the user to fill in. A model file from before
+    0.10.0 has no benchmark shares, so each band's ``benchmark_share`` is
+    then null.
     """
     forecast = model["forecast"]
     ensemble = model["ensemble"]
@@ -1938,11 +1974,13 @@ def build_forecast_record(
     prediction = content["prediction"]
     point = model["median_positions"][-1]
     benchmark_points = _benchmark_points(model)
+    unsettled = rounds_unsettled(ensemble)
     return {
         "record_format": RECORD_FORMAT,
         "title": content["metadata"]["title"],
         "question": content["framework"]["master_question"],
         "resolution_date": forecast["resolution_date"],
+        "report_leads_with": "starting_median" if unsettled else "model",
         "bands": [
             {
                 "low": band["low"],
@@ -2009,9 +2047,11 @@ def build_forecast_record(
             "positions (benchmarks gives each one's point and band). Compare "
             "the model with them and with a forecast that gives every band "
             "the same share; where the model scores worse than the starting "
-            "median, the rounds didn't help on this question. With "
-            "outcome.position, compare how far each point forecast was from "
-            "it too."
+            "median, the rounds didn't help on this question. "
+            "report_leads_with says which the report put first: the starting "
+            "median when more than half the model's runs moved between bands, "
+            "otherwise the model. With outcome.position, compare how far each "
+            "point forecast was from it too."
         ),
     }
 
