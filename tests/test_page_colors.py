@@ -86,6 +86,25 @@ def split_url(sample_model: Path) -> str:
 
 
 @pytest.fixture(scope="module")
+def unsettled_url(sample_model: Path) -> str:
+    """The sample as if most of its runs never settled.
+
+    The page then leads with the starting median and links its rounds note to
+    the evidence, text the sample page itself never shows.
+    """
+    model = json.loads(sample_model.read_text(encoding="utf-8"))
+    ensemble = model["ensemble"]
+    for reading in ("engine", "strict"):
+        ensemble["band_shares"][reading] = [0.0, 0.02, 0.06, 0.04, 0.0]
+        ensemble["between_bands"][reading] = 0.88
+    unsettled = sample_model.with_name("model-unsettled.json")
+    unsettled.write_text(json.dumps(model), encoding="utf-8")
+    html = sample_model.with_name("presentation-unsettled.html")
+    html.write_text(render(unsettled, SAMPLE / "content.yaml"), encoding="utf-8")
+    return html.as_uri()
+
+
+@pytest.fixture(scope="module")
 def browser() -> Iterator[Browser]:
     with sync_playwright() as playwright:
         problems: list[str] = []
@@ -153,6 +172,22 @@ def test_marks_text_and_selection_in_forced_colors(
     page.context.close()
 
     assert gaps == []
+
+
+def test_text_when_the_page_leads_with_the_starting_median(
+    audit: ModuleType, browser: Browser, unsettled_url: str
+) -> None:
+    for viewport, settle in ((audit.DESKTOP, None), (audit.PRINT, audit.emulate_print)):
+        page = audit.open_page(browser, unsettled_url, viewport=viewport)
+        if settle is not None:
+            settle(page)
+        measured = audit.measure(page)
+        page.context.close()
+        texts = " ".join(entry["text"] for entry in measured["text"])
+        # The lead and the rounds note's link were found and measured.
+        assert "can't settle this" in texts
+        assert "How this was produced" in texts
+        assert audit.shortfalls("print" if settle else "screen", measured) == []
 
 
 def test_strict_reading_marks_when_the_readings_differ(

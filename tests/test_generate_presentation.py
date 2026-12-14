@@ -51,6 +51,7 @@ from predictioneers_game.generate_presentation import (
     reader_cautions,
     render,
     render_validated,
+    rounds_unsettled,
     share_in_range,
     suggest_actor_color,
     validate_content,
@@ -2267,6 +2268,7 @@ def test_main_writes_the_forecast_record_next_to_the_page(
         band["label"] for band in TEST_BANDS
     }
     assert "benchmark_share" in record["how_to_score"]
+    assert record["report_leads_with"] == "model"
     assert record["model"]["draws"] == model["ensemble"]["draws"]
     assert record["model"]["between_bands"] == model["ensemble"]["between_bands"]
     assert record["analyst"]["range_low"] == 45.0
@@ -2343,6 +2345,95 @@ def test_page_says_when_the_rounds_leave_the_starting_medians_band(
     first, last = (escape(bands[i]["label"]) for i in (0, -1))
     assert f"from {first} to {last}" in note
     assert "least-tested part of the result" in note
+
+
+def _mostly_unsettled(model: dict[str, Any]) -> dict[str, Any]:
+    """Give the model an ensemble in which 88% of runs move between bands."""
+    ensemble = model["ensemble"]
+    ensemble["readings_agree"] = True
+    ensemble["band_shares"] = {reading: [0.02, 0.06, 0.04] for reading in READINGS}
+    ensemble["between_bands"] = dict.fromkeys(READINGS, 0.88)
+    ensemble["benchmark_shares"] = {
+        "starting_median": [0.0, 1.0, 0.0],
+        "weighted_mean": [0.0, 1.0, 0.0],
+    }
+    return model
+
+
+def test_page_leads_with_the_starting_median_when_most_runs_never_settle(
+    tmp_path: Path,
+) -> None:
+    model = _mostly_unsettled(_model_dict(tmp_path))
+    content = _load_minimal_content()
+    html = render_validated(model, content)
+    hero = html.split("</style>", 1)[1].split('<section id="situation">', 1)[0]
+    lead = hero.split('id="heroLead">', 1)[1].split("</p>", 1)[0]
+    bands = model["forecast"]["bands"]
+    start = model["median_positions"][0]
+    label = escape(bands[1]["label"])
+    assert f"Without the bargaining rounds: {label}" in lead
+    assert "can't settle this: in 88% of" in lead
+    assert f"starting median is <strong>{start:g}</strong>" in lead
+    assert "in that band in 100% of the runs" in lead
+    # The band chart marks the starting median, not the point forecast.
+    assert f'<span class="band-point">Starting median {start:g}</span>' in hero
+    assert "Point forecast" not in hero
+    view = build_band_view(model, content)
+    assert [row["badge"] is not None for row in view["rows"]] == [False, True, False]
+    # The lead comes before the model's shares, and the benchmark line under
+    # them names only the other benchmark.
+    assert hero.index('id="heroLead"') < hero.index(
+        '<div class="band-shares-title">Where the model lands on'
+    )
+    benchmarks_line = hero.split('id="heroBenchmarks">', 1)[1].split("</p>", 1)[0]
+    assert "weighted mean" in benchmarks_line
+    assert "starting median" not in benchmarks_line
+    point_note = html.split('id="pointUnsettledNote">', 1)[1].split("</li>", 1)[0]
+    assert "the page leads with the starting median" in point_note
+    rounds_note = html.split('id="roundsMovedNote">', 1)[1].split("</li>", 1)[0]
+    assert "is the answer this page leads with" in rounds_note
+    record = build_forecast_record(model, content, "test")
+    assert record["report_leads_with"] == "starting_median"
+
+
+def test_page_gives_the_unsettled_baselines_swing(tmp_path: Path) -> None:
+    model = _mostly_unsettled(_model_dict(tmp_path))
+    model["median_stability"] = {
+        "extra_rounds": 8,
+        "min": 12.0,
+        "max": 100.0,
+        "range": 88.0,
+        "stable": False,
+    }
+    html = render_validated(model, _load_minimal_content())
+    point_note = html.split('id="pointUnsettledNote">', 1)[1].split("</li>", 1)[0]
+    assert (
+        "doesn't settle either: with more rounds it swings from 12.0 to 100.0"
+        in point_note
+    )
+
+
+@pytest.mark.parametrize(
+    ("between", "agree", "expected"),
+    [
+        ({"engine": 0.88, "strict": 0.88}, True, True),
+        # Exactly half is not most.
+        ({"engine": 0.5, "strict": 0.5}, True, False),
+        # When the readings differ the page shows both, so both must be
+        # mostly unsettled.
+        ({"engine": 0.6, "strict": 0.4}, False, False),
+        ({"engine": 0.6, "strict": 0.7}, False, True),
+        # The strict reading counts only when the page shows it.
+        ({"engine": 0.6, "strict": 0.4}, True, True),
+    ],
+)
+def test_rounds_unsettled_needs_most_runs_between_bands_in_every_reading_shown(
+    between: dict[str, float], agree: bool, expected: bool
+) -> None:
+    assert (
+        rounds_unsettled({"between_bands": between, "readings_agree": agree})
+        is expected
+    )
 
 
 def test_page_from_an_older_model_gives_the_benchmarks_without_the_table(
