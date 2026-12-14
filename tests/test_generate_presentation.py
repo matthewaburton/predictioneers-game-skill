@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from markupsafe import escape
 
 from predictioneers_game import BDMModel
 from predictioneers_game.bdm_engine import ModelExport, ScenarioExport
@@ -38,6 +39,7 @@ from predictioneers_game.generate_presentation import (
     _script_json,
     actor_color_notes,
     build_band_view,
+    build_forecast_record,
     check_degeneracy,
     collect_cautions,
     content_warnings,
@@ -2218,7 +2220,9 @@ def test_page_shows_both_readings_and_the_runs_that_never_settle(
     assert "Moves between bands" in hero
     assert 'band-fill-strict" style="width:40.0%"' in hero
     assert "Strict reading: </span>40%" in hero
-    assert "neither has a benchmark" in html.lower()
+    assert "Neither is known to be the right one, so both are shown." in html
+    # The benchmark table gives the strict reading a column of its own.
+    assert '<th scope="col">Model, strict reading</th>' in html
 
 
 def test_main_writes_the_forecast_record_next_to_the_page(
@@ -2239,7 +2243,7 @@ def test_main_writes_the_forecast_record_next_to_the_page(
     assert "forecast_record.json" in capsys.readouterr().out
     record = json.loads(record_path.read_text(encoding="utf-8"))
     model = json.loads(model_path.read_text(encoding="utf-8"))
-    assert record["record_format"] == 1
+    assert record["record_format"] == 2
     assert record["question"] == "Where does the outcome settle on the spectrum?"
     assert record["resolution_date"] == "2027-06-30"
     assert [band["label"] for band in record["bands"]] == [
@@ -2248,6 +2252,21 @@ def test_main_writes_the_forecast_record_next_to_the_page(
     assert [band["model_share"]["engine"] for band in record["bands"]] == (
         model["ensemble"]["band_shares"]["engine"]
     )
+    # Each band carries the benchmarks' shares beside the model's, and the
+    # record names each benchmark's point and band.
+    for key in ("starting_median", "weighted_mean"):
+        assert [band["benchmark_share"][key] for band in record["bands"]] == (
+            model["ensemble"]["benchmark_shares"][key]
+        )
+    assert (
+        record["benchmarks"]["starting_median"]["point"]
+        == (model["median_positions"][0])
+    )
+    assert record["benchmarks"]["weighted_mean"]["point"] == model["weighted_means"][0]
+    assert {b["band"] for b in record["benchmarks"].values()} <= {
+        band["label"] for band in TEST_BANDS
+    }
+    assert "benchmark_share" in record["how_to_score"]
     assert record["model"]["draws"] == model["ensemble"]["draws"]
     assert record["model"]["between_bands"] == model["ensemble"]["between_bands"]
     assert record["analyst"]["range_low"] == 45.0
@@ -2283,8 +2302,89 @@ def test_main_writes_the_record_where_asked(
         ],
     )
     assert exit_code == EXIT_OK
-    assert json.loads(record_path.read_text(encoding="utf-8"))["record_format"] == 1
+    assert json.loads(record_path.read_text(encoding="utf-8"))["record_format"] == 2
     assert not (tmp_path / "forecast_record.json").exists()
+
+
+def test_page_sets_the_benchmarks_beside_the_models_shares(tmp_path: Path) -> None:
+    model = _model_dict(tmp_path)
+    ensemble = model["ensemble"]
+    ensemble["band_shares"]["engine"] = [0.2, 0.5, 0.3]
+    ensemble["benchmark_shares"] = {
+        "starting_median": [0.0, 0.875, 0.125],
+        "weighted_mean": [0.1, 0.9, 0.0],
+    }
+    html = render_validated(model, _load_minimal_content())
+    table = html.split('<table class="benchmark-table">', 1)[1].split("</table>", 1)[0]
+    rows = re.findall(r"<tr>\s*<th scope=\"row\">.*?</tr>", table, re.DOTALL)
+    cells = [re.findall(r'<td class="num">([^<]*)</td>', row) for row in rows]
+    assert cells == [
+        ["20%", "0%", "10%"],
+        ["50%", "88%", "90%"],
+        ["30%", "13%", "0%"],
+    ]
+    hero = html.split("</style>", 1)[1].split('<section id="situation">', 1)[0]
+    start = model["median_positions"][0]
+    assert f"starting median <strong>{start:g}</strong>" in hero
+
+
+def test_page_says_when_the_rounds_leave_the_starting_medians_band(
+    tmp_path: Path,
+) -> None:
+    model = _model_dict(tmp_path)
+    bands = model["forecast"]["bands"]
+    # Start in the first band and end in the last.
+    model["median_positions"][0] = bands[0]["low"]
+    model["median_positions"][-1] = bands[-1]["high"]
+    page = render_validated(model, _load_minimal_content())
+    note = page.split('id="roundsMovedNote">', 1)[1].split("</li>", 1)[0]
+    assert "carry the point forecast out of the starting median's band" in note
+    # Band labels are analyst text, so the page escapes them.
+    first, last = (escape(bands[i]["label"]) for i in (0, -1))
+    assert f"from {first} to {last}" in note
+    assert "least-tested part of the result" in note
+
+
+def test_page_from_an_older_model_gives_the_benchmarks_without_the_table(
+    tmp_path: Path,
+) -> None:
+    model = _model_dict(tmp_path)
+    ensemble = model["ensemble"]
+    del ensemble["benchmark_shares"]
+    del ensemble["outcomes"]["start_median"]
+    del ensemble["outcomes"]["weighted_mean"]
+    html = render_validated(model, _load_minimal_content())
+    assert '<table class="benchmark-table">' not in html
+    assert 'id="heroBenchmarks"' in html
+    record = build_forecast_record(model, _load_minimal_content(), "test")
+    assert all(band["benchmark_share"] is None for band in record["bands"])
+    assert record["benchmarks"]["weighted_mean"]["point"] == model["weighted_means"][0]
+
+
+@pytest.mark.parametrize(
+    ("mutate", "problem"),
+    [
+        (
+            lambda e: e["benchmark_shares"]["weighted_mean"].pop(),
+            "ensemble.benchmark_shares.weighted_mean must be one share per band.",
+        ),
+        (
+            lambda e: e.update(benchmark_shares=[0.1]),
+            "ensemble.benchmark_shares must map starting_median and weighted_mean",
+        ),
+        (
+            lambda e: e["outcomes"]["start_median"].pop(),
+            "ensemble.outcomes.start_median must list one number per draw.",
+        ),
+    ],
+)
+def test_validate_model_checks_the_benchmarks(
+    tmp_path: Path, mutate: Any, problem: str
+) -> None:
+    model = _model_dict(tmp_path)
+    mutate(model["ensemble"])
+    with pytest.raises(ValueError, match=re.escape(problem)):
+        validate_model(model)
 
 
 def test_main_exits_40_when_the_record_cannot_be_written(
