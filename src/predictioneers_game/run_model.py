@@ -444,11 +444,13 @@ def _band_name(band: Band) -> str:
 
 
 def _ensemble_summary(
-    ensemble: EnsembleResult, bands: list[Band], prediction: float
+    ensemble: EnsembleResult, bands: list[Band], run: RunResults
 ) -> dict[str, Any]:
-    """The ensemble as Step 7 reads it: each band's share under each reading."""
+    """The ensemble as Step 7 reads it: each band's share of the model's runs
+    under each reading, and of the two benchmarks, which skip the rounds."""
     shares = ensemble["band_shares"]
-    baseline = band_index(prediction, bands)
+    benchmark_shares = ensemble["benchmark_shares"]
+    baseline = band_index(run["final_median_position"], bands)
     return {
         "draws": ensemble["draws"],
         "seed": ensemble["seed"],
@@ -458,6 +460,8 @@ def _ensemble_summary(
                 "band": _band_name(band),
                 "engine": shares["engine"][index],
                 "strict": shares["strict"][index],
+                "starting_median": benchmark_shares["starting_median"][index],
+                "weighted_mean": benchmark_shares["weighted_mean"][index],
             }
             for index, band in enumerate(bands)
         ],
@@ -467,6 +471,16 @@ def _ensemble_summary(
         "baseline_band_share": {
             "engine": shares["engine"][baseline],
             "strict": shares["strict"][baseline],
+        },
+        # Where the baseline's own benchmarks lie: its round-0 median and
+        # weighted mean, the forecasts without any bargaining.
+        "benchmark_bands": {
+            "starting_median": _band_name(
+                bands[band_index(run["median_positions"][0], bands)]
+            ),
+            "weighted_mean": _band_name(
+                bands[band_index(run["initial_weighted_mean"], bands)]
+            ),
         },
         "warning_counts": ensemble["warning_counts"],
     }
@@ -501,9 +515,13 @@ def _run_summary(result: RunResults) -> dict[str, Any]:
     return {
         "prediction": result["final_median_position"],
         "median_positions": result["median_positions"],
-        # Round 0 is the naive baseline: the power-weighted mean of the
-        # starting positions, before any bargaining.
-        "naive_weighted_mean": result["initial_weighted_mean"],
+        # The two benchmarks, forecasts without any bargaining: the round-0
+        # median and the round-0 capability-times-salience weighted mean
+        # (the compromise model).
+        "benchmarks": {
+            "starting_median": result["median_positions"][0],
+            "weighted_mean": result["initial_weighted_mean"],
+        },
         "final_weighted_mean": result["final_weighted_mean"],
         "ever_moved": result["ever_moved"],
         "converged": result["converged"],
@@ -738,9 +756,7 @@ def run_spec(
         "num_rounds": num_rounds,
         "notes": [*notes, *_edge_notes(model, forecast["bands"])],
         "resolution_date": forecast["resolution_date"],
-        "ensemble": _ensemble_summary(
-            ensemble, forecast["bands"], baseline["final_median_position"]
-        ),
+        "ensemble": _ensemble_summary(ensemble, forecast["bands"], baseline),
         "influence_shares": {
             name: round(share, 4)
             for name, share in baseline["influence_shares"].items()
