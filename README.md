@@ -84,7 +84,12 @@ the paper leaves open how a tie is read; under Bueno de Mesquita's formula
 both readings give the same run, and every run re-checks that. The report
 leads with the share of model runs, each drawing every input from the range
 the analyst gave it, that land in each of the question's bands (settled
-there, or still moving but never leaving the band). Each run draws every
+there, or still moving but never leaving the band), beside two benchmarks
+that forecast from the same inputs without the bargaining rounds: the
+starting median and the weighted mean of the starting positions. On one
+unpublished test, 353 issues in EU legislation, the rounds didn't improve
+on the starting median, so the report says whether they move the answer out
+of the starting median's band. Each run draws every
 estimate on its own, so an error shared across a whole camp isn't in those
 shares; a scenario that moves the camp together tests it. Together with the
 Q sweep, the scenarios and the mirrored-axis check, that can leave a range
@@ -287,13 +292,14 @@ make sample
 # open dist/sample/presentation.html
 ```
 
-The rendered HTML opens with the model's band shares and the analyst's call,
-and ends with a provenance footer that surfaces the skill version, run
+The rendered HTML opens with the model's band shares, the two benchmarks
+and the analyst's call, and ends with a provenance footer that surfaces the skill version, run
 timestamp, status-quo Q, a copy-pasteable citation block, and single-file
 `Download model.json` and `Download forecast_record.json` links (base64 data
 URIs). The forecast record holds the question, the resolution date, the
-model's shares and the analyst's range and confidence, with an empty outcome
-to fill in and score after the date. The page also has a
+model's and the benchmarks' shares and the analyst's range and confidence,
+with an empty outcome to fill in after the date, when the model and the
+benchmarks are scored alike. The page also has a
 print stylesheet, so `Cmd-P` / `Ctrl-P` archives a clean snapshot.
 
 The inputs, the analyst's `spec.json` and the hand-authored `content.yaml`,

@@ -63,7 +63,7 @@ Ask the user what core decision or outcome to predict, define the spectrum toget
 
 ### Step 1.5: Choose Q
 
-The status quo probability `Q` is an explicit judgment about how likely the current state is to hold if actors do not challenge each other. Bands (this skill's heuristic, not a published calibration): `0.3-0.5` active crisis or collapsing equilibrium; `0.6-0.8` moderate status-quo bias or institutional drag; `0.9-1.0` entrenched inertia or very costly disruption. Published applications differ: BDM (1985) assumes `Q = 1.0`; BDM & Lalman (1986) and BDM (2009) use `Q = 0.5` as a maximally uncertain prior.
+The status quo probability `Q` is an explicit judgment about how likely the current state is to hold if actors do not challenge each other. Bands (this skill's heuristic, not a published calibration): `0.3-0.5` active crisis or collapsing equilibrium; `0.6-0.8` moderate status-quo bias or institutional drag; `0.9-1.0` entrenched inertia or very costly disruption. Published applications differ: BDM (1985) assumes `Q = 1.0`; BDM & Lalman (1986) and BDM (2009) use `Q = 0.5` as a maximally uncertain prior. Below `Q = 1` the model also weighs what each actor expects from leaving a rival alone, a part no published trajectory tests (`references/methodology.md`, "Evidence base"); choose Q for the situation, not to avoid it.
 
 Q describes how sticky the bargaining is, not the legal default. If the current arrangement lapses by itself on a date (a sunset clause, an expiring pilot), the model can't represent "deadlock means X": place the lapse outcome on the spectrum, say in the rationale how the deadline bears on stickiness, and add a caveat that a deadlock ends there.
 

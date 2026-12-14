@@ -25,13 +25,14 @@ The presentation is a **data journalism piece** — not a dashboard, not an acad
 ## 2. Structure (Five Acts)
 
 ### The hero — the model's answer first
-Under the title, the page leads with where the model lands on the resolution date: the share of the ensemble's runs (`model.json` `ensemble`) that land in each band (`forecast.bands`): settled there, or kept moving inside it, with the analyst's range and confidence directly beneath and a link to the prediction box. The point forecast is not the headline, because it can sit in a band that holds a minority of runs.
+Under the title, the page leads with where the model lands on the resolution date: the share of the ensemble's runs (`model.json` `ensemble`) that land in each band (`forecast.bands`): settled there, or kept moving inside it, with the two benchmarks and then the analyst's range and confidence directly beneath, and a link to the prediction box. The point forecast is not the headline, because it can sit in a band that holds a minority of runs.
 
 **Elements:**
 - One row per band: its range and label, a tag on the point forecast's band, and one bar per reading of the open tie rule, each with its share printed beside it (`<1%` and `>99%` at the ends, so a sliver never reads as zero or a near-certainty as certain)
 - One bar per band when the two readings put every run in the same band (always at Q = 1, and at every Q since engine 0.10.0, whose utilities make the readings agree); two, with a legend, when they don't, which only a `model.json` from an earlier engine can show
 - A "Moves between bands" row when any run's median keeps crossing a band edge after the last round (`ensemble.between_bands`)
 - A sentence under the title saying how many runs there were, that each draws every estimate on its own, and that an error shared across a whole camp is not in the shares
+- A line under the bars (`#heroBenchmarks`) giving the two benchmarks, what the inputs say without the bargaining rounds: the starting median and the weighted mean of the starting positions, each with its band
 
 **Design notes:**
 - The bars are meters on a fixed 0-100% track, not a stacked bar: each share reads against the same scale, and the readings are compared band by band
@@ -65,7 +66,7 @@ The first major interactive element. All actors on the spectrum.
 - Spectrum track with labeled endpoints (0 and 100)
 - Actor rows: name, position dot on track, dot sized by effective influence
 - Tap/hover tooltip showing all three parameters plus rationale text
-- Naive weighted mean display below the spectrum
+- Weighted mean display below the spectrum, labeled as the benchmark before bargaining
 - An "Actor estimates and rationales" table in a `<details>` below it: every actor's position, capability, salience, share of effective power and rationale, rendered server-side. It is the text alternative to the tooltips for keyboard and screen-reader users, it works without JavaScript, and it opens automatically for printing, so the rationales reach the PDF. The dot rows above it are marked `aria-hidden` because the table carries the same data.
 
 **Design notes:**
@@ -101,9 +102,10 @@ Sensitivity analysis as "what if" questions, followed by the synthesis.
 - Actor comparison bars showing final positions per scenario
 - Q-sensitivity microchart (when `q_sensitivity` is populated)
 - Prediction box (`id="forecast"`, the hero's link target), opening with the band shares again, the sentence on how the runs were drawn, and notes: the point forecast and its band's share, why the readings differ (when they do), what a run that moves between bands means, any degeneracy warnings by count, what the shares leave out (an error shared across a camp), and that they are not calibrated probabilities
+- Under the heading "Without the bargaining rounds" (`#benchmarks`), a table of each band's share for the model and for the two benchmarks from the same runs, the benchmarks' points and bands, and a note (`#roundsMovedNote`) on whether the rounds carry the point forecast out of the starting median's band; when they do, it calls that move the least-tested part of the result and links to the provenance. The table is text only, so it adds no data marks to the palette; a `model.json` from before 0.10.0 has no benchmark shares, and the page then gives the points without it
 - Range, plain-language outcomes, and caveats
 - Model cautions (unstable or knife-edge median) in the prediction box and on the scenario card, when the engine raised them
-- Analyst Confidence meter: the analyst's subjective probability that the outcome falls in the range, never labeled as the model's, with the share of runs that land inside the range under each reading printed beneath it, or one share when the two are equal (settled inside, or kept moving inside it). The readings can agree on every band and still differ on a range narrower than a band, so this compares the range shares, not the bands
+- Analyst Confidence meter: the analyst's subjective probability that the outcome falls in the range, never labeled as the model's, with the share of runs that land inside the range printed beneath it (settled inside, or kept moving inside it), one share per reading only when the two differ. The readings can agree on every band and still differ on a range narrower than a band, so this compares the range shares, not the bands
 - Bottom line callout
 
 **Design notes:**
@@ -204,7 +206,7 @@ const scenarioData = {
     desc: "...",
     prediction: 52.0,  // Median/Condorcet outcome — the forecast
     median: 52.0,
-    mean: 29.6,        // Weighted mean — diagnostic only
+    mean: 29.6,        // Final weighted mean — a diagnostic
     actors: { "Actor Name": 52.6, ... }  // Final positions
   },
   scenario_key: { ... },
@@ -212,7 +214,7 @@ const scenarioData = {
 };
 ```
 
-The band shares in the hero and the prediction box, the Act II band list and the forecast record are rendered on the server from `model.json` `forecast` and `ensemble`, not built by script, so they show without JavaScript and in print.
+The band shares in the hero and the prediction box, the benchmark line and table, the Act II band list and the forecast record are rendered on the server from `model.json` `forecast` and `ensemble`, not built by script, so they show without JavaScript and in print.
 
 ## 6. Customization Notes
 
@@ -242,7 +244,8 @@ The template is designed to be topic-agnostic. When generating for a new analysi
 - Influence percentage column hides on mobile
 - Scenario tabs stack vertically on mobile
 - Prediction range stacks vertically on mobile
-- Test on 380px viewport width minimum
+- The actor table and the benchmark table tighten their cells and wrap names on mobile, so neither pushes the page wider than the screen; `tests/test_page_smoke.py` checks the page fits 375px
+- Test on 375px viewport width minimum
 
 ## 7. Trust Layer
 
@@ -261,7 +264,7 @@ The terminal `prediction.caveats` list remains as the consolidated reference ind
 
 **Degenerate-run banner** (`.degenerate-banner`) — shown only when the page was rendered despite degeneracy warnings (`--allow-degenerate`): once in the hero and once at the top of the prediction box, listing each warning. It never fades in, so it shows without JavaScript and in print. It is gold, not red, because the palette has no alarm colors; it says it is a warning by shape instead, with a warning sign drawn in the text color before its label and a frame heavier than any callout's (a 6px left edge), which also show in print, in forced colors and to every kind of color vision. The citation gains a seventh line, `DEGENERATE RUN: …`, so the warning survives a copy and paste.
 
-**Provenance footer** (`<section id="provenance">`) — three short paragraphs, a citation `<pre>`, a Copy button, a paragraph on the band shares and the forecast record, and two downloads: the raw model and the record. It sits after Act V and before the optional `<footer>`. The second paragraph is fixed text: this reconstruction has no published out-of-sample validation, so the result is a structured analysis, not a calibrated probability. The third, also fixed, says the tool is an unofficial reconstruction, not affiliated with or endorsed by Bueno de Mesquita, his firms or the book's publisher. The citation block is six lines of plain text, suitable for pasting into a document or message:
+**Provenance footer** (`<section id="provenance">`) — three short paragraphs, a citation `<pre>`, a Copy button, a paragraph on the band shares and the forecast record, and two downloads: the raw model and the record. It sits after Act V and before the optional `<footer>`. The second paragraph is fixed text: this reconstruction has no published out-of-sample validation, so the result is a structured analysis, not a calibrated probability. It also reports, in one qualified sentence, the unpublished EU backtest in which the bargaining rounds didn't improve on the starting median, and says that is why the two benchmarks sit beside the model's answer. The third, also fixed, says the tool is an unofficial reconstruction, not affiliated with or endorsed by Bueno de Mesquita, his firms or the book's publisher. The citation block is six lines of plain text, suitable for pasting into a document or message:
 
 1. Title
 2. Attribution
@@ -272,7 +275,7 @@ The terminal `prediction.caveats` list remains as the consolidated reference ind
 
 The `Download model.json` link is encoded as a `data:application/json;base64,…` URI, so the model data travels inside the single HTML file. It holds the actor inputs, Q, issue bounds and each scenario's `changes`, which is everything needed to re-run the baseline and every scenario; the blurb says so, and it also says the prose is the analyst's reading of the run, because prose is written by hand and is not checked against the numbers. The Copy button uses the clipboard API with a `file://`-safe fallback.
 
-**Forecast record** — a second download, `forecast_record.json`, encoded the same way: the same file the renderer writes next to the page. It holds the title, the question, the resolution date, each band with the model's share under both readings, the share that moves between bands (`between_bands`), the point forecast, the analyst's range and confidence with the model's share inside that range, the provenance (skill and engine versions, the fingerprint, when the model ran and when the page was rendered), an empty `outcome` (the date observed, the band, the position, notes) and `how_to_score`, which explains the Brier score over the bands. A blurb above the links says the shares reproduce from the seed and asks the reader to keep the record and score the forecast after the resolution date.
+**Forecast record** — a second download, `forecast_record.json`, encoded the same way: the same file the renderer writes next to the page. It holds the title, the question, the resolution date, each band with the model's share under both readings and the two benchmarks' shares (`benchmark_share`), the benchmarks' points and bands (`benchmarks`), the share that moves between bands (`between_bands`), the point forecast, the analyst's range and confidence with the model's share inside that range, the provenance (skill and engine versions, the fingerprint, when the model ran and when the page was rendered), an empty `outcome` (the date observed, the band, the position, notes) and `how_to_score`, which explains the Brier score over the bands for the model and the benchmarks alike. It is record format 2; format 1, before 0.10.0, had no benchmarks. A blurb above the links says the shares reproduce from the seed and asks the reader to keep the record and score the forecast after the resolution date.
 
 **Print stylesheet** — `@media print` switches to white background and a system serif (Georgia) so the analysis archives cleanly to PDF. A `<div class="print-note">` at the top of the body shows skill version + timestamp inline. The `beforeprint` event walks every `.fade-in` element and adds `.visible` so content below the fold (which the IntersectionObserver would otherwise leave hidden) prints correctly. The print view captures whatever round/scenario is currently displayed on screen — the reader selects the view, then prints. The Copy button, round buttons, scenario tabs, tooltip, and noise overlay are all hidden in print. The print block redefines the text and gold tokens (`--text-primary: #111111`, `--text-secondary: #333333`, `--text-muted: #555555`, and `--accent-gold` and `--accent-gold-dim` both `#806527`, 5.5:1 on white, with `--accent-gold-band` its translucent fill) so every token-colored element reads on white, and its rules use those tokens rather than literal colors. It keeps cards and boxes whole (`break-inside: avoid`) while letting long sections flow across pages. Every data mark and track is a CSS background, which browsers drop from a printout unless the reader turns on background graphics, so each sets `print-color-adjust: exact` and prints either way; the hero's glow, which is positioned and so paints over the title, is hidden in print, and the actor dots lose their glow.
 
