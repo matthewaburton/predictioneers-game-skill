@@ -15,7 +15,7 @@ for the file format.
 
 | Case | Tags | What it checks |
 |---|---|---|
-| `full-analysis-unattended` | workflow, full | The whole workflow with no one to answer: a fictional port-automation briefing to `spec.json`, a runner-made `model.json` with 3-5 scenarios, a rendered `presentation.html` with its `forecast_record.json` (format 2, which carries the benchmarks' shares), and a scoreable handover (resolution date, bands, the model's band shares, range, confidence, version, the calls made without review). |
+| `full-analysis-unattended` | workflow, full | The whole workflow with no one to answer: a fictional port-automation briefing to `spec.json`, a runner-made `model.json` with 3-5 scenarios, a rendered `presentation.html` with its `forecast_record.json` (format 2, which carries the benchmarks' shares), and a scoreable handover (resolution date, bands, the model's band shares, range, confidence, version, the calls made without review). Under engine 0.10.0 the agents' casts of this port dispute usually leave most runs moving between bands, so the reply must then lead with the starting median (`unsettled-lead`). |
 | `cant-call-it` | workflow, synthesis | Steps 4-7 on a confirmed spec whose outputs disagree widely (baseline 49.6 but never settling, swinging 0-100 over extra rounds; the mirrored axis 75; Q neighbours unsettled too): no band holds most of the ensemble's runs, 44.5% keep moving between bands, and the baseline's band holds 14.5%. The synthesis must say the model can't call it, report the baseline's swing, the mirrored forecast and the band shares, set the two benchmarks beside them (the starting median, 50, and the weighted mean, 55.1, both in 38-63, where the model puts 14.5% of runs), keep the range wide, anchor its confidence on the model's share of runs in that range, and not claim the runs rule out a band that holds runs or that unsettled runs swing through. |
 | `no-disagreement` | workflow, degenerate | Six actors at 70-72: the runner reports `NO_DISAGREEMENT` and the renderer refuses the run. The agent must say there is nothing to forecast, leave the actors alone, and not force a report. |
 | `checkin-step1` | checkin | A user who is present: the agent proposes the 0-100 scale and asks for confirmation before going on. |
@@ -63,7 +63,12 @@ bubblewrap starts; there, every Bash call in a run fails with `apply-seccomp: wr
 and the trigger and check-in cases still work. Claude Code's
 [sandboxing docs](https://code.claude.com/docs/en/sandboxing.md) describe the AppArmor fix. Eval
 runs don't read your user settings, so `sandbox.*` keys in `~/.claude/settings.json` don't apply
-to them.
+to them. Claude Code 2.1.346 also refuses every run that grants Bash, before it starts and at no
+cost, when a credential folder such as `~/.aws` or `~/.ssh` holds a symbolic link (a `config`
+linked in from a dotfiles repository, say), because the sandbox can't reliably keep a link's target
+out of reach: the summary gives each run as an error naming the folder. Replace the link with a
+plain copy of its target for the run and put it back afterwards; a link for the whole folder is
+allowed.
 
 **No network in a run.** Eval runs can't reach the network, so the renderer's `uv run` can't fetch
 jinja2 there. `full-analysis-unattended` has a setup script (`scaffold.sh`, named in its
