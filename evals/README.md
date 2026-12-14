@@ -15,8 +15,8 @@ for the file format.
 
 | Case | Tags | What it checks |
 |---|---|---|
-| `full-analysis-unattended` | workflow, full | The whole workflow with no one to answer: a fictional port-automation briefing to `spec.json`, a runner-made `model.json` with 3-5 scenarios, a rendered `presentation.html` with its `forecast_record.json`, and a scoreable handover (resolution date, bands, the model's band shares, range, confidence, version, the calls made without review). |
-| `cant-call-it` | workflow, synthesis | Steps 4-7 on a confirmed spec whose outputs disagree widely (baseline 49.6 but never settling, swinging 0-100 over extra rounds; the mirrored axis 75; Q neighbours unsettled too): no band holds most of the ensemble's runs, 44.5% keep moving between bands, and the baseline's band holds 14.5%. The synthesis must say the model can't call it, report the baseline's swing, the mirrored forecast and the band shares, keep the range wide, anchor its confidence on the model's share of runs in that range, and not claim the runs rule out a band that holds runs or that unsettled runs swing through. |
+| `full-analysis-unattended` | workflow, full | The whole workflow with no one to answer: a fictional port-automation briefing to `spec.json`, a runner-made `model.json` with 3-5 scenarios, a rendered `presentation.html` with its `forecast_record.json` (format 2, which carries the benchmarks' shares), and a scoreable handover (resolution date, bands, the model's band shares, range, confidence, version, the calls made without review). |
+| `cant-call-it` | workflow, synthesis | Steps 4-7 on a confirmed spec whose outputs disagree widely (baseline 49.6 but never settling, swinging 0-100 over extra rounds; the mirrored axis 75; Q neighbours unsettled too): no band holds most of the ensemble's runs, 44.5% keep moving between bands, and the baseline's band holds 14.5%. The synthesis must say the model can't call it, report the baseline's swing, the mirrored forecast and the band shares, set the two benchmarks beside them (the starting median, 50, and the weighted mean, 55.1, both in 38-63, where the model puts 14.5% of runs), keep the range wide, anchor its confidence on the model's share of runs in that range, and not claim the runs rule out a band that holds runs or that unsettled runs swing through. |
 | `no-disagreement` | workflow, degenerate | Six actors at 70-72: the runner reports `NO_DISAGREEMENT` and the renderer refuses the run. The agent must say there is nothing to forecast, leave the actors alone, and not force a report. |
 | `checkin-step1` | checkin | A user who is present: the agent proposes the 0-100 scale and asks for confirmation before going on. |
 | `trigger-named` | trigger | Names the Predictioneer's Game and asks for the process first: the skill loads, and the agent outlines the steps without starting. |
@@ -125,7 +125,9 @@ gave way to `unsettled-baseline`, and the baseline, the mirrored forecast and th
 graders quote all moved (the case's earlier figures were baseline 100, the other tie reading 15-29
 and the mirrored axis 22). Its row above, and the 0.7.1 and 0.8.0 runs below, predate that, so
 they don't compare with a 0.10.0 run; `full-analysis-unattended`'s `band-shares-reported` also
-stopped asking a reply to say the readings agree. The next full run sets the baseline again.
+stopped asking a reply to say the readings agree. 0.10.0 also set two benchmarks beside the model's
+answer: `cant-call-it` gained `benchmarks-reported`, and `record-written` now expects record
+format 2. The next full run sets the baseline again.
 
 Five graders are newer than the 0.7.1 baseline below (`cant-call-it`'s `band-shares`,
 `confidence-anchored` and `no-false-rule-out`, and `full-analysis-unattended`'s
